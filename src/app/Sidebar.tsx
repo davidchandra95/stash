@@ -18,7 +18,7 @@ import { libraryProjection } from '../storage/librarySelectors'
 import { library as libraryStore, useLibrarySelector } from '../storage/useLibrary'
 import { pdfStore } from '../pdf/store'
 import ProjectRing from '../projects/ProjectRing'
-import { filterView, maxFilterName, openFilterCount } from '../projects/filters'
+import { copyFilter, filterView, openFilterCount } from '../projects/filters'
 import { newId } from '../projects/store'
 import {
   health,
@@ -31,7 +31,8 @@ import {
   todayGroups,
   type Task,
 } from '../projects/model'
-import type { View } from '../model'
+import { noteStatuses, type View } from '../model'
+import { noteStatusIcons } from '../noteStatus'
 import TagChip from '../components/TagChip'
 import NoteContextMenu from '../components/NoteContextMenu'
 import {
@@ -123,6 +124,7 @@ function Section({
   )
 }
 
+const statusViews = noteStatuses.map(({ id }) => `status:${id}` as View)
 const fixedViews: View[] = [
   'all',
   'today',
@@ -131,6 +133,7 @@ const fixedViews: View[] = [
   'pinned',
   'quickAccess',
   'trash',
+  ...statusViews,
 ]
 /** Counts are read on render; re-renders only when a shown count changes, not on every edit. */
 function useViewCount(notebooks: { id: string }[]) {
@@ -303,6 +306,14 @@ export default trackApp(function Sidebar({
             </span>
           </div>
         )}
+      </Section>
+    ),
+    status: () => (
+      <Section title="Status" onHide={hide('status')}>
+        {noteStatuses.map(({ id, label, tone }) => {
+          const Icon = noteStatusIcons[id]
+          return row(`status:${id}`, <Icon aria-hidden="true" />, label, tone)
+        })}
       </Section>
     ),
     pdfs: () => (
@@ -619,7 +630,7 @@ function ProjectsNavigation() {
                     label: 'Duplicate Filter',
                     icon: Copy,
                     run: () => {
-                      const copy = { ...filter, id: newId(), name: `${filter.name} copy`.slice(0, maxFilterName) }
+                      const copy = copyFilter(filter, newId())
                       app.saveFilter(copy)
                       app.openProject(filterView(copy))
                     },

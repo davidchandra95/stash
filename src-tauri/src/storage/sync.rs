@@ -24,11 +24,15 @@ pub struct Operation {
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Receipt {
+pub(crate) struct Receipt {
     operation_id: String,
     conflict: bool,
     message: Option<String>,
     current: Option<Entity>,
+}
+pub(crate) struct ServerInfo {
+    pub library_id: String,
+    pub protocol: i64,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -90,7 +94,7 @@ fn add_warning(conn: &Connection, warning: String) -> Result<()> {
     .map_err(db_err)?;
     Ok(())
 }
-fn client() -> Result<reqwest::blocking::Client> {
+pub(crate) fn http_client() -> Result<reqwest::blocking::Client> {
     #[cfg(all(feature = "sync-test-ca", not(debug_assertions)))]
     compile_error!("sync-test-ca is restricted to isolated debug builds");
     let builder = reqwest::blocking::Client::builder();
@@ -105,6 +109,70 @@ fn client() -> Result<reqwest::blocking::Client> {
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| "Could not initialize the sync connection.".into())
+}
+pub(crate) fn validate_sync_config(url: &str, token: &str) -> Result<String> {
+    let parsed = reqwest::Url::parse(url.trim())
+        .map_err(|_| "Enter a valid HTTPS server URL.".to_string())?;
+    if parsed.scheme() != "https"
+        || parsed.host_str().is_none()
+        || parsed.path() != "/"
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err("Use an HTTPS origin, for example https://stash.example.com.".into());
+    }
+    if token.trim().len() != 64 {
+        return Err("Enter the complete device token.".into());
+    }
+    Ok(parsed.as_str().trim_end_matches('/').to_owned())
+}
+pub(crate) fn fetch_server_info(
+    http: &reqwest::blocking::Client,
+    url: &str,
+    token: &str,
+) -> Result<ServerInfo> {
+    let info: Value = response(http.get(format!("{url}/v1/info")).bearer_auth(token))?;
+    let library_id = info["libraryId"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .ok_or("Invalid server identity.")?
+        .to_owned();
+    let protocol = supported_protocol(&info)
+        .ok_or("This server requires a newer Stash version.")?;
+    Ok(ServerInfo {
+        library_id,
+        protocol,
+    })
+}
+pub(crate) fn push_operation(
+    http: &reqwest::blocking::Client,
+    url: &str,
+    token: &str,
+    op: &Operation,
+) -> Result<Receipt> {
+    response(
+        http.post(format!("{url}/v1/push"))
+            .bearer_auth(token)
+            .json(op),
+    )
+}
+pub(crate) fn pull_page(
+    http: &reqwest::blocking::Client,
+    url: &str,
+    token: &str,
+    after: i64,
+    target: Option<i64>,
+) -> Result<Page> {
+    let mut request = http
+        .get(format!("{url}/v1/pull"))
+        .bearer_auth(token)
+        .query(&[("after", after.to_string())]);
+    if let Some(target) = target {
+        request = request.query(&[("target", target.to_string())])
+    }
+    response(request)
 }
 fn response<T: serde::de::DeserializeOwned>(
     request: reqwest::blocking::RequestBuilder,
@@ -166,48 +234,35 @@ impl Store {
             warnings: serde_json::from_str(&warnings).map_err(db_err)?,
         })
     }
-    fn device(&self) -> Result<String> {
-        self.conn
-            .query_row("SELECT device FROM sync_state WHERE id=1", [], |r| r.get(0))
-            .map_err(db_err)
-    }
-    pub fn configure_sync(&mut self, url: String, token: String) -> Result<Status> {
-        let parsed = reqwest::Url::parse(url.trim())
-            .map_err(|_| "Enter a valid HTTPS server URL.".to_string())?;
-        if parsed.scheme() != "https"
-            || parsed.host_str().is_none()
-            || parsed.path() != "/"
-            || parsed.query().is_some()
-            || parsed.fragment().is_some()
-            || !parsed.username().is_empty()
-            || parsed.password().is_some()
-        {
-            return Err("Use an HTTPS origin, for example https://stash.example.com.".into());
-        }
-        let url = parsed.as_str().trim_end_matches('/');
-        if token.trim().len() != 64 {
-            return Err("Enter the complete device token.".into());
-        }
-        let info: Value = response(
-            client()?
-                .get(format!("{url}/v1/info"))
-                .bearer_auth(token.trim()),
-        )?;
-        let identity = info["libraryId"]
-            .as_str()
-            .filter(|id| !id.is_empty())
-            .ok_or("Invalid server identity.")?;
-        if supported_protocol(&info).is_none() {
-            return Err("This server requires a newer Stash version.".into());
-        }
-        let old: String = self
+    pub(crate) fn sync_connection(&self) -> Result<(String, String, String)> {
+        let (url, device, library_id): (String, String, String) = self
             .conn
-            .query_row("SELECT library_id FROM sync_state", [], |r| r.get(0))
+            .query_row(
+                "SELECT url,device,library_id FROM sync_state WHERE id=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .map_err(db_err)?;
+        if url.is_empty() {
+            return Err("Configure the sync connection first.".into());
+        }
+        Ok((url, device, library_id))
+    }
+    pub(crate) fn check_sync_pairing(&self, identity: &str) -> Result<String> {
+        let (old, device): (String, String) = self
+            .conn
+            .query_row(
+                "SELECT library_id,device FROM sync_state WHERE id=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .map_err(db_err)?;
         if !old.is_empty() && old != identity {
             return Err("This device is paired with a different library. Switching libraries requires a separate local profile.".into());
         }
-        self.credentials.save(&self.device()?, token.trim())?;
+        Ok(device)
+    }
+    pub(crate) fn save_sync_endpoint(&self, url: &str, identity: &str) -> Result<Status> {
         self.conn
             .execute(
                 "UPDATE sync_state SET url=?,library_id=? WHERE id=1",
@@ -216,104 +271,89 @@ impl Store {
             .map_err(db_err)?;
         self.sync_status()
     }
-    pub fn run_sync(&mut self, progress: impl Fn(&str)) -> Result<Outcome> {
-        let status = self.sync_status()?;
-        if !status.configured {
-            return Err("Configure the sync connection first.".into());
-        }
-        let token = self.credentials.load(&self.device()?)?;
-        self.sync_with(&status.url, &token, progress)
+    pub fn configure_sync(&mut self, url: String, token: String) -> Result<Status> {
+        let url = validate_sync_config(&url, &token)?;
+        let http = http_client()?;
+        let info = fetch_server_info(&http, &url, token.trim())?;
+        let device = self.check_sync_pairing(&info.library_id)?;
+        self.credentials.save(&device, token.trim())?;
+        self.save_sync_endpoint(&url, &info.library_id)
     }
-    pub fn sync_with(
-        &mut self,
-        url: &str,
-        token: &str,
-        progress: impl Fn(&str),
-    ) -> Result<Outcome> {
-        let http = client()?;
-        // Verify identity before sending any local content to a configured server.
-        let info: Value = response(http.get(format!("{url}/v1/info")).bearer_auth(token))?;
-        let identity: String = self
+    #[allow(dead_code)]
+    pub fn run_sync(&mut self, progress: impl Fn(&str)) -> Result<Outcome> {
+        let (url, device, _) = self.sync_connection()?;
+        let token = self.credentials.load(&device)?;
+        self.sync_with(&url, &token, progress)
+    }
+    pub(crate) fn next_outbox_operation(&self) -> Result<Option<(i64, Operation)>> {
+        let next: Option<(i64, String)> = self
             .conn
-            .query_row("SELECT library_id FROM sync_state", [], |r| r.get(0))
+            .query_row(
+                "SELECT sequence,operation FROM sync_outbox ORDER BY sequence LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
             .map_err(db_err)?;
-        let protocol = supported_protocol(&info);
-        if info["libraryId"].as_str() != Some(identity.as_str()) || protocol.is_none() {
-            return Err(
-                "Sync server identity or protocol changed. Local notes were not uploaded.".into(),
-            );
+        match next {
+            Some((seq, raw)) => Ok(Some((seq, serde_json::from_str(&raw).map_err(db_err)?))),
+            None => Ok(None),
         }
-        let protocol = protocol.unwrap_or(1);
-        self.prepare_cycle(protocol)?;
-        loop {
-            let next: Option<(i64, String)> = self
-                .conn
-                .query_row(
-                    "SELECT sequence,operation FROM sync_outbox ORDER BY sequence LIMIT 1",
-                    [],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()
-                .map_err(db_err)?;
-            let Some((seq, raw)) = next else { break };
-            let op: Operation = serde_json::from_str(&raw).map_err(db_err)?;
-            progress("Uploading changes…");
-            let receipt: Receipt = response(
-                http.post(format!("{url}/v1/push"))
-                    .bearer_auth(token)
-                    .json(&op),
+    }
+    pub(crate) fn record_push_receipt(
+        &mut self,
+        seq: i64,
+        op: &Operation,
+        receipt: Receipt,
+    ) -> Result<()> {
+        if receipt.operation_id != op.operation_id {
+            return Err("Server acknowledged a different operation.".into());
+        }
+        let tx = self.conn.transaction().map_err(db_err)?;
+        if receipt.conflict {
+            add_warning(
+                &tx,
+                format!(
+                    "{}: {}",
+                    op.data[if matches!(op.kind.as_str(), "note" | "task") {
+                        "title"
+                    } else {
+                        "name"
+                    }]
+                    .as_str()
+                    .unwrap_or(&op.id),
+                    receipt
+                        .message
+                        .unwrap_or_else(|| "A conflicting change was preserved.".into())
+                ),
             )?;
-            if receipt.operation_id != op.operation_id {
-                return Err("Server acknowledged a different operation.".into());
-            }
-            let tx = self.conn.transaction().map_err(db_err)?;
-            if receipt.conflict {
-                add_warning(
-                    &tx,
-                    format!(
-                        "{}: {}",
-                        op.data[if matches!(op.kind.as_str(), "note" | "task") { "title" } else { "name" }]
-                            .as_str()
-                            .unwrap_or(&op.id),
-                        receipt
-                            .message
-                            .unwrap_or_else(|| "A conflicting change was preserved.".into())
-                    ),
-                )?;
-            }
-            if let Some(e) = receipt.current {
-                tx.execute("INSERT INTO sync_inbox VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET record=excluded.record",params![e.kind,e.id,serde_json::to_string(&e).map_err(db_err)?]).map_err(db_err)?;
-            }
-            tx.execute("DELETE FROM sync_outbox WHERE sequence=?", [seq])
-                .map_err(db_err)?;
-            tx.commit().map_err(db_err)?;
         }
-        loop {
-            let (after, target): (i64, Option<i64>) = self
-                .conn
-                .query_row("SELECT page_cursor,target FROM sync_state", [], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })
-                .map_err(db_err)?;
-            if target == Some(after) {
-                break;
-            }
-            progress("Downloading changes…");
-            let mut request = http
-                .get(format!("{url}/v1/pull"))
-                .bearer_auth(token)
-                .query(&[("after", after.to_string())]);
-            if let Some(target) = target {
-                request = request.query(&[("target", target.to_string())])
-            }
-            let page: Page = response(request)?;
-            self.stage_page(page)?;
+        if let Some(e) = receipt.current {
+            tx.execute(
+                "INSERT INTO sync_inbox VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET record=excluded.record",
+                params![e.kind, e.id, serde_json::to_string(&e).map_err(db_err)?],
+            )
+            .map_err(db_err)?;
         }
-        progress("Saving synced notes…");
-        self.finish_sync()?;
+        tx.execute("DELETE FROM sync_outbox WHERE sequence=?", [seq])
+            .map_err(db_err)?;
+        tx.commit().map_err(db_err)
+    }
+    pub(crate) fn pull_cursor(&self) -> Result<(i64, Option<i64>)> {
+        self.conn
+            .query_row("SELECT page_cursor,target FROM sync_state", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .map_err(db_err)
+    }
+    pub(crate) fn record_protocol_warnings(&self, protocol: i64) -> Result<()> {
         let held = |kinds: &str| -> Result<bool> {
             self.conn
-                .query_row(&format!("SELECT EXISTS(SELECT 1 FROM sync_dirty WHERE kind IN({kinds}))"), [], |r| r.get(0))
+                .query_row(
+                    &format!("SELECT EXISTS(SELECT 1 FROM sync_dirty WHERE kind IN({kinds}))"),
+                    [],
+                    |r| r.get(0),
+                )
                 .map_err(db_err)
         };
         if protocol < 2 && held("'project','task'")? {
@@ -328,11 +368,53 @@ impl Store {
                 "Habits stay on this device until the sync server is updated.".into(),
             )?;
         }
+        Ok(())
+    }
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn sync_with(
+        &mut self,
+        url: &str,
+        token: &str,
+        progress: impl Fn(&str),
+    ) -> Result<Outcome> {
+        let http = http_client()?;
+        // Verify identity before sending any local content to a configured server.
+        let info: Value = response(http.get(format!("{url}/v1/info")).bearer_auth(token))?;
+        let identity: String = self
+            .conn
+            .query_row("SELECT library_id FROM sync_state", [], |r| r.get(0))
+            .map_err(db_err)?;
+        let protocol = supported_protocol(&info);
+        if info["libraryId"].as_str() != Some(identity.as_str()) || protocol.is_none() {
+            return Err(
+                "Sync server identity or protocol changed. Local notes were not uploaded.".into(),
+            );
+        }
+        let protocol = protocol.unwrap_or(1);
+        self.prepare_cycle(protocol)?;
+        while let Some((seq, op)) = self.next_outbox_operation()? {
+            progress("Uploading changes…");
+            let receipt = push_operation(&http, url, token, &op)?;
+            self.record_push_receipt(seq, &op, receipt)?;
+        }
+        loop {
+            let (after, target) = self.pull_cursor()?;
+            if target == Some(after) {
+                break;
+            }
+            progress("Downloading changes…");
+            let page = pull_page(&http, url, token, after, target)?;
+            self.stage_page(page)?;
+        }
+        progress("Saving synced notes…");
+        self.finish_sync()?;
+        self.record_protocol_warnings(protocol)?;
         Ok(Outcome {
             library: self.library()?,
             status: self.sync_status()?,
         })
     }
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn prepare_sync(&mut self) -> Result<()> {
         self.prepare_cycle(PROTOCOL)
     }
@@ -368,31 +450,51 @@ impl Store {
             ids
         };
         books.retain(|b| !local_only.contains(&b.id));
-        // Parents before children; notebooks before note memberships.
+        let book_by_id: HashMap<&str, &Notebook> =
+            books.iter().map(|b| (b.id.as_str(), b)).collect();
+        // Order without loading multi-MB bodies: live notebooks (parents first), then notes/tasks/
+        // check-ins, then notebook tombstones (so membership updates precede deletions).
         dirty.sort_by_key(|(kind, id)| {
-            let mut depth = 0;
-            let mut parent = books
-                .iter()
-                .find(|b| &b.id == id)
-                .and_then(|b| b.parent_id.clone());
-            let mut seen = std::collections::HashSet::new();
-            while let Some(p) = parent {
-                if !seen.insert(p.clone()) {
-                    break;
+            if kind == "notebook" {
+                let Some(book) = book_by_id.get(id.as_str()).filter(|b| b.root_id.is_none()) else {
+                    return (2, 0);
                 };
-                depth += 1;
-                parent = books
-                    .iter()
-                    .find(|b| b.id == p)
-                    .and_then(|b| b.parent_id.clone())
+                let mut depth = 0;
+                let mut parent = book.parent_id.as_deref();
+                let mut seen = std::collections::HashSet::new();
+                while let Some(p) = parent {
+                    if !seen.insert(p) {
+                        break;
+                    }
+                    depth += 1;
+                    parent = book_by_id.get(p).and_then(|b| b.parent_id.as_deref());
+                }
+                (0, depth)
+            } else if matches!(kind.as_str(), "note" | "task" | "habitCheckin") {
+                (1, 0)
+            } else {
+                (0, 0)
             }
-            (if kind == "notebook" { 0 } else { 1 }, depth)
         });
-        let mut ops = Vec::new();
+        let syncable_book_ids: std::collections::HashSet<String> = books
+            .iter()
+            .filter(|b| b.root_id.is_none())
+            .map(|b| b.id.clone())
+            .collect();
+        let linked_book_ids: std::collections::HashSet<String> = books
+            .iter()
+            .filter(|b| b.root_id.is_some())
+            .map(|b| b.id.clone())
+            .collect();
+        let owned_books: HashMap<String, Notebook> = books
+            .into_iter()
+            .filter(|b| b.root_id.is_none())
+            .map(|b| (b.id.clone(), b))
+            .collect();
+        let tx = self.conn.transaction().map_err(db_err)?;
         for (kind, id) in dirty {
             let project_kind = is_project_kind(&kind);
-            let base_revision = self
-                .conn
+            let base_revision = tx
                 .query_row(
                     "SELECT revision FROM sync_versions WHERE kind=? AND id=?",
                     params![kind, id],
@@ -402,34 +504,40 @@ impl Store {
                 .map_err(db_err)?
                 .unwrap_or(0);
             let data = if kind == "project" {
-                projects::synced_project(&self.conn, &id)?
+                projects::synced_project(&tx, &id)?
             } else if kind == "task" {
-                projects::synced_task(&self.conn, &id)?
+                projects::synced_task(&tx, &id)?
             } else if kind == "habit" {
-                habits::synced_habit(&self.conn, &id)?
+                habits::synced_habit(&tx, &id)?
             } else if kind == "habitCheckin" {
-                habits::synced_checkin(&self.conn, &id)?
+                habits::synced_checkin(&tx, &id)?
             } else if kind == "note" {
-                let exists:bool=self.conn.query_row("SELECT EXISTS(SELECT 1 FROM notes WHERE id=? AND id NOT IN(SELECT note_id FROM linked_notes))",[&id],|r|r.get(0)).map_err(db_err)?;
+                let exists: bool = tx
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM notes WHERE id=? AND id NOT IN(SELECT note_id FROM linked_notes))",
+                        [&id],
+                        |r| r.get(0),
+                    )
+                    .map_err(db_err)?;
                 if exists {
-                    let mut note = self.note(&id, true)?;
+                    let mut note = load_note_on_conn(&tx, &id)?;
                     note.notebook_ids
-                        .retain(|id| books.iter().any(|b| &b.id == id && b.root_id.is_none()));
+                        .retain(|book_id| syncable_book_ids.contains(book_id));
                     Some(serde_json::to_value(note).map_err(db_err)?)
                 } else {
                     None
                 }
             } else {
-                books
-                    .iter()
-                    .find(|b| b.id == id && b.root_id.is_none())
+                owned_books
+                    .get(&id)
                     .map(|b| {
                         let mut b = b.clone();
-                        if b.parent_id.as_ref().is_some_and(|p| {
-                            books.iter().any(|b| &b.id == p && b.root_id.is_some())
-                        }) {
-                            b.parent_id = None
-                        };
+                        if b.parent_id
+                            .as_ref()
+                            .is_some_and(|p| linked_book_ids.contains(p))
+                        {
+                            b.parent_id = None;
+                        }
                         serde_json::to_value(b).map_err(db_err)
                     })
                     .transpose()?
@@ -438,28 +546,14 @@ impl Store {
             if data.is_none() && (base_revision == 0 || project_kind) {
                 continue;
             }
-            ops.push(Operation {
+            let op = Operation {
                 operation_id: uuid::Uuid::new_v4().to_string(),
                 kind,
                 id,
                 base_revision,
                 deleted: data.is_none(),
                 data: data.unwrap_or(json!({})),
-            });
-        }
-        // Membership updates precede notebook tombstones. Otherwise a deletion's
-        // server-side cleanup would create conflicts with this same device's edits.
-        ops.sort_by_key(|op| {
-            if op.kind == "notebook" && op.deleted {
-                2
-            } else if matches!(op.kind.as_str(), "note" | "task" | "habitCheckin") {
-                1
-            } else {
-                0
-            }
-        });
-        let tx = self.conn.transaction().map_err(db_err)?;
-        for op in ops {
+            };
             tx.execute(
                 "INSERT INTO sync_outbox(operation) VALUES(?)",
                 [serde_json::to_string(&op).map_err(db_err)?],
@@ -522,36 +616,44 @@ impl Store {
         tx.commit().map_err(db_err)
     }
     pub fn finish_sync(&mut self) -> Result<()> {
-        let records = {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT record FROM sync_inbox ORDER BY kind,id")
-                .map_err(db_err)?;
-            let raw = stmt
-                .query_map([], |r| r.get::<_, String>(0))
-                .map_err(db_err)?
-                .collect::<std::result::Result<Vec<_>, _>>()
-                .map_err(db_err)?;
-            raw.into_iter()
-                .map(|s| serde_json::from_str::<Entity>(&s).map_err(db_err))
-                .collect::<Result<Vec<_>>>()?
-        };
         let tx = self.conn.transaction().map_err(db_err)?;
-        let ready:bool=tx.query_row("SELECT active=1 AND target=page_cursor AND NOT EXISTS(SELECT 1 FROM sync_outbox) FROM sync_state",[],|r|r.get(0)).map_err(db_err)?;
+        let ready: bool = tx
+            .query_row(
+                "SELECT active=1 AND target=page_cursor AND NOT EXISTS(SELECT 1 FROM sync_outbox) FROM sync_state",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(db_err)?;
         if !ready {
             return Err("Sync download is not complete.".into());
         }
+        // Collect lightweight keys in apply order so multi-MB records stream one at a time.
+        let keys: Vec<(String, String)> = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT kind,id FROM sync_inbox
+                     ORDER BY CASE kind WHEN 'notebook' THEN 0 WHEN 'habit' THEN 0 WHEN 'project' THEN 1 ELSE 2 END, kind, id",
+                )
+                .map_err(db_err)?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(db_err)?;
+            rows.collect::<std::result::Result<_, _>>().map_err(db_err)?
+        };
         tx.execute_batch("UPDATE sync_state SET applying=1; PRAGMA defer_foreign_keys=ON;")
             .map_err(db_err)?;
         // Notebook rows precede notes and projects precede tasks. Deferred foreign keys support
         // parent ordering across pages.
-        let mut records = records;
-        records.sort_by_key(|e| match e.kind.as_str() {
-            "notebook" | "habit" => 0,
-            "project" => 1,
-            _ => 2,
-        });
-        for e in records {
+        for (kind, id) in keys {
+            let raw: String = tx
+                .query_row(
+                    "SELECT record FROM sync_inbox WHERE kind=? AND id=?",
+                    params![kind, id],
+                    |r| r.get(0),
+                )
+                .map_err(db_err)?;
+            let e: Entity = serde_json::from_str(&raw).map_err(db_err)?;
+            drop(raw);
             let dirty: bool = tx
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM sync_dirty WHERE kind=? AND id=?)",
@@ -632,11 +734,13 @@ impl Store {
                     if n.id != e.id || n.document_version != 1 || n.source.is_some() {
                         return Err("Unsupported synced note format.".into());
                     }
+                    validate_status(n.status.as_deref())?;
                     let body = n.content.ok_or("Missing synced document.")?;
                     validate_document(&body)?;
+                    let body_json = body.to_string();
                     // A remote change never silently replaces a local body: keep it as a version.
-                    versions::before_body_change(&tx, &n.id, &body.to_string(), true)?;
-                    tx.execute("INSERT INTO notes(id,title,body,document_version,plain_text,has_tasks,pinned,trashed_at,created,updated,revision,last_op,quick_access) VALUES(?,?,?,1,?,?,?,?,?,?,1,'sync',?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,body=excluded.body,plain_text=excluded.plain_text,has_tasks=excluded.has_tasks,pinned=excluded.pinned,trashed_at=excluded.trashed_at,created=excluded.created,updated=excluded.updated,revision=notes.revision+1,last_op='sync',quick_access=excluded.quick_access",params![n.id,n.title,body.to_string(),n.text,has_tasks(&body),n.pinned,if n.trashed{Some(n.trashed_at.unwrap_or(n.updated))}else{None},n.created,n.updated,n.quick_access]).map_err(db_err)?;
+                    versions::before_body_change(&tx, &n.id, &body_json, true)?;
+                    tx.execute("INSERT INTO notes(id,title,body,document_version,plain_text,has_tasks,pinned,trashed_at,created,updated,revision,last_op,quick_access,status) VALUES(?,?,?,1,?,?,?,?,?,?,1,'sync',?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,body=excluded.body,plain_text=excluded.plain_text,has_tasks=excluded.has_tasks,pinned=excluded.pinned,trashed_at=excluded.trashed_at,created=excluded.created,updated=excluded.updated,revision=notes.revision+1,last_op='sync',quick_access=excluded.quick_access,status=excluded.status",params![n.id,n.title,body_json,n.text,has_tasks(&body),n.pinned,if n.trashed{Some(n.trashed_at.unwrap_or(n.updated))}else{None},n.created,n.updated,n.quick_access,n.status]).map_err(db_err)?;
                     tx.execute("DELETE FROM note_tags WHERE note_id=?", [&n.id])
                         .map_err(db_err)?;
                     for tag in document_tags(&body) {
@@ -646,6 +750,7 @@ impl Store {
                         )
                         .map_err(db_err)?;
                     }
+                    replace_document_references(&tx, &n.id, &body)?;
                     tx.execute("DELETE FROM note_notebooks WHERE note_id=?", [&n.id])
                         .map_err(db_err)?;
                     for id in n.notebook_ids {
@@ -659,4 +764,38 @@ impl Store {
         tx.execute("DELETE FROM sync_inbox", []).map_err(db_err)?;
         tx.commit().map_err(db_err)
     }
+}
+
+fn load_note_on_conn(conn: &Connection, id: &str) -> Result<Note> {
+    let mut note = conn
+        .query_row(
+            "SELECT id,title,quick_access,plain_text,pinned,trashed_at,created,updated,revision,document_version,has_tasks,status FROM notes WHERE id=?",
+            [id],
+            Note::from_summary_row,
+        )
+        .map_err(db_err)?;
+    note.validate_document_version()?;
+    let json: String = conn
+        .query_row("SELECT body FROM notes WHERE id=?", [id], |r| r.get(0))
+        .map_err(db_err)?;
+    let content: Value = serde_json::from_str(&json).map_err(db_err)?;
+    validate_document(&content)?;
+    note.content = Some(content);
+    let mut stmt = conn
+        .prepare("SELECT tag FROM note_tags WHERE note_id=? ORDER BY tag")
+        .map_err(db_err)?;
+    note.tags = stmt
+        .query_map([id], |r| r.get(0))
+        .map_err(db_err)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(db_err)?;
+    let mut stmt = conn
+        .prepare("SELECT notebook_id FROM note_notebooks WHERE note_id=? ORDER BY rowid")
+        .map_err(db_err)?;
+    note.notebook_ids = stmt
+        .query_map([id], |r| r.get(0))
+        .map_err(db_err)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(db_err)?;
+    Ok(note)
 }

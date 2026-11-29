@@ -159,6 +159,7 @@ export default function PdfReader({
     let task: PDFDocumentLoadingTask | undefined
     let zoom = reading.zoom
     let resizeFrame = 0
+    let resizeTimer: ReturnType<typeof setTimeout> | undefined
     let restoreFrame = 0
     let outlineTimer: ReturnType<typeof setTimeout> | undefined
     let navigationFrame = 0
@@ -500,9 +501,14 @@ export default function PdfReader({
         return
       lastWidth = container.clientWidth
       lastHeight = container.clientHeight
+      clearTimeout(resizeTimer)
       cancelAnimationFrame(resizeFrame)
-      // Use the latest state: a toolbar action can change zoom before this frame runs.
-      resizeFrame = requestAnimationFrame(() => resume.current?.())
+      // Debounce rapid divider/window drags so PDF.js does not re-rasterize at 60fps.
+      resizeTimer = setTimeout(() => {
+        resizeTimer = undefined
+        // Use the latest state: a toolbar action can change zoom before this frame runs.
+        resizeFrame = requestAnimationFrame(() => resume.current?.())
+      }, 120)
     })
     observer.observe(container)
     return () => {
@@ -515,6 +521,7 @@ export default function PdfReader({
       document.removeEventListener('pointerdown', cancelReflowSelection, true)
       document.removeEventListener('keydown', cancelReflowSelection, true)
       clearTimeout(outlineTimer)
+      clearTimeout(resizeTimer)
       cancelAnimationFrame(navigationFrame)
       observer.disconnect()
       cancelAnimationFrame(resizeFrame)

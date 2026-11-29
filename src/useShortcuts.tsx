@@ -2,7 +2,8 @@ import { createContext, useContext, useLayoutEffect, useRef } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import {
   bindingFor,
-  matchesBinding,
+  eventBinding,
+  platformBinding,
   shortcutCommands,
   shortcutLabel,
   type ShortcutOverrides,
@@ -40,18 +41,21 @@ function blockPdfHistory(event: InputEvent) {
 }
 function dispatch(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing) return
+  if (!event.metaKey && !event.ctrlKey && !event.altKey) return
+  const mac = isTauri()
+  const pressed = eventBinding(event, mac)
+  if (!pressed) return
+  const matches = (binding: string | null) =>
+    !!binding && pressed === platformBinding(binding, mac)
   // Searching the page for an open dialog is costly on every typed key, so it waits until a
   // shortcut matches. An open dialog still blocks every shortcut.
   if (
     focusedDocument === 'pdf' &&
-    (['Mod+z', 'Mod+Shift+z', 'Mod+y'].some((binding) =>
-      matchesBinding(event, binding, isTauri()),
-    ) ||
+    (['Mod+z', 'Mod+Shift+z', 'Mod+y'].some(matches) ||
       [...registrations].some((registration) =>
         shortcutCommands.some(
           (command) =>
-            command.scope === 'editor' &&
-            matchesBinding(event, bindingFor(command.id, registration.overrides), isTauri()),
+            command.scope === 'editor' && matches(bindingFor(command.id, registration.overrides)),
         ),
       )) &&
     !dialogOpen()
@@ -63,9 +67,7 @@ function dispatch(event: KeyboardEvent) {
   for (const registration of registrations) {
     if (registration.scope && registration.scope !== focusedDocument) continue
     const command = shortcutCommands.find(
-      (c) =>
-        c.scope === 'app' &&
-        matchesBinding(event, bindingFor(c.id, registration.overrides), isTauri()),
+      (c) => c.scope === 'app' && matches(bindingFor(c.id, registration.overrides)),
     )
     if (!command || !Object.hasOwn(registration.handlers, command.id)) continue
     if (dialogOpen()) return

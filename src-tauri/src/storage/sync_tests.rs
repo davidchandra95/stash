@@ -7,6 +7,7 @@ fn note(id: &str, text: &str, revision: i64) -> SaveNote {
         title: text.into(),
         notebook_ids: vec![],
         quick_access: true,
+        status: None,
         tags: vec!["tag".into()],
         content: Some(
             json!({"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":text}]}]}),
@@ -835,4 +836,51 @@ fn a_synced_change_keeps_the_local_body_as_a_version() {
     let versions = s.note_versions("v").unwrap();
     assert_eq!(versions.len(), 1);
     assert_eq!(versions[0].preview, "Local words");
+}
+
+#[test]
+fn synced_status_applies_and_missing_or_unknown_status_is_handled() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Store::open(dir.path()).unwrap();
+    identity(&s);
+    s.save_note_record(&note("a", "original", 0)).unwrap();
+    let mut e = incoming(&s, "a", 1);
+    clear(&s);
+    s.prepare_sync().unwrap();
+    e.data["status"] = json!("completed");
+    s.stage_page(Page {
+        library_id: "test".into(),
+        changes: vec![e.clone()],
+        cursor: 1,
+        target: 1,
+    })
+    .unwrap();
+    s.finish_sync().unwrap();
+    assert_eq!(s.note("a", false).unwrap().status.as_deref(), Some("completed"));
+
+    // A payload from a client that predates status has no field and clears it.
+    e.revision = 2;
+    e.data.as_object_mut().unwrap().remove("status");
+    s.prepare_sync().unwrap();
+    s.stage_page(Page {
+        library_id: "test".into(),
+        changes: vec![e.clone()],
+        cursor: 2,
+        target: 2,
+    })
+    .unwrap();
+    s.finish_sync().unwrap();
+    assert_eq!(s.note("a", false).unwrap().status, None);
+
+    e.revision = 3;
+    e.data["status"] = json!("finished");
+    s.prepare_sync().unwrap();
+    s.stage_page(Page {
+        library_id: "test".into(),
+        changes: vec![e],
+        cursor: 3,
+        target: 3,
+    })
+    .unwrap();
+    assert!(s.finish_sync().is_err());
 }

@@ -4,11 +4,12 @@
  */
 
 /** Notes sections below the fixed views, in their default order. */
-export const sidebarSections = ['quick', 'notebooks', 'pdfs', 'tags'] as const
+export const sidebarSections = ['quick', 'notebooks', 'status', 'pdfs', 'tags'] as const
 export type SidebarSection = (typeof sidebarSections)[number]
 export const sidebarSectionLabels: Record<SidebarSection, string> = {
   quick: 'Quick access',
   notebooks: 'Notebooks',
+  status: 'Status',
   pdfs: 'PDFs',
   tags: 'Tags',
 }

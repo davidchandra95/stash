@@ -1307,6 +1307,10 @@ select {
   min-height: 40px;
   padding: 0;
 }
+.task-picker {
+  width: min(380px, calc(100vw - 32px));
+  padding: var(--space-4);
+}
 
 /* ───────── Settings pages ───────── */
 
@@ -1939,6 +1943,43 @@ select {
   width: 100%;
   min-height: var(--control);
 }
+.mobile-date-fields .date-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  text-align: start;
+}
+.mobile-date-fields .date-field[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+.mobile-date-fields > .date-picker {
+  display: block;
+  width: auto;
+}
+
+/* Legacy due time and the Created / Started footers of the task and habit pages. */
+.mobile-legacy-time {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  margin-top: var(--space-4);
+  padding: 0 var(--space-2);
+}
+.mobile-legacy-time label {
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.mobile-legacy-time .field {
+  flex: 1;
+  min-height: var(--control);
+}
+.mobile-detail-footer {
+  margin: var(--space-8) var(--space-2) 0;
+  color: var(--text-3);
+  font-size: 13px;
+  line-height: 18px;
+}
 
 /* Undo sits above the keyboard, clear of the home indicator. */
 .mobile-app .notices {
@@ -1984,9 +2025,38 @@ select {
   overflow-y: auto;
 }
 
+/* Filter dialog: chips are touch targets, and the option rows grow instead of scrolling inside the form. */
+.filter-options {
+  max-height: none;
+  gap: var(--space-3);
+}
+button.chip.filter-option {
+  min-height: var(--control);
+  padding-inline: 14px;
+}
+.filter-matches {
+  grid-column: 1;
+}
+.mobile-filter-description {
+  margin: 0;
+  padding: var(--space-3) var(--space-5) 0;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+.mobile-drawer-hint {
+  margin: 0;
+  padding: var(--space-2) var(--space-5) var(--space-3);
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
 /* Mentions: the small checkbox takes taps across the 48px target (see .task-check). */
 .task-ref {
+  flex-wrap: wrap;
   white-space: normal;
+}
+.task-ref-meta {
+  flex-wrap: wrap;
 }
 
 /* ───────── Landscape and short screens ───────── */
@@ -2100,26 +2170,26 @@ select {
   background: var(--bg-content);
 }
 /* A recognized date gets its own line, so a phone keeps the title in view while typing. */
-.mobile-app .new-task {
+:is(.mobile-app, .task-picker) .new-task {
   flex-wrap: wrap;
   height: auto;
 }
-.mobile-app .new-task > kbd {
+:is(.mobile-app, .task-picker) .new-task > kbd {
   display: none;
 }
-.mobile-app .new-task .smart-task-field {
+:is(.mobile-app, .task-picker) .new-task .smart-task-field {
   flex: 1 1 0;
   height: var(--target);
   font-size: var(--text-md);
   line-height: var(--target);
 }
-.mobile-app .new-task .new-task-input {
+:is(.mobile-app, .task-picker) .new-task .new-task-input {
   height: var(--target);
   min-height: 0;
   font-size: var(--text-md);
   line-height: var(--target);
 }
-.mobile-app .new-task:has(.smart-task-date-trigger span) .smart-task-date {
+:is(.mobile-app, .task-picker) .new-task:has(.smart-task-date-trigger span) .smart-task-date {
   flex-basis: 100%;
   order: 1;
   margin-top: calc(var(--space-3) * -1);

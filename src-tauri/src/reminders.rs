@@ -49,11 +49,12 @@ fn now() -> i64 {
 mod platform {
     use super::*;
     use block2::RcBlock;
-    use objc2::rc::Retained;
+    use objc2::rc::{autoreleasepool, Retained};
     use objc2::runtime::{Bool, ProtocolObject};
     use objc2::{define_class, msg_send, AnyThread};
     use objc2_foundation::{NSArray, NSBundle, NSError, NSObject, NSObjectProtocol, NSSet, NSString};
     use objc2_user_notifications::*;
+    use std::collections::{HashMap, HashSet};
     use std::ptr::NonNull;
     use std::sync::mpsc::channel;
     use std::sync::{Mutex, OnceLock};
@@ -68,12 +69,19 @@ mod platform {
 
     static APP: OnceLock<AppHandle> = OnceLock::new();
     static OPEN: Mutex<Option<String>> = Mutex::new(None);
+    static SCHEDULED: OnceLock<Mutex<HashMap<String, (String, String, i64)>>> = OnceLock::new();
+
+    fn scheduled_cache() -> &'static Mutex<HashMap<String, (String, String, i64)>> {
+        SCHEDULED.get_or_init(|| Mutex::new(HashMap::new()))
+    }
 
     /// `currentNotificationCenter` raises an uncatchable exception outside an app bundle, which
     /// includes `tauri dev`.
     pub fn available() -> bool {
-        let bundle = NSBundle::mainBundle();
-        bundle.bundlePath().to_string().ends_with(".app") && bundle.bundleIdentifier().is_some()
+        autoreleasepool(|_| {
+            let bundle = NSBundle::mainBundle();
+            bundle.bundlePath().to_string().ends_with(".app") && bundle.bundleIdentifier().is_some()
+        })
     }
     fn center() -> Result<Retained<UNUserNotificationCenter>, String> {
         if available() {
@@ -88,64 +96,77 @@ mod platform {
     }
 
     pub fn status() -> Result<String, String> {
-        if !available() {
-            return Ok("unavailable".into());
-        }
-        let (sender, receiver) = channel();
-        let callback = RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
-            // SAFETY: the system passes a valid settings object for this call's duration.
-            let _ = sender.send(unsafe { settings.as_ref() }.authorizationStatus());
-        });
-        center()?.getNotificationSettingsWithCompletionHandler(&callback);
-        let status = receiver
-            .recv_timeout(ANSWER_TIMEOUT)
-            .map_err(|_| "Could not read the notification permission.")?;
-        Ok(match status {
-            UNAuthorizationStatus::NotDetermined => "notDetermined",
-            UNAuthorizationStatus::Denied => "denied",
-            _ => "granted",
-        }
-        .into())
+        autoreleasepool(|_| {
+            if !available() {
+                return Ok("unavailable".into());
+            }
+            let (sender, receiver) = channel();
+            let callback = RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
+                // SAFETY: the system passes a valid settings object for this call's duration.
+                let _ = sender.send(unsafe { settings.as_ref() }.authorizationStatus());
+            });
+            center()?.getNotificationSettingsWithCompletionHandler(&callback);
+            let status = receiver
+                .recv_timeout(ANSWER_TIMEOUT)
+                .map_err(|_| "Could not read the notification permission.")?;
+            Ok(match status {
+                UNAuthorizationStatus::NotDetermined => "notDetermined",
+                UNAuthorizationStatus::Denied => "denied",
+                _ => "granted",
+            }
+            .into())
+        })
     }
     pub fn request_permission() -> Result<(), String> {
-        let (sender, receiver) = channel();
-        let callback = RcBlock::new(move |_granted: Bool, error: *mut NSError| {
-            let _ = sender.send(error_text(error));
-        });
-        center()?.requestAuthorizationWithOptions_completionHandler(
-            UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
-            &callback,
-        );
-        match receiver.recv_timeout(PROMPT_TIMEOUT) {
-            Ok(None) => Ok(()),
-            Ok(Some(error)) => Err(format!("Could not ask for notification permission. {error}")),
-            Err(_) => Err("Could not ask for notification permission.".into()),
-        }
+        autoreleasepool(|_| {
+            let (sender, receiver) = channel();
+            let callback = RcBlock::new(move |_granted: Bool, error: *mut NSError| {
+                let _ = sender.send(error_text(error));
+            });
+            center()?.requestAuthorizationWithOptions_completionHandler(
+                UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
+                &callback,
+            );
+            match receiver.recv_timeout(PROMPT_TIMEOUT) {
+                Ok(None) => Ok(()),
+                Ok(Some(error)) => Err(format!("Could not ask for notification permission. {error}")),
+                Err(_) => Err("Could not ask for notification permission.".into()),
+            }
+        })
     }
     pub fn pending() -> Result<Vec<String>, String> {
-        let (sender, receiver) = channel();
-        let callback = RcBlock::new(move |requests: NonNull<NSArray<UNNotificationRequest>>| {
-            // SAFETY: the system passes a valid array for this call's duration.
-            let requests = unsafe { requests.as_ref() };
-            let ids: Vec<String> =
-                requests.iter().map(|request| request.identifier().to_string()).collect();
-            let _ = sender.send(ids);
-        });
-        center()?.getPendingNotificationRequestsWithCompletionHandler(&callback);
-        receiver
-            .recv_timeout(ANSWER_TIMEOUT)
-            .map_err(|_| "Could not read scheduled reminders.".into())
+        autoreleasepool(|_| {
+            let (sender, receiver) = channel();
+            let callback = RcBlock::new(move |requests: NonNull<NSArray<UNNotificationRequest>>| {
+                // SAFETY: the system passes a valid array for this call's duration.
+                let requests = unsafe { requests.as_ref() };
+                let ids: Vec<String> =
+                    requests.iter().map(|request| request.identifier().to_string()).collect();
+                let _ = sender.send(ids);
+            });
+            center()?.getPendingNotificationRequestsWithCompletionHandler(&callback);
+            receiver
+                .recv_timeout(ANSWER_TIMEOUT)
+                .map_err(|_| "Could not read scheduled reminders.".into())
+        })
     }
     fn remove(center: &UNUserNotificationCenter, ids: &[String]) {
         if ids.is_empty() {
             return;
         }
-        let ids: Vec<Retained<NSString>> = ids.iter().map(|id| NSString::from_str(id)).collect();
-        center.removePendingNotificationRequestsWithIdentifiers(&NSArray::from_retained_slice(&ids));
+        let ids_ns: Vec<Retained<NSString>> = ids.iter().map(|id| NSString::from_str(id)).collect();
+        center.removePendingNotificationRequestsWithIdentifiers(&NSArray::from_retained_slice(&ids_ns));
+        if let Ok(mut cache) = scheduled_cache().lock() {
+            for id in ids {
+                cache.remove(id);
+            }
+        }
     }
     pub fn cancel(ids: &[String]) -> Result<(), String> {
-        remove(&*center()?, ids);
-        Ok(())
+        autoreleasepool(|_| {
+            remove(&*center()?, ids);
+            Ok(())
+        })
     }
     /// Identifiers are kept, so adding one again replaces its text and time.
     fn add(center: &UNUserNotificationCenter, entry: &ReminderEntry) -> Result<(), String> {
@@ -176,20 +197,46 @@ mod platform {
         }
     }
     pub fn sync(entries: &[ReminderEntry], drop: &[String]) -> Result<(), String> {
-        let current = pending()?;
-        let center = center()?;
-        let stale: Vec<String> = current
-            .into_iter()
-            .filter(|id| {
-                drop.contains(id)
-                    || (id.starts_with(TASK_PREFIX) && !entries.iter().any(|entry| entry.id == *id))
-            })
-            .collect();
-        remove(&center, &stale);
-        for entry in entries {
-            add(&center, entry)?;
-        }
-        Ok(())
+        autoreleasepool(|_| {
+            let current = pending()?;
+            let current_set: HashSet<String> = current.iter().cloned().collect();
+            let entry_ids: HashSet<&str> = entries.iter().map(|e| e.id.as_str()).collect();
+            let drop_set: HashSet<&str> = drop.iter().map(String::as_str).collect();
+            let center = center()?;
+            let stale: Vec<String> = current
+                .into_iter()
+                .filter(|id| {
+                    drop_set.contains(id.as_str())
+                        || (id.starts_with(TASK_PREFIX) && !entry_ids.contains(id.as_str()))
+                })
+                .collect();
+            remove(&center, &stale);
+            for entry in entries {
+                let already_scheduled = current_set.contains(&entry.id)
+                    && !drop_set.contains(entry.id.as_str())
+                    && scheduled_cache()
+                        .lock()
+                        .ok()
+                        .and_then(|cache| cache.get(&entry.id).cloned())
+                        .is_some_and(|(title, body, fire_at)| {
+                            title == entry.title && body == entry.body && fire_at == entry.fire_at
+                        });
+                if already_scheduled {
+                    continue;
+                }
+                add(&center, entry)?;
+                if let Ok(mut cache) = scheduled_cache().lock() {
+                    cache.insert(
+                        entry.id.clone(),
+                        (entry.title.clone(), entry.body.clone(), entry.fire_at),
+                    );
+                }
+            }
+            if let Ok(mut cache) = scheduled_cache().lock() {
+                cache.retain(|id, _| entry_ids.contains(id.as_str()));
+            }
+            Ok(())
+        })
     }
     pub fn take_open() -> Result<Option<String>, String> {
         Ok(OPEN.lock().map_err(|_| "Could not open that reminder's task.")?.take())
@@ -222,9 +269,11 @@ mod platform {
         };
         // This runs on the notification queue, so its completion can't be awaited here.
         std::thread::spawn(move || {
-            if let Err(error) = center().and_then(|center| add(&center, &entry)) {
-                eprintln!("{error}");
-            }
+            autoreleasepool(|_| {
+                if let Err(error) = center().and_then(|center| add(&center, &entry)) {
+                    eprintln!("{error}");
+                }
+            });
             if let Some(app) = APP.get() {
                 let _ = app.emit("task-reminders-changed", ());
             }
@@ -349,83 +398,116 @@ pub use platform::install;
 #[cfg(not(any(target_os = "macos", target_os = "android")))]
 const UNSUPPORTED: &str = "This version of Stash can’t send notifications.";
 
-// Worker threads: these wait on system answers, which must not block the main thread.
-#[tauri::command(async)]
-pub fn reminder_status(app: AppHandle) -> Result<String, String> {
-    let _ = &app;
-    #[cfg(target_os = "macos")]
-    return platform::status();
-    #[cfg(target_os = "android")]
-    return platform::status(&app);
-    #[cfg(not(any(target_os = "macos", target_os = "android")))]
-    Ok("unavailable".into())
+// Blocking pool: these wait on system XPC/prompt answers and must not block the UI or Tokio worker threads.
+async fn blocking<T: Send + 'static>(
+    action: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(action)
+        .await
+        .map_err(|error| error.to_string())?
 }
-#[tauri::command(async)]
-pub fn reminder_request_permission(app: AppHandle) -> Result<(), String> {
-    let _ = &app;
-    #[cfg(target_os = "macos")]
-    return platform::request_permission();
-    #[cfg(target_os = "android")]
-    return platform::request_permission(&app);
-    #[cfg(not(any(target_os = "macos", target_os = "android")))]
-    Err(UNSUPPORTED.into())
+
+#[tauri::command]
+pub async fn reminder_status(app: AppHandle) -> Result<String, String> {
+    blocking(move || {
+        let _ = &app;
+        #[cfg(target_os = "macos")]
+        return platform::status();
+        #[cfg(target_os = "android")]
+        return platform::status(&app);
+        #[cfg(not(any(target_os = "macos", target_os = "android")))]
+        Ok("unavailable".into())
+    })
+    .await
 }
-#[tauri::command(async)]
-pub fn reminder_pending(app: AppHandle) -> Result<Vec<String>, String> {
-    let _ = &app;
-    #[cfg(target_os = "macos")]
-    return platform::pending();
-    #[cfg(target_os = "android")]
-    return platform::pending(&app);
-    #[cfg(not(any(target_os = "macos", target_os = "android")))]
-    Ok(Vec::new())
+#[tauri::command]
+pub async fn reminder_request_permission(app: AppHandle) -> Result<(), String> {
+    blocking(move || {
+        let _ = &app;
+        #[cfg(target_os = "macos")]
+        return platform::request_permission();
+        #[cfg(target_os = "android")]
+        return platform::request_permission(&app);
+        #[cfg(not(any(target_os = "macos", target_os = "android")))]
+        Err(UNSUPPORTED.into())
+    })
+    .await
 }
-#[tauri::command(async)]
-pub fn reminder_sync(app: AppHandle, entries: Vec<ReminderEntry>, drop: Vec<String>) -> Result<(), String> {
-    let _ = &app;
+#[tauri::command]
+pub async fn reminder_pending(app: AppHandle) -> Result<Vec<String>, String> {
+    blocking(move || {
+        let _ = &app;
+        #[cfg(target_os = "macos")]
+        return platform::pending();
+        #[cfg(target_os = "android")]
+        return platform::pending(&app);
+        #[cfg(not(any(target_os = "macos", target_os = "android")))]
+        Ok(Vec::new())
+    })
+    .await
+}
+#[tauri::command]
+pub async fn reminder_sync(
+    app: AppHandle,
+    entries: Vec<ReminderEntry>,
+    drop: Vec<String>,
+) -> Result<(), String> {
     valid_entries(&entries)?;
-    #[cfg(target_os = "macos")]
-    return platform::sync(&entries, &drop);
-    #[cfg(target_os = "android")]
-    return platform::sync(&app, &entries, &drop);
-    #[cfg(not(any(target_os = "macos", target_os = "android")))]
-    {
-        let _ = drop;
+    blocking(move || {
+        let _ = &app;
+        #[cfg(target_os = "macos")]
+        return platform::sync(&entries, &drop);
+        #[cfg(target_os = "android")]
+        return platform::sync(&app, &entries, &drop);
+        #[cfg(not(any(target_os = "macos", target_os = "android")))]
+        {
+            let _ = drop;
+            Err(UNSUPPORTED.into())
+        }
+    })
+    .await
+}
+#[tauri::command]
+pub async fn reminder_cancel(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
+    blocking(move || {
+        let _ = &app;
+        #[cfg(target_os = "macos")]
+        return platform::cancel(&ids);
+        #[cfg(target_os = "android")]
+        return platform::cancel(&app, &ids);
+        #[cfg(not(any(target_os = "macos", target_os = "android")))]
+        {
+            let _ = ids;
+            Err(UNSUPPORTED.into())
+        }
+    })
+    .await
+}
+#[tauri::command]
+pub async fn reminder_take_open(app: AppHandle) -> Result<Option<String>, String> {
+    blocking(move || {
+        let _ = &app;
+        #[cfg(target_os = "macos")]
+        return platform::take_open();
+        #[cfg(target_os = "android")]
+        return platform::take_open(&app);
+        #[cfg(not(any(target_os = "macos", target_os = "android")))]
+        Ok(None)
+    })
+    .await
+}
+#[tauri::command]
+pub async fn reminder_open_settings(app: AppHandle) -> Result<(), String> {
+    blocking(move || {
+        let _ = &app;
+        #[cfg(target_os = "macos")]
+        return platform::open_settings();
+        #[cfg(target_os = "android")]
+        return platform::open_settings(&app);
+        #[cfg(not(any(target_os = "macos", target_os = "android")))]
         Err(UNSUPPORTED.into())
-    }
-}
-#[tauri::command(async)]
-pub fn reminder_cancel(app: AppHandle, ids: Vec<String>) -> Result<(), String> {
-    let _ = &app;
-    #[cfg(target_os = "macos")]
-    return platform::cancel(&ids);
-    #[cfg(target_os = "android")]
-    return platform::cancel(&app, &ids);
-    #[cfg(not(any(target_os = "macos", target_os = "android")))]
-    {
-        let _ = ids;
-        Err(UNSUPPORTED.into())
-    }
-}
-#[tauri::command(async)]
-pub fn reminder_take_open(app: AppHandle) -> Result<Option<String>, String> {
-    let _ = &app;
-    #[cfg(target_os = "macos")]
-    return platform::take_open();
-    #[cfg(target_os = "android")]
-    return platform::take_open(&app);
-    #[cfg(not(any(target_os = "macos", target_os = "android")))]
-    Ok(None)
-}
-#[tauri::command(async)]
-pub fn reminder_open_settings(app: AppHandle) -> Result<(), String> {
-    let _ = &app;
-    #[cfg(target_os = "macos")]
-    return platform::open_settings();
-    #[cfg(target_os = "android")]
-    return platform::open_settings(&app);
-    #[cfg(not(any(target_os = "macos", target_os = "android")))]
-    Err(UNSUPPORTED.into())
+    })
+    .await
 }
 
 #[cfg(test)]

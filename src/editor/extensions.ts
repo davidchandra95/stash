@@ -18,7 +18,19 @@ import { CodeBlock } from './codeBlock'
 import Placeholder from '@tiptap/extension-placeholder'
 import Highlight from '@tiptap/extension-highlight'
 import Typography from '@tiptap/extension-typography'
-import { common, createLowlight } from 'lowlight'
+import { createLowlight } from 'lowlight'
+import bash from 'highlight.js/lib/languages/bash'
+import css from 'highlight.js/lib/languages/css'
+import go from 'highlight.js/lib/languages/go'
+import javascript from 'highlight.js/lib/languages/javascript'
+import json from 'highlight.js/lib/languages/json'
+import markdown from 'highlight.js/lib/languages/markdown'
+import python from 'highlight.js/lib/languages/python'
+import rust from 'highlight.js/lib/languages/rust'
+import sql from 'highlight.js/lib/languages/sql'
+import typescript from 'highlight.js/lib/languages/typescript'
+import xml from 'highlight.js/lib/languages/xml'
+import yaml from 'highlight.js/lib/languages/yaml'
 import { Typing } from './typing'
 import { NoteReference } from './noteReferences'
 import { TaskReference } from './taskReferences'
@@ -52,7 +64,20 @@ export const writingExtensions = [
   }),
   TableKit.configure({ table: { resizable: true } }),
   CodeBlock.configure({
-    lowlight: createLowlight(common),
+    lowlight: createLowlight({
+      bash,
+      css,
+      go,
+      javascript,
+      json,
+      markdown,
+      python,
+      rust,
+      sql,
+      typescript,
+      xml,
+      yaml,
+    }),
     defaultLanguage: 'plaintext',
     exitOnTripleEnter: false,
     enableTabIndentation: true,

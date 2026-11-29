@@ -90,6 +90,33 @@ func TestNotebookIconValidation(t *testing.T) {
 		t.Fatalf("unexpected invalid-icon result: %v", err)
 	}
 }
+func TestNoteStatusValidation(t *testing.T) {
+	op := noteOp("status-test", "body", 0)
+	var data map[string]any
+	if err := json.Unmarshal(op.Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	check := func(status any, set bool, wantErr bool) {
+		t.Helper()
+		if set {
+			data["status"] = status
+		} else {
+			delete(data, "status")
+		}
+		next := op
+		next.Data, _ = json.Marshal(data)
+		if err := validate(next); (err != nil) != wantErr {
+			t.Fatalf("status %v (set=%v): unexpected result %v", status, set, err)
+		}
+	}
+	check(nil, false, false)
+	check(nil, true, false)
+	for _, ok := range []string{"active", "onHold", "completed", "dropped"} {
+		check(ok, true, false)
+	}
+	check("finished", true, true)
+	check(3, true, true)
+}
 func pull(t *testing.T, s *Server, token, path string) Page {
 	t.Helper()
 	w := request(s, token, "GET", path, nil)

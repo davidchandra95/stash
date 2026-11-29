@@ -58,8 +58,9 @@ export const Slash = Extension.create({
         : catalog
     }
     const position = () => {
+      if (!menu || menu.hidden) return
       const m = match()
-      if (!m || !menu || menu.hidden) return
+      if (!m) return
       const rect = editor.view.coordsAtPos(m.from),
         height = menu.offsetHeight,
         width = menu.offsetWidth || 228

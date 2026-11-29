@@ -74,6 +74,7 @@ struct Job {
 pub struct Service {
     job: Mutex<Option<Job>>,
     progress: Mutex<Progress>,
+    verified_models: Mutex<std::collections::HashMap<PathBuf, (u64, std::time::SystemTime, &'static str)>>,
 }
 #[derive(Serialize)]
 pub struct ModelStatus {
@@ -192,19 +193,24 @@ impl Service {
 }
 
 #[tauri::command]
-pub fn dictation_status(app: tauri::AppHandle, service: tauri::State<Service>) -> Status {
-    Status {
-        supported: cfg!(target_os = "macos"),
-        models: MODELS
-            .iter()
-            .map(|m| ModelStatus {
-                id: m.id,
-                bytes: m.bytes,
-                installed: installed(&app, m),
-            })
-            .collect(),
-        progress: service.progress.lock().unwrap().clone(),
-    }
+pub async fn dictation_status(app: tauri::AppHandle) -> Result<Status, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let progress = app.state::<Service>().progress.lock().unwrap().clone();
+        Status {
+            supported: cfg!(target_os = "macos"),
+            models: MODELS
+                .iter()
+                .map(|m| ModelStatus {
+                    id: m.id,
+                    bytes: m.bytes,
+                    installed: installed(&app, m),
+                })
+                .collect(),
+            progress,
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 #[tauri::command]
 pub fn dictation_cancel(service: tauri::State<Service>, session_id: String) {
@@ -216,20 +222,25 @@ pub fn dictation_stop(service: tauri::State<Service>, session_id: String) {
 }
 
 #[tauri::command]
-pub fn dictation_delete_model(
+pub async fn dictation_delete_model(
     app: tauri::AppHandle,
-    service: tauri::State<Service>,
     model_id: String,
 ) -> Result<(), String> {
-    let _guard = service.job.lock().unwrap();
-    if _guard.is_some() {
-        return Err("Wait for dictation to finish before removing a model.".into());
-    }
-    let p = path(&app, model(&model_id)?)?;
-    if p.exists() {
-        std::fs::remove_file(p).map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    tauri::async_runtime::spawn_blocking(move || {
+        let service = app.state::<Service>();
+        let _guard = service.job.lock().unwrap();
+        if _guard.is_some() {
+            return Err("Wait for dictation to finish before removing a model.".into());
+        }
+        let p = path(&app, model(&model_id)?)?;
+        service.verified_models.lock().unwrap().remove(&p);
+        if p.exists() {
+            std::fs::remove_file(p).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub fn dictation_download(
@@ -299,6 +310,15 @@ fn download(
         file.sync_all().map_err(|e| e.to_string())?;
         drop(file);
         std::fs::rename(&partial, &target).map_err(|e| e.to_string())?;
+        if let Ok(meta) = std::fs::metadata(&target) {
+            if let Ok(modified) = meta.modified() {
+                app.state::<Service>()
+                    .verified_models
+                    .lock()
+                    .unwrap()
+                    .insert(target.clone(), (meta.len(), modified, m.hash));
+            }
+        }
         publish(app, id, |p| p.downloaded = total);
         Ok(())
     });
@@ -362,43 +382,81 @@ fn verify_model(m: &Model, size: u64, hash: &str) -> Result<(), String> {
     }
 }
 #[tauri::command]
-pub fn dictation_start(
+pub async fn dictation_start(
     app: tauri::AppHandle,
     session_id: String,
     model_id: String,
     language: String,
 ) -> Result<(), String> {
-    let m = model(&model_id)?;
-    if !["auto", "en", "id"].contains(&language.as_str()) {
-        return Err("Unsupported dictation language".into());
-    }
-    if !installed(&app, m) {
-        return Err("Download the selected model first.".into());
-    }
-    let model_path = path(&app, m)?;
-    let (cancel, stop) = reserve(&app, session_id.clone(), "preparing")?;
-    std::thread::spawn(move || {
-        #[cfg(target_os = "macos")]
-        let result = verify_local_model(&model_path, m, &cancel)
-            .and_then(|_| {
-                native::record_and_transcribe(
-                    &app,
-                    &session_id,
-                    model_path,
-                    &language,
-                    cancel.clone(),
-                    stop,
-                )
-            })
-            .map(Some);
-        #[cfg(not(target_os = "macos"))]
-        let result = {
-            let _ = (model_path, language, stop, cancel);
-            Err("Dictation requires macOS".into())
-        };
-        finish(&app, &session_id, result);
-    });
-    Ok(())
+    tauri::async_runtime::spawn_blocking(move || {
+        let m = model(&model_id)?;
+        if !["auto", "en", "id"].contains(&language.as_str()) {
+            return Err("Unsupported dictation language".into());
+        }
+        if !installed(&app, m) {
+            return Err("Download the selected model first.".into());
+        }
+        let model_path = path(&app, m)?;
+        let (cancel, stop) = reserve(&app, session_id.clone(), "preparing")?;
+        std::thread::spawn(move || {
+            #[cfg(target_os = "macos")]
+            let result = {
+                let meta = std::fs::metadata(&model_path)
+                    .ok()
+                    .and_then(|info| info.modified().ok().map(|modified| (info.len(), modified)));
+                let cached = meta.is_some_and(|(len, modified)| {
+                    len == m.bytes
+                        && app
+                            .state::<Service>()
+                            .verified_models
+                            .lock()
+                            .unwrap()
+                            .get(&model_path)
+                            .is_some_and(|&(cached_len, cached_mod, cached_hash)| {
+                                cached_len == len && cached_mod == modified && cached_hash == m.hash
+                            })
+                });
+                let verified = if cached {
+                    if cancel.load(Ordering::Relaxed) {
+                        Err("Cancelled".into())
+                    } else {
+                        Ok(())
+                    }
+                } else {
+                    verify_local_model(&model_path, m, &cancel).inspect(|_| {
+                        if let Some((len, modified)) = meta {
+                            app.state::<Service>()
+                                .verified_models
+                                .lock()
+                                .unwrap()
+                                .insert(model_path.clone(), (len, modified, m.hash));
+                        }
+                    })
+                };
+                verified
+                    .and_then(|_| {
+                        native::record_and_transcribe(
+                            &app,
+                            &session_id,
+                            model_path,
+                            &language,
+                            cancel.clone(),
+                            stop,
+                        )
+                    })
+                    .map(Some)
+            };
+            #[cfg(not(target_os = "macos"))]
+            let result = {
+                let _ = (model_path, language, stop, cancel);
+                Err("Dictation requires macOS".into())
+            };
+            finish(&app, &session_id, result);
+        });
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[cfg(target_os = "macos")]
 mod native {
@@ -468,7 +526,8 @@ mod native {
         if !(8000..=192000).contains(&rate) || channels == 0 || channels > 32 {
             return Err("Unsupported microphone format.".into());
         }
-        let audio = Arc::new(Mutex::new(Vec::<f32>::with_capacity(rate * MAX_SECONDS)));
+        // Grow organically from a 10-second buffer instead of eagerly allocating 58-230 MB.
+        let audio = Arc::new(Mutex::new(Vec::<f32>::with_capacity(rate * 10)));
         let failure = Arc::new(Mutex::new(None::<String>));
         // Loudest buffer since the last publish, as f32 bits (they order like non-negative floats).
         let level = Arc::new(AtomicU32::new(0));
@@ -622,18 +681,22 @@ mod native {
         let chunk = resampler.input_frames_next();
         let delay = resampler.output_delay();
         let needed = samples.len() * 16000 / rate;
-        let mut output = Vec::new();
+        let mut output = Vec::with_capacity(needed + delay + chunk);
+        let mut padded = vec![0f32; chunk];
         for frame in samples.chunks(chunk) {
-            let mut padded = vec![0f32; chunk];
             padded[..frame.len()].copy_from_slice(frame);
+            if frame.len() < chunk {
+                padded[frame.len()..].fill(0.0);
+            }
             let result = resampler
-                .process(&[padded], None)
+                .process(&[&padded[..]], None)
                 .map_err(|e| e.to_string())?;
             output.extend_from_slice(&result[0]);
         }
+        padded.fill(0.0);
         while output.len() < needed + delay {
             let result = resampler
-                .process(&[vec![0f32; chunk]], None)
+                .process(&[&padded[..]], None)
                 .map_err(|e| e.to_string())?;
             output.extend_from_slice(&result[0]);
         }

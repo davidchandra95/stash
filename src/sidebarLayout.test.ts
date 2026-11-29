@@ -14,8 +14,9 @@ describe('sidebar layout', () => {
       'pdfs',
       'quick',
       'notebooks',
+      'status',
     ])
-    expect(normalizeSidebarOrder('tags')).toEqual(['quick', 'notebooks', 'pdfs', 'tags'])
+    expect(normalizeSidebarOrder('tags')).toEqual(['quick', 'notebooks', 'status', 'pdfs', 'tags'])
   })
 
   it('keeps known hidden items once', () => {
@@ -28,7 +29,7 @@ describe('sidebar layout', () => {
 
   it('moves sections one place and keeps the ends', () => {
     const order = normalizeSidebarOrder([])
-    expect(moveSection(order, 'pdfs', -1)).toEqual(['quick', 'pdfs', 'notebooks', 'tags'])
+    expect(moveSection(order, 'pdfs', -1)).toEqual(['quick', 'notebooks', 'pdfs', 'status', 'tags'])
     expect(moveSection(order, 'quick', -1)).toBe(order)
     expect(moveSection(order, 'tags', 1)).toBe(order)
   })

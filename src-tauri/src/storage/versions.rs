@@ -38,6 +38,20 @@ pub(super) fn keep_version(conn: &Connection, note_id: &str, force: bool) -> Res
     if linked {
         return Ok(());
     }
+    let at = now();
+    let last_meta: Option<(i64, i64)> = conn
+        .query_row(
+            "SELECT id,captured FROM note_versions WHERE note_id=? ORDER BY id DESC LIMIT 1",
+            [note_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(db_err)?;
+    if let Some((_, captured)) = last_meta {
+        if !force && at - captured < VERSION_INTERVAL_MS {
+            return Ok(());
+        }
+    }
     let current: Option<(String, String, String, i64)> = conn
         .query_row(
             "SELECT title,body,plain_text,updated FROM notes WHERE id=?",
@@ -47,17 +61,26 @@ pub(super) fn keep_version(conn: &Connection, note_id: &str, force: bool) -> Res
         .optional()
         .map_err(db_err)?;
     let Some((title, body, text, saved)) = current else { return Ok(()) };
-    let last: Option<(String, i64)> = conn
-        .query_row(
-            "SELECT body,captured FROM note_versions WHERE note_id=? ORDER BY id DESC LIMIT 1",
-            [note_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()
-        .map_err(db_err)?;
-    let at = now();
-    if let Some((last_body, captured)) = last {
-        if last_body == body || (!force && at - captured < VERSION_INTERVAL_MS) {
+    keep_version_row(conn, note_id, &title, &body, &text, saved, at, last_meta.map(|(id, _)| id))
+}
+
+fn keep_version_row(
+    conn: &Connection,
+    note_id: &str,
+    title: &str,
+    body: &str,
+    text: &str,
+    saved: i64,
+    at: i64,
+    last_id: Option<i64>,
+) -> Result<()> {
+    if let Some(id) = last_id {
+        let same_as_last: bool = conn
+            .query_row("SELECT body=? FROM note_versions WHERE id=?", params![body, id], |r| r.get(0))
+            .optional()
+            .map_err(db_err)?
+            .unwrap_or(false);
+        if same_as_last {
             return Ok(());
         }
     }
@@ -76,14 +99,39 @@ pub(super) fn keep_version(conn: &Connection, note_id: &str, force: bool) -> Res
 
 /// Called before a body is replaced: keeps the current one when the new body differs.
 pub(super) fn before_body_change(conn: &Connection, note_id: &str, next_body: &str, force: bool) -> Result<()> {
-    let changed: Option<bool> = conn
-        .query_row("SELECT body<>? FROM notes WHERE id=?", params![next_body, note_id], |r| r.get(0))
+    let linked: bool = conn
+        .query_row("SELECT EXISTS(SELECT 1 FROM linked_notes WHERE note_id=?)", [note_id], |r| r.get(0))
+        .map_err(db_err)?;
+    if linked {
+        return Ok(());
+    }
+    let at = now();
+    let last_meta: Option<(i64, i64)> = conn
+        .query_row(
+            "SELECT id,captured FROM note_versions WHERE note_id=? ORDER BY id DESC LIMIT 1",
+            [note_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
         .optional()
         .map_err(db_err)?;
-    if changed == Some(true) {
-        keep_version(conn, note_id, force)?;
+    if let Some((_, captured)) = last_meta {
+        if !force && at - captured < VERSION_INTERVAL_MS {
+            return Ok(());
+        }
     }
-    Ok(())
+    let current: Option<(String, String, String, i64)> = conn
+        .query_row(
+            "SELECT title,body,plain_text,updated FROM notes WHERE id=?",
+            [note_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+        .map_err(db_err)?;
+    let Some((title, body, text, saved)) = current else { return Ok(()) };
+    if body == next_body {
+        return Ok(());
+    }
+    keep_version_row(conn, note_id, &title, &body, &text, saved, at, last_meta.map(|(id, _)| id))
 }
 
 impl Store {

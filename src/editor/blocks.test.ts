@@ -84,7 +84,7 @@ it('deletes a block, its emptied parent list, and keeps one paragraph in an empt
 
 it('inserts below: list items in the list, other types after the top-level block', () => {
   const e = editor(`${list}<p>tail</p>`)
-  insertBlockBelow(e, find(e, 'one'), 'task')
+  insertBlockBelow(e, find(e, 'one'), 'checklist')
   expect(e.state.doc.firstChild!.childCount).toBe(3)
   expect(e.state.doc.firstChild!.child(1).attrs.kind).toBe('task')
   insertBlockBelow(e, find(e, 'one'), 'h2')

@@ -1,9 +1,9 @@
 import { useDictation } from '../dictation/useDictation'
 import { startVersionHistory } from '../history/versions'
-import { exportNote, exportNotes } from '../export/exporter'
 import { habitStore, useHabits } from '../habits/store'
 import type { Habit } from '../habits/model'
 import { filterView, isFilterView, type TaskFilter } from '../projects/filters'
+import { deleteTaskFilter, saveTaskFilter } from '../projects/filterActions'
 import { type VirtualNoteRowsApi } from '../components/VirtualNoteRows'
 import { normalizeNoteListMode, type NoteListMode } from '../noteListPresentation'
 import { useDesktopWindowAppearance } from '../useDesktopWindowAppearance'
@@ -63,6 +63,7 @@ import { type PopoverAnchor } from '../components/AddToNotebooksPopover'
 import { type NotebookDeleteOptions } from '../components/NotebookDeleteDialog'
 import { fileTitleError, notebookPath } from '../notebooks'
 import type { Notebook as NotebookModel } from '../model'
+import { noteStatusIcons } from '../noteStatus'
 import { open as pickFolder } from '@tauri-apps/plugin-dialog'
 import {
   FileCode,
@@ -109,7 +110,17 @@ import { useContentsResize } from '../useContentsResize'
 import type { NoteLinkContext } from '../editor/noteReferences'
 import type { PaletteCommand } from '../components/CommandPalette'
 import type { MatchNavigation } from '../search'
-import { matchesView, type ColorMode, type Density, type Note, type View } from '../model'
+import {
+  isNoteStatus,
+  matchesView,
+  noteStatuses,
+  noteStatusLabel,
+  type ColorMode,
+  type Density,
+  type Note,
+  type NoteStatus,
+  type View,
+} from '../model'
 import { useLibrarySelector, library as libraryStore } from '../storage/useLibrary'
 import { fontFamily } from '../fonts'
 import { headingStyleVariables } from '../headingStyles'
@@ -125,6 +136,11 @@ export const viewNames: Record<string, string> = {
   pinned: 'Pinned notes',
   quickAccess: 'Quick Access',
   trash: 'Trash',
+}
+
+const statusTitle = (view: string) => {
+  const status = view.slice(7)
+  return isNoteStatus(status) ? noteStatusLabel(status) : 'Status'
 }
 
 /** Desktop workspace state and behavior. Views read from this; it renders nothing. */
@@ -233,23 +249,27 @@ export function useAppController() {
   const exportOneNote = (id: string, format: 'markdown' | 'html') => {
     const note = libraryStore.getSnapshot().notes.find((n) => n.id === id)
     if (!note) return
-    exportNote(note, format, libraryStore.readSearchNote).then(
-      (result) => result && setExportNotice({ message: `Exported “${note.title || 'Untitled'}”.` }),
-      exportFailed,
-    )
+    import('../export/exporter')
+      .then(({ exportNote }) => exportNote(note, format, libraryStore.readSearchNote))
+      .then(
+        (result) => result && setExportNotice({ message: `Exported “${note.title || 'Untitled'}”.` }),
+        exportFailed,
+      )
   }
   const exportMany = (scope: { notebook: NotebookModel } | { all: true }) => {
     const { notes: all, notebooks: books } = libraryStore.getSnapshot()
-    exportNotes(scope, all, books, libraryStore.readSearchNote).then((result) => {
-      if (!result) return
-      const count = `${result.count} ${result.count === 1 ? 'note' : 'notes'}`
-      setExportNotice({
-        message: `Exported ${count} to ${result.location}.${
-          result.failed.length ? ` ${result.failed.length} couldn’t be read: ${result.failed.slice(0, 3).join('; ')}` : ''
-        }`,
-        error: result.failed.length > 0,
-      })
-    }, exportFailed)
+    import('../export/exporter')
+      .then(({ exportNotes }) => exportNotes(scope, all, books, libraryStore.readSearchNote))
+      .then((result) => {
+        if (!result) return
+        const count = `${result.count} ${result.count === 1 ? 'note' : 'notes'}`
+        setExportNotice({
+          message: `Exported ${count} to ${result.location}.${
+            result.failed.length ? ` ${result.failed.length} couldn’t be read: ${result.failed.slice(0, 3).join('; ')}` : ''
+          }`,
+          error: result.failed.length > 0,
+        })
+      }, exportFailed)
   }
   const organizationOpen = !!organization
   const setOrganization = (
@@ -353,33 +373,10 @@ export function useAppController() {
   const [projectEditing, setProjectEditing] = useState<Project | 'new' | null>(null)
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null)
   const [filterEditing, setFilterEditing] = useState<TaskFilter | 'new' | null>(null)
-  /** Adds a filter, or replaces the saved one with the same ID. */
-  const saveFilter = (filter: TaskFilter) => {
-    const current = libraryStore.getSnapshot().appearance
-    const exists = current.taskFilters.some((f) => f.id === filter.id)
-    setAppearance({
-      ...current,
-      taskFilters: exists
-        ? current.taskFilters.map((f) => (f.id === filter.id ? filter : f))
-        : [...current.taskFilters, filter],
-    })
-  }
+  const saveFilter = saveTaskFilter
   const deleteFilter = (filter: TaskFilter) => {
-    const current = libraryStore.getSnapshot().appearance
-    const index = current.taskFilters.findIndex((f) => f.id === filter.id)
-    if (index < 0) return
-    setAppearance({ ...current, taskFilters: current.taskFilters.filter((f) => f.id !== filter.id) })
-    if (projectViewRef.current === filterView(filter)) openProject('tasks:today')
-    setProjectNotice({
-      message: `Deleted the filter “${filter.name}”.`,
-      undo: () => {
-        const latest = libraryStore.getSnapshot().appearance
-        if (latest.taskFilters.some((f) => f.id === filter.id)) return
-        const next = [...latest.taskFilters]
-        next.splice(Math.min(index, next.length), 0, filter)
-        setAppearance({ ...latest, taskFilters: next })
-      },
-    })
+    if (deleteTaskFilter(filter, setProjectNotice) && projectViewRef.current === filterView(filter))
+      openProject('tasks:today')
   }
   const [projectNotice, setProjectNotice] = useState<{ message: string; undo?: () => void } | null>(
     null,
@@ -431,6 +428,7 @@ export function useAppController() {
   })
   const contentsResize = useContentsResize({
     workspaceRef: editorWorkspaceRef,
+    paintTargetRef: appRef,
     savedWidth: library.workspace?.contentsWidth,
     disabled: library.quitting || library.syncing || library.converting,
     onCommit: libraryStore.setContentsWidth,
@@ -556,35 +554,37 @@ export function useAppController() {
     focusDocument(pane)
     setFocusedPane(pane)
   }, [activePdf?.id])
-  useEffect(() => {
-    const navigate = (event: Event) => {
-      try {
-        const citation = parsePdfCitation((event as CustomEvent<string>).detail)
-        if (!citation) throw Error('This PDF citation is malformed or uses an unsupported version.')
-        const { document, changed } = resolvePdfCitation(citation, pdfs.documents)
-        setPdfNotesError(
-          changed
-            ? 'This PDF differs from the quoted revision. The selected region cannot be shown.'
-            : '',
-        )
-        setPdfNavigation({
-          documentId: document.id,
-          page: citation.page,
-          requestId: crypto.randomUUID(),
-          regions: changed ? undefined : citation.regions,
-        })
-        if (document.id !== activePdf?.id) {
-          workspace.openPdf(document.id)
-          if (companions[document.id]) setPdfPreferences({ open: true }, document.id)
-        }
-        setPdfPreferences({ pane: 'pdf' }, document.id)
-      } catch (error) {
-        setPdfNotesError(String(error))
+  const pdfCitationRef = useRef<(event: Event) => void>(() => {})
+  pdfCitationRef.current = (event: Event) => {
+    try {
+      const citation = parsePdfCitation((event as CustomEvent<string>).detail)
+      if (!citation) throw Error('This PDF citation is malformed or uses an unsupported version.')
+      const { document, changed } = resolvePdfCitation(citation, pdfs.documents)
+      setPdfNotesError(
+        changed
+          ? 'This PDF differs from the quoted revision. The selected region cannot be shown.'
+          : '',
+      )
+      setPdfNavigation({
+        documentId: document.id,
+        page: citation.page,
+        requestId: crypto.randomUUID(),
+        regions: changed ? undefined : citation.regions,
+      })
+      if (document.id !== activePdf?.id) {
+        workspace.openPdf(document.id)
+        if (companions[document.id]) setPdfPreferences({ open: true }, document.id)
       }
+      setPdfPreferences({ pane: 'pdf' }, document.id)
+    } catch (error) {
+      setPdfNotesError(String(error))
     }
+  }
+  useEffect(() => {
+    const navigate = (event: Event) => pdfCitationRef.current(event)
     document.addEventListener('pdf-citation', navigate)
     return () => document.removeEventListener('pdf-citation', navigate)
-  })
+  }, [])
   const ensureCompanion = async () => {
     if (!activePdf) throw Error('Open a PDF first.')
     const id = await libraryStore.ensurePdfCompanion(activePdf)
@@ -706,14 +706,15 @@ export function useAppController() {
   const sortMode = listPreferences?.mode ?? 'lastEdited'
   const notesById = useMemo(() => new Map(notes.map((note) => [note.id, note])), [notes])
   const orderedIds = useNoteIds(view, '', listPreferences)
-  const filteredIds = useNoteIds(view, query, listPreferences)
+  const searchedIds = useNoteIds(view, query, listPreferences, !query)
+  const filteredIds = query ? searchedIds : orderedIds
   const ordered = useMemo(
     () => orderedIds.map((id) => notesById.get(id)!).filter(Boolean),
     [orderedIds, notesById],
   )
   const filtered = useMemo(
-    () => filteredIds.map((id) => notesById.get(id)!).filter(Boolean),
-    [filteredIds, notesById],
+    () => (query ? filteredIds.map((id) => notesById.get(id)!).filter(Boolean) : ordered),
+    [query, filteredIds, notesById, ordered],
   )
   const filteredIndexById = useMemo(
     () => new Map(filteredIds.map((id, index) => [id, index])),
@@ -777,7 +778,9 @@ export function useAppController() {
     ? headingNotebook?.name || 'Notebook'
     : view.startsWith('tag:')
       ? `#${view.slice(4)}`
-      : viewNames[view]
+      : view.startsWith('status:')
+        ? statusTitle(view)
+        : viewNames[view]
   const animateRows = useAnimatedItems(
     rowsRef,
     '[data-motion-key]',
@@ -794,21 +797,65 @@ export function useAppController() {
     })
   }
   const notebookMove = useNotebookMove(animateRows)
+  const dragIdentityRef = useRef<{
+    token: number
+    scalars: readonly unknown[]
+    notebooks: NotebookModel[]
+    filtered: NavigationNote[]
+  } | null>(null)
+  const dragIdentity = useMemo(() => {
+    const scalars = [view, query, sortMode, sidebar, noteList, focus, organizationOpen]
+    const prev = dragIdentityRef.current
+    const sameScalars =
+      !!prev && scalars.every((value, index) => Object.is(value, prev.scalars[index]))
+    const sameNotebooks =
+      !!prev &&
+      (prev.notebooks === notebooks ||
+        (prev.notebooks.length === notebooks.length &&
+          prev.notebooks.every((book, index) => {
+            const next = notebooks[index]
+            return (
+              book === next ||
+              (book.id === next.id &&
+                book.rootId === next.rootId &&
+                book.parentId === next.parentId)
+            )
+          })))
+    const sameFiltered =
+      !!prev &&
+      (prev.filtered === filtered ||
+        (prev.filtered.length === filtered.length &&
+          prev.filtered.every((note, index) => {
+            const next = filtered[index]
+            if (note === next) return true
+            if (
+              note.id !== next.id ||
+              note.pinned !== next.pinned ||
+              note.trashed !== next.trashed ||
+              note.notebookIds.length !== next.notebookIds.length ||
+              !note.notebookIds.every((id, i) => id === next.notebookIds[i])
+            )
+              return false
+            if (note.source === next.source) return true
+            return (
+              !!note.source &&
+              !!next.source &&
+              note.source.rootId === next.source.rootId &&
+              note.source.relativePath === next.source.relativePath &&
+              note.source.fingerprint === next.source.fingerprint &&
+              note.source.unavailable === next.source.unavailable &&
+              note.source.trashPath === next.source.trashPath
+            )
+          })))
+    const token = sameScalars && sameNotebooks && sameFiltered ? prev.token : (prev?.token ?? 0) + 1
+    dragIdentityRef.current = { token, scalars, notebooks, filtered }
+    return String(token)
+  }, [view, query, sortMode, sidebar, noteList, focus, organizationOpen, notebooks, filtered])
   const drag = useNoteDrag({
     rows: rowsRef,
     resolveRow: (clientY) => virtualRowsRef.current?.hitTest(clientY),
     notes: filtered,
-    identity: JSON.stringify([
-      view,
-      query,
-      sortMode,
-      sidebar,
-      noteList,
-      focus,
-      organizationOpen,
-      notebooks.map((b) => [b.id, b.rootId, b.parentId]),
-      filtered.map((n) => [n.id, n.pinned, n.notebookIds, n.trashed, n.source]),
-    ]),
+    identity: dragIdentity,
     disabled:
       library.quitting ||
       library.syncing ||
@@ -937,7 +984,7 @@ export function useAppController() {
     const notebookId = typeof requestedNotebookId === 'string' ? requestedNotebookId : undefined
     const noteView: View = notebookId
       ? `book:${notebookId}`
-      : view.startsWith('book:') || view.startsWith('tag:')
+      : view.startsWith('book:') || view.startsWith('tag:') || view.startsWith('status:')
         ? view
         : 'all'
     if (notebookId) {
@@ -1100,6 +1147,14 @@ export function useAppController() {
         icon: note.quickAccess ? StarOff : Star,
         run: () => update(note.id, { quickAccess: !note.quickAccess }),
       },
+      // Menus have no submenus, so the choice is a checked group; the checked row clears it.
+      ...noteStatuses.map(({ id, label }, index) => ({
+        label: `Status: ${label}`,
+        icon: noteStatusIcons[id],
+        checked: note.status === id,
+        separator: index === 0,
+        run: () => update(note.id, { status: note.status === id ? null : id }),
+      })),
       {
         label: 'Duplicate',
         icon: Files,

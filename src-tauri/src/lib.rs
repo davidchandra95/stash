@@ -90,14 +90,15 @@ fn system_accent_color() -> Option<String> {
     }
 }
 
-#[tauri::command]
-fn installed_fonts() -> Vec<String> {
+fn read_installed_fonts() -> Vec<String> {
     #[cfg(target_os = "macos")]
     {
-        core_text::font_manager::copy_available_font_family_names()
-            .iter()
-            .map(|name| name.to_string())
-            .collect()
+        objc2::rc::autoreleasepool(|_| {
+            core_text::font_manager::copy_available_font_family_names()
+                .iter()
+                .map(|name| name.to_string())
+                .collect()
+        })
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -105,12 +106,48 @@ fn installed_fonts() -> Vec<String> {
     }
 }
 
+#[tauri::command]
+async fn installed_fonts() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(read_installed_fonts)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn append_crash_log(app: tauri::AppHandle, entry: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::Write;
+        let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+        #[cfg(debug_assertions)]
+        let dir = std::env::var_os("UPNOTE2_DATA_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or(dir);
+        let log_dir = dir.join("logs");
+        std::fs::create_dir_all(&log_dir).map_err(|e| e.to_string())?;
+        let path = log_dir.join("crash.log");
+        // Rotate once the log exceeds 1 MB so it never grows unbounded.
+        if std::fs::metadata(&path).map(|m| m.len() > 1_048_576).unwrap_or(false) {
+            let _ = std::fs::rename(&path, log_dir.join("crash.log.1"));
+        }
+        eprintln!("[stash-crash]\n{entry}");
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .map_err(|e| e.to_string())?;
+        writeln!(file, "{entry}\n").map_err(|e| e.to_string())?;
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
     #[cfg(target_os = "macos")]
     fn reads_real_mac_font_families() {
-        let names = super::installed_fonts();
+        let names = super::read_installed_fonts();
         assert!(!names.is_empty());
         assert!(names.iter().all(|name| !name.is_empty()));
         println!("Read {} installed font families", names.len());
@@ -193,6 +230,7 @@ pub fn run() {
             open_external_url,
             import_picked_pdf,
             installed_fonts,
+            append_crash_log,
             set_window_appearance,
             system_accent_color,
             show_startup_window,

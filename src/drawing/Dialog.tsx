@@ -86,7 +86,8 @@ export default function DrawingDialog({
   }, [editor])
   useEffect(() => {
     if (!open) return
-    const check = () => {
+    const check = ({ transaction }: { transaction: { docChanged: boolean } }) => {
+      if (!transaction.docChanged) return
       if (!findDrawing(editor, open.id)) {
         ++generation.current
         setOpen(null)
@@ -110,9 +111,9 @@ export default function DrawingDialog({
       if (token === generation.current) setClosing(false)
     }
   }
-  const data = open ? readDrawing(findDrawing(editor, open.id)?.node.attrs.data) : null
-  const preview = drawingPreview(data)
   const viewOnly = !open?.editing || !open?.initial
+  const data = open && viewOnly ? readDrawing(findDrawing(editor, open.id)?.node.attrs.data) : null
+  const preview = drawingPreview(data)
   return (
     <Dialog.Root
       open={!!open}

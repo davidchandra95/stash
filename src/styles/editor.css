@@ -356,6 +356,14 @@
   background: var(--fill-1);
   color: var(--text-2);
 }
+/* The status chip takes its tone from data-tone (see .chip[data-tone]). */
+.note-status .ui-icon {
+  width: 12px;
+  height: 12px;
+}
+.note-status:disabled {
+  opacity: 1;
+}
 
 .note-file {
   display: flex;

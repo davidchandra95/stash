@@ -54,7 +54,7 @@ pub struct PendingConflict {
     pub draft: SaveNote,
     pub error: String,
 }
-struct Scanned {
+pub(crate) struct Scanned {
     path: String,
     text: String,
     identity: String,
@@ -103,7 +103,7 @@ fn utf8(path: &Path) -> Result<String> {
         .map(str::to_owned)
         .ok_or("This path is not valid Unicode.".into())
 }
-fn scan_files(root: &Path) -> Result<Vec<Scanned>> {
+pub(crate) fn scan_files(root: &Path) -> Result<Vec<Scanned>> {
     fn visit(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Scanned>) -> Result<()> {
         if depth > 128 {
             return Err("The folder tree is too deeply nested.".into());
@@ -144,11 +144,44 @@ fn scan_files(root: &Path) -> Result<Vec<Scanned>> {
     Ok(result)
 }
 pub fn scan(path: &str) -> Result<Scan> {
+    fn visit_paths(root: &Path, dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> Result<()> {
+        if depth > 128 {
+            return Err("The folder tree is too deeply nested.".into());
+        }
+        let mut entries = fs::read_dir(dir)
+            .map_err(db_err)?
+            .collect::<std::io::Result<Vec<_>>>()
+            .map_err(db_err)?;
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let kind = entry.file_type().map_err(db_err)?;
+            if kind.is_symlink()
+                || entry.file_name() == ".git"
+                || entry.file_name().to_string_lossy().starts_with(".stash-")
+            {
+                continue;
+            }
+            let path = entry.path();
+            if kind.is_dir() {
+                visit_paths(root, &path, depth + 1, out)?;
+            } else if kind.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+            {
+                let rel = path.strip_prefix(root).map_err(db_err)?;
+                utf8(rel)?;
+                out.push(rel.to_path_buf());
+            }
+        }
+        Ok(())
+    }
     let path = fs::canonicalize(path).map_err(db_err)?;
-    let files = scan_files(&path)?;
+    let mut files = Vec::new();
+    visit_paths(&path, &path, 0, &mut files)?;
     let mut dirs = HashSet::new();
     for file in &files {
-        for p in Path::new(&file.path).ancestors().skip(1) {
+        for p in file.ancestors().skip(1) {
             dirs.insert(p.to_path_buf());
         }
     }
@@ -265,21 +298,24 @@ impl Store {
             .into_iter()
             .map(|b| (b.id, b.parent_id))
             .collect();
+        let incoming: HashMap<&str, &Notebook> =
+            books.iter().map(|b| (b.id.as_str(), b)).collect();
         for book in books {
             if !valid_notebook_icon(&book.icon) {
                 return Err("That notebook icon is not supported.".into());
             }
             if let Some(parent) = &book.parent_id {
-                if !books.iter().any(|b| &b.id == parent) && !parents.contains_key(parent) {
+                if !incoming.contains_key(parent.as_str()) && !parents.contains_key(parent) {
                     return Err("The parent notebook no longer exists.".into());
                 }
             }
             if !parents.contains_key(&book.id)
                 && (book.root_id.is_some()
-                    || book
-                        .parent_id
-                        .as_ref()
-                        .is_some_and(|id| books.iter().any(|b| &b.id == id && b.root_id.is_some())))
+                    || book.parent_id.as_deref().is_some_and(|id| {
+                        incoming
+                            .get(id)
+                            .is_some_and(|parent| parent.root_id.is_some())
+                    }))
             {
                 return Err("Create linked sub-notebooks through the folder command.".into());
             }
@@ -349,15 +385,87 @@ impl Store {
         self.library()
     }
     fn index_files(&mut self, root: &str, files: Vec<Scanned>) -> Result<()> {
+        struct ExistingNote {
+            note_id: String,
+            relative_path: String,
+            identity: String,
+            fingerprint: String,
+            unavailable: Option<String>,
+        }
         let mut books: HashMap<String, String> = self
             .notebooks()?
             .into_iter()
             .filter(|b| b.root_id.as_deref() == Some(root))
             .map(|b| (b.relative_path.unwrap_or_default(), b.id))
             .collect();
-        let existing: Vec<(String,String,String)> = self.conn.prepare("SELECT note_id,relative_path,identity FROM linked_notes WHERE root_id=? AND trash_path IS NULL").map_err(db_err)?
-            .query_map([root],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(db_err)?.collect::<std::result::Result<_,_>>().map_err(db_err)?;
+        let existing: Vec<ExistingNote> = self
+            .conn
+            .prepare(
+                "SELECT note_id,relative_path,identity,fingerprint,unavailable
+                 FROM linked_notes WHERE root_id=? AND trash_path IS NULL",
+            )
+            .map_err(db_err)?
+            .query_map([root], |r| {
+                Ok(ExistingNote {
+                    note_id: r.get(0)?,
+                    relative_path: r.get(1)?,
+                    identity: r.get(2)?,
+                    fingerprint: r.get(3)?,
+                    unavailable: r.get(4)?,
+                })
+            })
+            .map_err(db_err)?
+            .collect::<std::result::Result<_, _>>()
+            .map_err(db_err)?;
+        let mut current_books: HashMap<String, Vec<String>> = HashMap::new();
+        {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT m.note_id,m.notebook_id FROM note_notebooks m
+                     JOIN linked_notes l ON l.note_id=m.note_id
+                     JOIN notebooks b ON b.id=m.notebook_id
+                     WHERE l.root_id=? AND b.root_id IS NOT NULL",
+                )
+                .map_err(db_err)?;
+            let rows = stmt
+                .query_map([root], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map_err(db_err)?;
+            for row in rows {
+                let (note_id, book_id) = row.map_err(db_err)?;
+                current_books.entry(note_id).or_default().push(book_id);
+            }
+        }
+        let migrated_tags: HashSet<String> = {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT t.note_id FROM tag_body_migrations t
+                     JOIN linked_notes l ON l.note_id=t.note_id
+                     WHERE l.root_id=?",
+                )
+                .map_err(db_err)?;
+            let rows = stmt
+                .query_map([root], |r| r.get::<_, String>(0))
+                .map_err(db_err)?;
+            rows.collect::<std::result::Result<_, _>>().map_err(db_err)?
+        };
+        let by_path: HashMap<&str, usize> = existing
+            .iter()
+            .enumerate()
+            .map(|(idx, row)| (row.relative_path.as_str(), idx))
+            .collect();
+        let mut by_identity: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (idx, row) in existing.iter().enumerate() {
+            by_identity.entry(row.identity.as_str()).or_default().push(idx);
+        }
         let paths: HashSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
+        let mut scanned_identity_counts: HashMap<&str, usize> = HashMap::new();
+        for file in &files {
+            *scanned_identity_counts
+                .entry(file.identity.as_str())
+                .or_insert(0) += 1;
+        }
         let mut found = HashSet::new();
         for file in &files {
             let parent = Path::new(&file.path).parent().unwrap_or(Path::new(""));
@@ -375,69 +483,126 @@ impl Store {
                 self.conn.execute("INSERT INTO notebooks(id,name,color,parent_id,root_id,relative_path,manual) VALUES(?,?,'#82936f',?,?,?,0)",params![id,ancestor.file_name().unwrap_or_default().to_string_lossy(),parent_id,root,rel]).map_err(db_err)?;
                 books.insert(rel, id);
             }
-            let exact = existing.iter().find(|(_, p, _)| p == &file.path);
-            let moved: Vec<_> = existing
-                .iter()
-                .filter(|(id, p, identity)| {
-                    identity == &file.identity && !paths.contains(p.as_str()) && !found.contains(id)
-                })
-                .collect();
-            let id = exact
-                .or_else(|| {
-                    if moved.len() == 1
-                        && files
-                            .iter()
-                            .filter(|candidate| candidate.identity == file.identity)
-                            .count()
-                            == 1
+            let matched_idx = by_path.get(file.path.as_str()).copied().or_else(|| {
+                if scanned_identity_counts.get(file.identity.as_str()).copied() != Some(1) {
+                    return None;
+                }
+                let candidates = by_identity.get(file.identity.as_str())?;
+                let mut single = None;
+                for &idx in candidates {
+                    let row = &existing[idx];
+                    if !paths.contains(row.relative_path.as_str()) && !found.contains(&row.note_id)
                     {
-                        Some(moved[0])
-                    } else {
-                        None
+                        if single.is_some() {
+                            return None;
+                        }
+                        single = Some(idx);
                     }
-                })
-                .map(|(id, _, _)| id.clone())
+                }
+                single
+            });
+            let id = matched_idx
+                .map(|idx| existing[idx].note_id.clone())
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
             found.insert(id.clone());
-            let title = Path::new(&file.path)
-                .file_stem()
-                .unwrap_or_default()
-                .to_string_lossy();
+            let expected_book = &books[&utf8(parent)?];
             let fingerprint = file_io::hash(file.text.as_bytes());
-            let previous = self.file_source(&id, false)?;
-            if previous.is_none() {
-                self.conn.execute("INSERT INTO notes(id,title,body,plain_text,has_tasks,created,updated,revision,last_op) VALUES(?,?,?, ?,?, ?,?,1,'import')",params![id,title,r#"{"type":"doc","content":[{"type":"paragraph"}]}"#,file.text,file.text.contains("- ["),now(),now()]).map_err(db_err)?;
-            } else if previous
-                .as_ref()
-                .is_some_and(|s| s.fingerprint != fingerprint || s.relative_path != file.path)
-            {
-                self.conn.execute("UPDATE notes SET title=?,plain_text=?,has_tasks=?,updated=?,revision=revision+1 WHERE id=?",params![title,file.text,file.text.contains("- ["),now(),id]).map_err(db_err)?;
-            }
-            self.conn.execute("DELETE FROM note_notebooks WHERE note_id=? AND notebook_id IN (SELECT id FROM notebooks WHERE root_id IS NOT NULL)",[&id]).map_err(db_err)?;
-            self.conn
-                .execute(
-                    "INSERT INTO note_notebooks VALUES(?,?)",
-                    params![id, books[&utf8(parent)?]],
-                )
-                .map_err(db_err)?;
-            self.conn.execute("INSERT INTO linked_notes(note_id,root_id,relative_path,fingerprint,markdown,identity) VALUES(?,?,?,?,?,?) ON CONFLICT(note_id) DO UPDATE SET relative_path=excluded.relative_path,fingerprint=excluded.fingerprint,markdown=excluded.markdown,identity=excluded.identity,unavailable=NULL",params![id,root,file.path,fingerprint,file.text,file.identity]).map_err(db_err)?;
-            if previous.is_none() || self.tags_migrated(&id)? {
+            if let Some(idx) = matched_idx {
+                let previous = &existing[idx];
+                let content_changed =
+                    previous.fingerprint != fingerprint || previous.relative_path != file.path;
+                let link_changed = content_changed
+                    || previous.identity != file.identity
+                    || previous.unavailable.is_some();
+                let book_matches = current_books
+                    .get(&id)
+                    .is_some_and(|list| list.len() == 1 && list[0] == *expected_book);
+                if content_changed {
+                    let title = Path::new(&file.path)
+                        .file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy();
+                    self.conn
+                        .execute(
+                            "UPDATE notes SET title=?,plain_text=?,has_tasks=?,updated=?,revision=revision+1 WHERE id=?",
+                            params![title, file.text, file.text.contains("- ["), now(), id],
+                        )
+                        .map_err(db_err)?;
+                }
+                if !book_matches {
+                    self.conn
+                        .execute(
+                            "DELETE FROM note_notebooks WHERE note_id=? AND notebook_id IN (SELECT id FROM notebooks WHERE root_id IS NOT NULL)",
+                            [&id],
+                        )
+                        .map_err(db_err)?;
+                    self.conn
+                        .execute("INSERT INTO note_notebooks VALUES(?,?)", params![id, expected_book])
+                        .map_err(db_err)?;
+                }
+                if link_changed {
+                    self.conn
+                        .execute(
+                            "INSERT INTO linked_notes(note_id,root_id,relative_path,fingerprint,markdown,identity) VALUES(?,?,?,?,?,?)
+                             ON CONFLICT(note_id) DO UPDATE SET relative_path=excluded.relative_path,fingerprint=excluded.fingerprint,markdown=excluded.markdown,identity=excluded.identity,unavailable=NULL",
+                            params![id, root, file.path, fingerprint, file.text, file.identity],
+                        )
+                        .map_err(db_err)?;
+                }
+                if content_changed && migrated_tags.contains(&id) {
+                    self.replace_body_tags(&id, &markdown_tags(&file.text))?;
+                }
+            } else {
+                let title = Path::new(&file.path)
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy();
+                let timestamp = now();
+                self.conn
+                    .execute(
+                        "INSERT INTO notes(id,title,body,plain_text,has_tasks,created,updated,revision,last_op) VALUES(?,?,?,?,?,?,?,1,'import')",
+                        params![
+                            id,
+                            title,
+                            r#"{"type":"doc","content":[{"type":"paragraph"}]}"#,
+                            file.text,
+                            file.text.contains("- ["),
+                            timestamp,
+                            timestamp
+                        ],
+                    )
+                    .map_err(db_err)?;
+                self.conn
+                    .execute("INSERT INTO note_notebooks VALUES(?,?)", params![id, expected_book])
+                    .map_err(db_err)?;
+                self.conn
+                    .execute(
+                        "INSERT INTO linked_notes(note_id,root_id,relative_path,fingerprint,markdown,identity) VALUES(?,?,?,?,?,?)",
+                        params![id, root, file.path, fingerprint, file.text, file.identity],
+                    )
+                    .map_err(db_err)?;
                 self.replace_body_tags(&id, &markdown_tags(&file.text))?;
                 self.mark_tags_migrated(&id)?;
             }
         }
-        for (id, _, _) in existing {
-            if !found.contains(&id) {
-                self.conn.execute("UPDATE linked_notes SET unavailable='The Markdown file is missing. Retry after restoring it on disk.' WHERE note_id=?",[id]).map_err(db_err)?;
+        const MISSING_MSG: &str =
+            "The Markdown file is missing. Retry after restoring it on disk.";
+        for row in existing {
+            if !found.contains(&row.note_id) && row.unavailable.as_deref() != Some(MISSING_MSG) {
+                self.conn
+                    .execute(
+                        "UPDATE linked_notes SET unavailable=? WHERE note_id=?",
+                        params![MISSING_MSG, row.note_id],
+                    )
+                    .map_err(db_err)?;
             }
         }
         self.conn
-            .execute("UPDATE linked_roots SET error=NULL WHERE id=?", [root])
+            .execute("UPDATE linked_roots SET error=NULL WHERE id=? AND error IS NOT NULL", [root])
             .map_err(db_err)?;
         Ok(())
     }
-    pub fn refresh_root(&mut self, id: &str) -> Result<()> {
-        let result = self.root_path(id).and_then(|p| scan_files(&p));
+    pub(crate) fn apply_root_scan(&mut self, id: &str, result: Result<Vec<Scanned>>) -> Result<()> {
         let files = match result {
             Ok(files) => files,
             Err(error) => {
@@ -447,7 +612,12 @@ impl Store {
                         params![error, id],
                     )
                     .map_err(db_err)?;
-                self.conn.execute("UPDATE linked_notes SET unavailable=? WHERE root_id=? AND trash_path IS NULL",params![error,id]).map_err(db_err)?;
+                self.conn
+                    .execute(
+                        "UPDATE linked_notes SET unavailable=? WHERE root_id=? AND trash_path IS NULL",
+                        params![error, id],
+                    )
+                    .map_err(db_err)?;
                 return Ok(());
             }
         };
@@ -467,6 +637,10 @@ impl Store {
             }
         }
         Ok(())
+    }
+    pub fn refresh_root(&mut self, id: &str) -> Result<()> {
+        let result = self.root_path(id).and_then(|p| scan_files(&p));
+        self.apply_root_scan(id, result)
     }
     pub fn open_linked_library(&mut self) -> Result<Library> {
         self.recover_operations()?;
@@ -528,7 +702,7 @@ impl Store {
                             if self.tags_migrated(id)? {
                                 self.replace_body_tags(id, &markdown_tags(&text))?;
                             }
-                        } else {
+                        } else if source.unavailable.is_some() {
                             self.conn
                                 .execute(
                                     "UPDATE linked_notes SET unavailable=NULL WHERE note_id=?",
@@ -552,7 +726,7 @@ impl Store {
     }
     pub fn reselect_root(&mut self, id: &str, path: &str) -> Result<Library> {
         let path = fs::canonicalize(path).map_err(db_err)?;
-        scan_files(&path)?;
+        let files = scan_files(&path)?;
         for root in self.roots()? {
             if root.id != id
                 && (path.starts_with(&root.path) || Path::new(&root.path).starts_with(&path))
@@ -566,7 +740,7 @@ impl Store {
                 params![utf8(&path)?, id],
             )
             .map_err(db_err)?;
-        self.refresh_root(id)?;
+        self.apply_root_scan(id, Ok(files))?;
         self.library()
     }
     pub fn create_child(&mut self, parent: &str, name: &str) -> Result<Library> {
@@ -830,16 +1004,25 @@ impl Store {
         Ok(())
     }
     pub fn execute_operation(&mut self, op: &Operation) -> Result<()> {
-        let existing: Option<String> = self
+        let existing: Option<(String, String)> = self
             .conn
             .query_row(
-                "SELECT payload FROM file_operations WHERE id=?",
+                "SELECT state,payload FROM file_operations WHERE id=?",
                 [&op.id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()
             .map_err(db_err)?;
-        if let Some(payload) = existing {
+        if let Some((state, payload)) = existing {
+            if state == "committed" {
+                return Ok(());
+            }
+            if state == "abandoned" {
+                return Err(
+                    "FILE_CONFLICT: This operation was cancelled during conflict resolution."
+                        .into(),
+                );
+            }
             let prior: Operation = serde_json::from_str(&payload).map_err(db_err)?;
             return self.resume_operation(&prior);
         }
@@ -916,18 +1099,28 @@ impl Store {
                 .map_err(db_err)?;
             }
         }
-        tx.execute(
-            "UPDATE file_operations SET state='committed' WHERE id=?",
-            [&op.id],
-        )
-        .map_err(db_err)?;
+        if let Some(note) = &op.note {
+            // Keep only a compact idempotency receipt for uncertain-response retries, and prune
+            // older committed rows for this note via the indexed (state, note.id) expression.
+            let receipt = serde_json::json!({ "note": { "id": note.id } }).to_string();
+            tx.execute(
+                "UPDATE file_operations SET state='committed',payload=? WHERE id=?",
+                params![receipt, &op.id],
+            )
+            .map_err(db_err)?;
+            tx.execute(
+                "DELETE FROM file_operations WHERE state='committed' AND id<>? AND json_extract(payload,'$.note.id')=?",
+                params![&op.id, &note.id],
+            )
+            .map_err(db_err)?;
+        } else {
+            // Asset writes and subfolder creations have no retry receipt; drop immediately.
+            tx.execute("DELETE FROM file_operations WHERE id=?", [&op.id])
+                .map_err(db_err)?;
+        }
         tx.commit().map_err(db_err)?;
         for change in &op.changes {
             change.cleanup();
-        }
-        // Keep the latest acknowledged operation per note for uncertain-response retries.
-        if let Some(note) = &op.note {
-            self.conn.execute("DELETE FROM file_operations WHERE state='committed' AND id<>? AND json_extract(payload,'$.note.id')=?",params![op.id,note.id]).map_err(db_err)?;
         }
         Ok(())
     }
@@ -987,40 +1180,17 @@ impl Store {
         }
         Ok(())
     }
-    pub fn read_asset(&self, id: &str, href: &str) -> Result<String> {
+    pub(crate) fn resolve_asset_base(&self, id: &str) -> Result<(PathBuf, String)> {
         let source = self
             .file_source(id, false)?
             .ok_or("This is not a linked note")?;
         let root = self.root_path(&source.root_id)?;
-        let decoded =
-            percent_encoding::percent_decode_str(href.split(['#', '?']).next().unwrap_or(href))
-                .decode_utf8()
-                .map_err(db_err)?;
-        let relative = Path::new(&source.relative_path)
-            .parent()
-            .unwrap_or(Path::new(""))
-            .join(decoded.as_ref());
-        let path = scoped(&root, &utf8(&relative)?)?;
-        let bytes = file_io::read(&path)?;
-        let mime = match path
-            .extension()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_lowercase()
-            .as_str()
-        {
-            "png" => "image/png",
-            "jpg" | "jpeg" => "image/jpeg",
-            "gif" => "image/gif",
-            "webp" => "image/webp",
-            "avif" => "image/avif",
-            "svg" => "image/svg+xml",
-            _ => return Err("This file is not a supported image.".into()),
-        };
-        Ok(format!(
-            "data:{mime};base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(bytes)
-        ))
+        Ok((root, source.relative_path))
+    }
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn read_asset(&self, id: &str, href: &str) -> Result<String> {
+        let (root, relative_path) = self.resolve_asset_base(id)?;
+        read_asset_from_disk(&root, &relative_path, href)
     }
     pub fn write_asset(&mut self, id: &str, name: &str, data: &str) -> Result<String> {
         let source = self
@@ -1070,4 +1240,36 @@ impl Store {
         }
         Ok(format!("assets/{filename}"))
     }
+}
+
+pub(crate) fn read_asset_from_disk(root: &Path, relative_path: &str, href: &str) -> Result<String> {
+    let decoded =
+        percent_encoding::percent_decode_str(href.split(['#', '?']).next().unwrap_or(href))
+            .decode_utf8()
+            .map_err(db_err)?;
+    let relative = Path::new(relative_path)
+        .parent()
+        .unwrap_or(Path::new(""))
+        .join(decoded.as_ref());
+    let path = scoped(root, &utf8(&relative)?)?;
+    let bytes = file_io::read(&path)?;
+    let mime = match path
+        .extension()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_lowercase()
+        .as_str()
+    {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "svg" => "image/svg+xml",
+        _ => return Err("This file is not a supported image.".into()),
+    };
+    Ok(format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
 }

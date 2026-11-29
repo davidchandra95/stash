@@ -8,12 +8,118 @@ import {
   getNonDeletedElements,
 } from '@excalidraw/excalidraw'
 import '@excalidraw/excalidraw/index.css'
-import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
+import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types'
+import type { AppState, BinaryFiles, ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types'
 import type { Editor } from '@tiptap/core'
-import { captureScene, type DrawingData, type DrawingScene } from './model'
+import {
+  captureScene,
+  type ClonedFileCache,
+  type DrawingData,
+  type DrawingScene,
+} from './model'
 import { DrawingSession } from './session'
 import { library } from '../storage/useLibrary'
 import { openExternalUrl } from '../platform'
+
+type FileSnapshot = {
+  ref: unknown
+  id: string
+  dataURL: string
+  mimeType: string
+  created: number
+}
+
+type SceneFingerprint = {
+  viewBackgroundColor: string
+  gridSize: number | null
+  gridStep: number
+  elements: { id: string; version: number; versionNonce: number }[]
+  files: Map<string, FileSnapshot>
+  missingFileIds: string[]
+}
+
+function matchesSceneFingerprint(
+  prev: SceneFingerprint | null,
+  elements: readonly ExcalidrawElement[],
+  state: AppState,
+  files: BinaryFiles,
+) {
+  if (!prev) return false
+  if (
+    state.viewBackgroundColor !== prev.viewBackgroundColor ||
+    state.gridSize !== prev.gridSize ||
+    state.gridStep !== prev.gridStep
+  )
+    return false
+  let visibleIndex = 0
+  for (let i = 0; i < elements.length; i++) {
+    const element = elements[i]
+    if (element.isDeleted) continue
+    if (visibleIndex >= prev.elements.length) return false
+    const previous = prev.elements[visibleIndex++]
+    if (
+      element.id !== previous.id ||
+      element.version !== previous.version ||
+      element.versionNonce !== previous.versionNonce
+    )
+      return false
+  }
+  if (visibleIndex !== prev.elements.length) return false
+  for (const [id, snapshot] of prev.files) {
+    const current = files[id]
+    if (!current || current.dataURL !== snapshot.dataURL) return false
+    if (
+      current !== snapshot.ref &&
+      (current.id !== snapshot.id ||
+        current.mimeType !== snapshot.mimeType ||
+        current.created !== snapshot.created)
+    )
+      return false
+  }
+  for (let i = 0; i < prev.missingFileIds.length; i++) {
+    if (files[prev.missingFileIds[i]]) return false
+  }
+  return true
+}
+
+function buildSceneFingerprint(
+  elements: readonly ExcalidrawElement[],
+  state: AppState,
+  files: BinaryFiles,
+): SceneFingerprint {
+  const visible: { id: string; version: number; versionNonce: number }[] = []
+  const usedFiles = new Map<string, FileSnapshot>()
+  const missingFileIds: string[] = []
+  for (let i = 0; i < elements.length; i++) {
+    const element = elements[i]
+    if (element.isDeleted) continue
+    visible.push({ id: element.id, version: element.version, versionNonce: element.versionNonce })
+    if (element.type === 'image' && element.fileId) {
+      const file = files[element.fileId]
+      if (file) {
+        if (!usedFiles.has(element.fileId)) {
+          usedFiles.set(element.fileId, {
+            ref: file,
+            id: file.id,
+            dataURL: file.dataURL,
+            mimeType: file.mimeType,
+            created: file.created,
+          })
+        }
+      } else {
+        missingFileIds.push(element.fileId)
+      }
+    }
+  }
+  return {
+    viewBackgroundColor: state.viewBackgroundColor,
+    gridSize: state.gridSize,
+    gridStep: state.gridStep,
+    elements: visible,
+    files: usedFiles,
+    missingFileIds,
+  }
+}
 
 async function preview(scene: DrawingScene) {
   const canvas = await exportToCanvas({
@@ -47,6 +153,8 @@ export default function Canvas({
   const api = useRef<ExcalidrawImperativeAPI | null>(null)
   const session = useRef<DrawingSession | null>(null)
   const inputError = useRef(false)
+  const lastFingerprint = useRef<SceneFingerprint | null>(null)
+  const clonedFiles = useRef<ClonedFileCache>(new WeakMap())
   useEffect(() => {
     let mounted = true
     const current = new DrawingSession(
@@ -151,11 +259,20 @@ export default function Canvas({
             const store = library.getSnapshot()
             if (frozen || !session.current || store.quitting || store.syncing || store.converting)
               return
+            if (
+              !inputError.current &&
+              matchesSceneFingerprint(lastFingerprint.current, elements, state, files)
+            )
+              return
             try {
-              session.current.change(captureScene(elements, state, files))
-              inputError.current = false
-              setError('')
+              session.current.change(captureScene(elements, state, files, clonedFiles.current))
+              lastFingerprint.current = buildSceneFingerprint(elements, state, files)
+              if (inputError.current) {
+                inputError.current = false
+                setError('')
+              }
             } catch (failure) {
+              lastFingerprint.current = null
               inputError.current = true
               setError(String(failure))
             }

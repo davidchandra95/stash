@@ -1,5 +1,6 @@
 import * as Dropdown from '@radix-ui/react-dropdown-menu'
 import type { Editor } from '@tiptap/core'
+import type { Transaction } from '@tiptap/pm/state'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { PointerEvent as ReactPointerEvent } from 'react'
@@ -71,7 +72,7 @@ const kindIcons: Record<BlockKind, IconComponent> = {
   h6: Heading6,
   bullet: List,
   number: ListOrdered,
-  task: ListChecks,
+  checklist: ListChecks,
   quote: Quote,
   code: Code2,
   table: Table2,
@@ -88,7 +89,7 @@ const turnInto: { id: string; label: string; icon: IconComponent }[] = [
   { id: 'h4', label: 'Heading 4', icon: Heading4 },
   { id: 'number', label: 'Numbered list', icon: ListOrdered },
   { id: 'bullet', label: 'Bullet list', icon: List },
-  { id: 'task', label: 'Checklist', icon: ListChecks },
+  { id: 'checklist', label: 'Checklist', icon: ListChecks },
   { id: 'code', label: 'Code block', icon: Code2 },
   { id: 'quote', label: 'Quote', icon: Quote },
   { id: 'wrap', label: 'Collapsible section', icon: ListCollapse },
@@ -100,7 +101,7 @@ const insertBelow: { id: string; label: string; icon: IconComponent }[] = [
   { id: 'h3', label: 'Heading 3', icon: Heading3 },
   { id: 'bullet', label: 'Bullet list', icon: List },
   { id: 'number', label: 'Numbered list', icon: ListOrdered },
-  { id: 'task', label: 'Checklist', icon: ListChecks },
+  { id: 'checklist', label: 'Checklist', icon: ListChecks },
   { id: 'quote', label: 'Quote', icon: Quote },
   { id: 'code', label: 'Code block', icon: Code2 },
   { id: 'table', label: 'Table', icon: Table2 },
@@ -125,7 +126,15 @@ export default function BlockHandle({ editor }: { editor: Editor }) {
   const [dragging, setDragging] = useState(false)
   const handle = useRef<HTMLButtonElement>(null)
   const frozen = useRef(false)
+  const dragCleanup = useRef<(() => void) | null>(null)
   frozen.current = open || dragging
+  useEffect(
+    () => () => {
+      dragCleanup.current?.()
+      dragCleanup.current = null
+    },
+    [],
+  )
   const markdown = isMarkdownEditor(editor)
   const allowed = (id: string) => !markdown || markdownCommandAllowed(id)
 
@@ -134,15 +143,27 @@ export default function BlockHandle({ editor }: { editor: Editor }) {
     const view = editor.view
     const scroll = view.dom.closest<HTMLElement>('.note-scroll')
     if (!scroll) return
-    const track = (event: MouseEvent) => {
-      if (frozen.current || !editor.isEditable) return
-      if (handle.current?.contains(event.target as Node)) return
+    let frame = 0
+    let pending: { clientX: number; clientY: number; target: EventTarget | null } | null = null
+    const cancelPending = () => {
+      if (frame) {
+        cancelAnimationFrame(frame)
+        frame = 0
+      }
+      pending = null
+    }
+    const resolveHovered = () => {
+      frame = 0
+      const sample = pending
+      pending = null
+      if (!sample || frozen.current || !editor.isEditable || editor.isDestroyed) return
+      if (handle.current?.contains(sample.target as Node)) return
       const bounds = view.dom.getBoundingClientRect()
-      if (event.clientY < bounds.top || event.clientY > bounds.bottom) return setBlock(null)
-      let target = event.target as Element | null
+      if (sample.clientY < bounds.top || sample.clientY > bounds.bottom) return setBlock(null)
+      let target = sample.target as Element | null
       if (!target || !view.dom.contains(target)) {
-        const x = Math.min(Math.max(event.clientX, bounds.left + 4), bounds.right - 4)
-        target = document.elementFromPoint(x, event.clientY)
+        const x = Math.min(Math.max(sample.clientX, bounds.left + 4), bounds.right - 4)
+        target = document.elementFromPoint(x, sample.clientY)
         if (!target || !view.dom.contains(target)) return setBlock(null)
       }
       const next = target === view.dom ? null : blockAtElement(view, target)
@@ -150,13 +171,26 @@ export default function BlockHandle({ editor }: { editor: Editor }) {
         old && next && old.pos === next.pos && old.node === next.node ? old : next,
       )
     }
-    const leave = () => !frozen.current && setBlock(null)
+    const track = (event: MouseEvent) => {
+      if (frozen.current || !editor.isEditable) return
+      if (handle.current?.contains(event.target as Node)) return
+      pending = { clientX: event.clientX, clientY: event.clientY, target: event.target }
+      if (!frame) frame = requestAnimationFrame(resolveHovered)
+    }
+    const leave = () => {
+      cancelPending()
+      if (!frozen.current) setBlock(null)
+    }
     // Typing hides the handle until the pointer moves again.
-    const typing = () => !frozen.current && setBlock(null)
+    const typing = () => {
+      cancelPending()
+      if (!frozen.current) setBlock(null)
+    }
     scroll.addEventListener('mousemove', track)
     scroll.addEventListener('mouseleave', leave)
     view.dom.addEventListener('keydown', typing)
     return () => {
+      cancelPending()
       scroll.removeEventListener('mousemove', track)
       scroll.removeEventListener('mouseleave', leave)
       view.dom.removeEventListener('keydown', typing)
@@ -165,12 +199,15 @@ export default function BlockHandle({ editor }: { editor: Editor }) {
 
   // Edits move or remove the hovered block.
   useEffect(() => {
-    const update = () => {
+    const update = ({ transaction }: { transaction: Transaction }) => {
       setBlock((old) => {
         if (!old) return old
-        const node = editor.state.doc.nodeAt(old.pos)
+        const mapped = transaction.mapping.mapResult(old.pos, 1)
+        if (mapped.deleted || mapped.pos < 0 || mapped.pos >= editor.state.doc.content.size)
+          return null
+        const node = editor.state.doc.nodeAt(mapped.pos)
         if (!node || node.type !== old.node.type) return null
-        return node === old.node ? old : { ...old, node }
+        return mapped.pos === old.pos && node === old.node ? old : { ...old, pos: mapped.pos, node }
       })
     }
     editor.on('update', update)
@@ -194,9 +231,20 @@ export default function BlockHandle({ editor }: { editor: Editor }) {
   }, [editor])
 
   useLayoutEffect(() => {
-    if (!block) return setPlacement(null)
+    if (
+      !block ||
+      editor.isDestroyed ||
+      block.pos < 0 ||
+      block.pos >= editor.state.doc.content.size
+    )
+      return setPlacement(null)
     const view = editor.view
-    const element = view.nodeDOM(block.pos)
+    let element: Node | null = null
+    try {
+      element = view.nodeDOM(block.pos)
+    } catch {
+      return setPlacement(null)
+    }
     const body = view.dom.parentElement
     const scroll = view.dom.closest<HTMLElement>('.note-scroll')
     if (!(element instanceof HTMLElement) || !body || !scroll || !host) return setPlacement(null)
@@ -264,17 +312,30 @@ export default function BlockHandle({ editor }: { editor: Editor }) {
       if (!target) return setIndicator(null)
       const origin = body.getBoundingClientRect()
       const right = editor.view.dom.getBoundingClientRect().right
-      setIndicator({
+      const nextIndicator = {
         top: target.top - origin.top,
         left: target.left - origin.left,
         width: right - target.left,
-      })
+      }
+      setIndicator((old) =>
+        old &&
+        old.top === nextIndicator.top &&
+        old.left === nextIndicator.left &&
+        old.width === nextIndicator.width
+          ? old
+          : nextIndicator,
+      )
     }
-    const end = (endEvent: PointerEvent) => {
+    const cleanup = () => {
       button.removeEventListener('pointermove', move)
       button.removeEventListener('pointerup', end)
       button.removeEventListener('pointercancel', end)
       release?.()
+      release = undefined
+      if (dragCleanup.current === cleanup) dragCleanup.current = null
+    }
+    const end = (endEvent: PointerEvent) => {
+      cleanup()
       setIndicator(null)
       setDragging(false)
       highlightBlock(editor, null)
@@ -283,6 +344,7 @@ export default function BlockHandle({ editor }: { editor: Editor }) {
       if (target) act(() => moveBlock(editor, block, target!.pos, target!.listItem))
       setBlock(null)
     }
+    dragCleanup.current = cleanup
     button.addEventListener('pointermove', move)
     button.addEventListener('pointerup', end)
     button.addEventListener('pointercancel', end)

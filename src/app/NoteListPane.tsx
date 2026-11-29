@@ -11,10 +11,23 @@ import { noteListModes, noteNotebookContext, type NoteListMode } from '../noteLi
 import { sortLabels, type NoteSortMode } from '../noteOrder'
 import { LiveNoteRow } from '../storage/libraryReaders'
 import type { NavigationNote } from '../storage/librarySelectors'
-import type { Notebook } from '../model'
+import { noteStatuses, noteStatusLabel, type Notebook, type NoteStatus } from '../model'
 import { ArrowDownWideNarrow, ListFilter, Pin, Search, SquarePen, X } from '../icons'
+import { noteStatusIcons } from '../noteStatus'
 import { trackApp, useApp, useBlocked } from './context'
 import RadioItems from './RadioItems'
+
+function StatusIcon({ status }: { status: NoteStatus }) {
+  const Icon = noteStatusIcons[status]
+  const tone = noteStatuses.find((entry) => entry.id === status)?.tone
+  return (
+    <Icon
+      aria-label={noteStatusLabel(status)}
+      className="ui-icon note-row-status"
+      data-tone={tone}
+    />
+  )
+}
 
 /** Projects that link to the notebook in view. */
 function LinkedProjects() {
@@ -178,6 +191,7 @@ const NoteRow = memo(function NoteRow({
           >
             <span className="note-row-title">
               {note.pinned && <Pin aria-label="Pinned" className="ui-icon note-row-pin" />}
+              {note.status && <StatusIcon status={note.status} />}
               <span className="truncate">{row.title || 'Untitled note'}</span>
             </span>
             <span className="note-row-meta">

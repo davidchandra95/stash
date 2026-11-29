@@ -284,7 +284,7 @@ describe('rich content', () => {
   it('mixes list styles at one level and continues nesting', () => {
     const e = make('<ol><li><p>First</p></li></ol>')
     key(e, 'Enter')
-    runCommand(e, 'task')
+    runCommand(e, 'checklist')
     e.commands.insertContent('Check')
     key(e, 'Enter')
     runCommand(e, 'number')
@@ -534,7 +534,7 @@ it('slash commands take precedence over heading Enter', () => {
 })
 it('changing a nested list style leaves its parent unchanged', () => {
   const e = make('<ol><li><p>Parent</p><ul><li><p>Child</p></li></ul></li></ol>')
-  runCommand(e, 'task')
+  runCommand(e, 'checklist')
   expect(e.state.doc.firstChild?.firstChild?.attrs.kind).toBe('number')
   expect(e.state.doc.firstChild?.firstChild?.lastChild?.firstChild?.attrs.kind).toBe('task')
 })

@@ -53,6 +53,13 @@ export const blankFilter = (id: string): TaskFilter => ({
   status: 'open',
 })
 
+/** A copy under a new ID, named as Duplicate Filter does. */
+export const copyFilter = (filter: TaskFilter, id: string): TaskFilter => ({
+  ...filter,
+  id,
+  name: `${filter.name} copy`.slice(0, maxFilterName),
+})
+
 const dateIds = new Set<string>(filterDates.map((d) => d.id))
 const strings = (value: unknown, valid: (s: string) => boolean) =>
   Array.isArray(value)

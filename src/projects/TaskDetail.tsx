@@ -13,16 +13,9 @@ import { FileText, Trash2, X } from '../icons'
 import { findTaskMentions } from './mentions'
 import { TaskCheckbox } from './ProjectPane'
 import { deleteTask, moveTask, setTaskStatus, updateTask } from './actions'
+import { when } from './stamp'
 import { dueState, priorities, taskStatuses, type Priority, type Task } from './model'
 
-const stamp = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
-const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
-function when(timestamp: number) {
-  const date = new Date(timestamp)
-  return new Date().toDateString() === date.toDateString()
-    ? `today at ${time.format(date)}`
-    : stamp.format(date)
-}
 
 /** Text fields keep a draft and save on blur or Return; everything else saves at once. */
 function useDraft(value: string, commit: (next: string) => void) {

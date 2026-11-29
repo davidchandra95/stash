@@ -12,9 +12,11 @@ import { setNoteLinkContext, type NoteLinkContext } from '../editor/noteReferenc
 import { setBodyTagContext } from '../editor/bodyTags'
 import WritingTools from './WritingTools'
 import DatePicker from './DatePicker'
+import TaskPicker from './TaskPicker'
 import DrawingDialog from '../drawing/Dialog'
 import DesktopWritingToolbar from './DesktopWritingToolbar'
 import BlockHandle from './BlockHandle'
+import NumberingMenu from './NumberingMenu'
 import { contextPresentation, portablePresentation, samePresentation } from './editorPresentation'
 import { EditorContent, useEditorState, type Editor, type JSONContent } from '@tiptap/react'
 import { useLayoutEffect } from 'react'
@@ -49,10 +51,12 @@ export default function NoteEditor({
   cursorSettings,
   readOnly = false,
   appearance,
+  onAppearance,
 }: {
   note: Note
   readOnly?: boolean
   appearance?: Appearance
+  onAppearance?: (appearance: Appearance) => void
   noteLinks: NoteLinkContext
   onOpenTag: (tag: string) => void
   cursorSettings: CursorSettings
@@ -253,6 +257,7 @@ export default function NoteEditor({
       linked={!!note.source}
       readOnly={readOnly}
       appearance={appearance}
+      onAppearance={onAppearance}
     />
   )
 }
@@ -263,6 +268,7 @@ type SurfaceProps = {
   linked: boolean
   readOnly: boolean
   appearance?: Appearance
+  onAppearance?: (appearance: Appearance) => void
 }
 const EditorSurface = memo(function EditorSurface({
   editor,
@@ -270,12 +276,20 @@ const EditorSurface = memo(function EditorSurface({
   linked,
   readOnly,
   appearance,
+  onAppearance,
 }: SurfaceProps) {
   return (
     <>
       <EditorContent editor={editor} className="editor-body" />
       {!platform.mobile && !readOnly && <BlockHandle editor={editor} />}
+      {!readOnly && <NumberingMenu editor={editor} />}
       <DatePicker editor={editor} readOnly={readOnly} appearance={appearance} />
+      <TaskPicker
+        editor={editor}
+        readOnly={readOnly}
+        appearance={appearance}
+        onAppearance={onAppearance}
+      />
       {!linked && (
         <DrawingDialog
           key={noteId}
@@ -383,7 +397,7 @@ function PortableToolbar({
           Strikethrough: 'strike',
           'Bullet list': 'bullet',
           'Numbered list': 'number',
-          Checklist: 'task',
+          Checklist: 'checklist',
           'Inline code': 'inline-code',
         } as Record<string, string>
       )[label] ?? label.toLowerCase()
@@ -491,13 +505,14 @@ function PortableToolbar({
         () => {
           runCommand(editor, 'number')
         },
-        editor.isActive('mixedListItem', { kind: 'number' }),
+        editor.isActive('mixedListItem', { kind: 'number' }) ||
+          editor.isActive('heading', { numbered: true }),
       )}
       {tool(
         'Checklist',
         <ListTodo />,
         () => {
-          runCommand(editor, 'task')
+          runCommand(editor, 'checklist')
         },
         editor.isActive('mixedListItem', { kind: 'task' }),
       )}

@@ -78,9 +78,12 @@ mod macos {
         MainThreadMarker, NSData, NSObject, NSObjectProtocol, NSPoint, NSSize, NSString,
     };
     use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
 
     thread_local! {
         static TRACKING: RefCell<Option<(String, String, Retained<NSMenu>)>> = const { RefCell::new(None) };
+        static ICON_CACHE: RefCell<HashMap<String, Retained<NSImage>>> = RefCell::new(HashMap::new());
+        static SWATCH_CACHE: RefCell<HashMap<String, Retained<NSImage>>> = RefCell::new(HashMap::new());
     }
 
     pub fn cancel(window: &str, id: &str) {
@@ -101,6 +104,9 @@ mod macos {
         if encoded.len() > 64 * 1024 {
             return Err("Menu icon PNG is too large".into());
         }
+        if let Some(cached) = ICON_CACHE.with(|cache| cache.borrow().get(encoded).cloned()) {
+            return Ok(cached);
+        }
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(encoded)
             .map_err(|error| format!("Invalid menu icon base64: {error}"))?;
@@ -118,10 +124,20 @@ mod macos {
         let image = NSImage::initWithSize(NSImage::alloc(), NSSize::new(16.0, 16.0));
         image.addRepresentation(&bitmap);
         image.setTemplate(true);
+        ICON_CACHE.with(|cache| {
+            let mut map = cache.borrow_mut();
+            if map.len() >= 128 {
+                map.clear();
+            }
+            map.insert(encoded.to_owned(), image.clone());
+        });
         Ok(image)
     }
 
     fn swatch(color: &str) -> Option<Retained<NSImage>> {
+        if let Some(cached) = SWATCH_CACHE.with(|cache| cache.borrow().get(color).cloned()) {
+            return Some(cached);
+        }
         let hex = color.strip_prefix('#')?;
         if !matches!(hex.len(), 6 | 8) || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return None;
@@ -164,6 +180,13 @@ mod macos {
         let image = NSImage::initWithSize(NSImage::alloc(), NSSize::new(16.0, 16.0));
         image.addRepresentation(&bitmap);
         image.setTemplate(false);
+        SWATCH_CACHE.with(|cache| {
+            let mut map = cache.borrow_mut();
+            if map.len() >= 64 {
+                map.clear();
+            }
+            map.insert(color.to_owned(), image.clone());
+        });
         Some(image)
     }
 

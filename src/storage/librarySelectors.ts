@@ -6,7 +6,7 @@ import type { LibraryState } from './library'
 // documents belong to live rows/editor readers, so typing does not wake the shell.
 export type NavigationNote = Pick<
   Note,
-  'id' | 'title' | 'notebookIds' | 'tags' | 'pinned' | 'trashed' | 'quickAccess'
+  'id' | 'title' | 'notebookIds' | 'tags' | 'pinned' | 'trashed' | 'quickAccess' | 'status'
 > & {
   updated: number
   hasTasks: boolean
@@ -26,6 +26,7 @@ function navigationNote(note: Note, previous?: NavigationNote): NavigationNote {
     pinned: note.pinned,
     trashed: note.trashed,
     quickAccess: note.quickAccess,
+    status: note.status ?? null,
     notebookIds: note.notebookIds,
     tags: note.tags,
     updated: localDay(note.updated),
@@ -53,6 +54,22 @@ function navigationNote(note: Note, previous?: NavigationNote): NavigationNote {
     : next
 }
 type Change = { previous?: Note; next?: Note }
+type NotePatchHint = {
+  previousNotes: Note[]
+  index: number
+  previous: Note
+  next: Note
+}
+const notePatchHints = new WeakMap<Note[], NotePatchHint>()
+export function recordNotePatch(
+  notes: Note[],
+  previousNotes: Note[],
+  index: number,
+  previous: Note,
+  next: Note,
+) {
+  notePatchHints.set(notes, { previousNotes, index, previous, next })
+}
 
 export class LibraryProjection {
   private notes?: Note[]
@@ -66,6 +83,34 @@ export class LibraryProjection {
   private changes: Change[] = []
   constructor(private now = () => Date.now()) {}
 
+  private applyNavigationChanges(
+    nextNavigation: NavigationNote[],
+    navigationChanges: { previous?: NavigationNote; next?: NavigationNote }[],
+  ) {
+    this.navigationNotes = nextNavigation
+    for (const [view, count] of this.counts) {
+      const delta = navigationChanges.reduce(
+        (sum, change) =>
+          sum +
+          Number(!!change.next && this.matches(change.next, view)) -
+          Number(!!change.previous && this.matches(change.previous, view)),
+        0,
+      )
+      if (delta) this.counts.set(view, count + delta)
+    }
+    if (
+      navigationChanges.some(
+        ({ previous, next }) =>
+          !previous || !next || previous.tags !== next.tags || previous.trashed !== next.trashed,
+      )
+    ) {
+      const tags = [
+        ...new Set(nextNavigation.filter((note) => !note.trashed).flatMap((note) => note.tags)),
+      ].sort()
+      if (!sameArray(this.tagList, tags)) this.tagList = tags
+    }
+  }
+
   private sync(state: LibraryState) {
     const day = localDay(this.now())
     if (day !== this.day) {
@@ -73,6 +118,34 @@ export class LibraryProjection {
       this.counts.delete('today')
     }
     if (state.notes === this.notes) return
+    // Fast path: single-note patch from patchNote() avoids O(N) Map and array rebuilds on keystrokes.
+    const hint = notePatchHints.get(state.notes)
+    if (
+      hint &&
+      hint.previousNotes === this.notes &&
+      this.navigationNotes.length === state.notes.length &&
+      this.byId.get(hint.next.id) === hint.previous
+    ) {
+      this.byId.set(hint.next.id, hint.next)
+      const previousNavigation = this.navigationById.get(hint.next.id)
+      const navigation =
+        hint.previous === hint.next
+          ? previousNavigation!
+          : navigationNote(hint.next, previousNavigation)
+      if (navigation !== previousNavigation) {
+        this.navigationById.set(hint.next.id, navigation)
+        const nextNavigation = this.navigationNotes.slice()
+        nextNavigation[hint.index] = navigation
+        this.applyNavigationChanges(nextNavigation, [
+          { previous: previousNavigation, next: navigation },
+        ])
+      }
+      this.notes = state.notes
+      this.changes =
+        hint.previous !== hint.next ? [{ previous: hint.previous, next: hint.next }] : []
+      this.version++
+      return
+    }
     const nextById = new Map<string, Note>()
     const nextNavigation: NavigationNote[] = []
     const changes: Change[] = []
@@ -98,28 +171,7 @@ export class LibraryProjection {
         this.navigationById.delete(id)
       }
     if (!sameArray(this.navigationNotes, nextNavigation)) {
-      this.navigationNotes = nextNavigation
-      for (const [view, count] of this.counts) {
-        const delta = navigationChanges.reduce(
-          (sum, change) =>
-            sum +
-            Number(!!change.next && this.matches(change.next, view)) -
-            Number(!!change.previous && this.matches(change.previous, view)),
-          0,
-        )
-        if (delta) this.counts.set(view, count + delta)
-      }
-      if (
-        navigationChanges.some(
-          ({ previous, next }) =>
-            !previous || !next || previous.tags !== next.tags || previous.trashed !== next.trashed,
-        )
-      ) {
-        const tags = [
-          ...new Set(nextNavigation.filter((note) => !note.trashed).flatMap((note) => note.tags)),
-        ].sort()
-        if (!sameArray(this.tagList, tags)) this.tagList = tags
-      }
+      this.applyNavigationChanges(nextNavigation, navigationChanges)
     }
     this.byId = nextById
     this.notes = state.notes
@@ -163,6 +215,11 @@ export class LibraryProjection {
     let version = -1
     let day = NaN
     let ordered: Note[] = []
+    const indexById = new Map<string, number>()
+    const rebuildIndex = () => {
+      indexById.clear()
+      for (let i = 0; i < ordered.length; i++) indexById.set(ordered[i].id, i)
+    }
     let ids: string[] = []
     return (state: LibraryState) => {
       this.sync(state)
@@ -174,10 +231,14 @@ export class LibraryProjection {
           state.notes.filter((note) => this.matches(note, view)),
           preferences,
         )
+        rebuildIndex()
         changedOrder = true
       } else {
         for (const { previous, next } of this.changes) {
-          const index = ordered.findIndex((note) => note.id === (next?.id ?? previous?.id))
+          const id = (next ?? previous)!.id
+          const index = changedOrder
+            ? ordered.findIndex((note) => note.id === id)
+            : (indexById.get(id) ?? -1)
           const included = !!next && this.matches(next, view)
           if (previous && next && matchesQuery(previous) !== matchesQuery(next)) changedQuery = true
           if (index >= 0 && included) {
@@ -198,6 +259,7 @@ export class LibraryProjection {
             changedOrder = true
           }
         }
+        if (changedOrder) rebuildIndex()
       }
       version = this.version
       day = this.day

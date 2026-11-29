@@ -43,6 +43,10 @@ const elementTypes = new Set([
   'magicframe',
 ])
 
+const validatedFileDataUrl = new WeakMap<object, string>()
+const previewRaster = /^data:image\/png;base64,[A-Za-z0-9+/=\r\n]+$/
+const validatedPreviewObjects = new WeakMap<object, string>()
+
 /** Do not repair saved payloads in place: an unsupported drawing must survive unchanged. */
 export function readDrawing(value: unknown): DrawingData | null {
   if (
@@ -120,18 +124,20 @@ export function readDrawing(value: unknown): DrawingData | null {
       !record(file) ||
       file.id !== id ||
       typeof file.dataURL !== 'string' ||
-      !raster.test(file.dataURL) ||
+      (validatedFileDataUrl.get(file) !== file.dataURL && !raster.test(file.dataURL)) ||
       !['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(String(file.mimeType)) ||
       !finite(file.created)
     )
       return null
+    validatedFileDataUrl.set(file, file.dataURL)
   }
   if (
     value.preview !== null &&
     (typeof value.preview !== 'string' ||
-      !/^data:image\/png;base64,[A-Za-z0-9+/=\r\n]+$/.test(value.preview))
+      (validatedPreviewObjects.get(value) !== value.preview && !previewRaster.test(value.preview)))
   )
     return null
+  if (typeof value.preview === 'string') validatedPreviewObjects.set(value, value.preview)
   if (
     value.previewRevision !== null &&
     (!Number.isSafeInteger(value.previewRevision) || Number(value.previewRevision) < 0)
@@ -140,27 +146,60 @@ export function readDrawing(value: unknown): DrawingData | null {
   return value as unknown as DrawingData
 }
 
+export type ClonedFileCache = WeakMap<
+  object,
+  {
+    cloned: BinaryFiles[string]
+    id: string
+    dataURL: string
+    mimeType: string
+    created: number
+  }
+>
+
 /** Copy mutable library objects before they enter Tiptap's immutable document. */
 export function captureScene(
   elements: readonly ExcalidrawElement[],
   appState: AppState,
   files: BinaryFiles,
+  fileCache?: ClonedFileCache,
 ): DrawingScene {
   const usedFiles: BinaryFiles = Object.create(null)
   const visible = elements.filter((element) => !element.isDeleted)
   for (const element of visible) {
-    if (element.type === 'image' && element.fileId && files[element.fileId])
-      usedFiles[element.fileId] = files[element.fileId]
+    if (element.type === 'image' && element.fileId && files[element.fileId]) {
+      const source = files[element.fileId]
+      const cached = fileCache?.get(source)
+      if (
+        cached &&
+        cached.id === source.id &&
+        cached.dataURL === source.dataURL &&
+        cached.mimeType === source.mimeType &&
+        cached.created === source.created
+      ) {
+        usedFiles[element.fileId] = cached.cloned
+      } else {
+        const cloned = structuredClone(source)
+        fileCache?.set(source, {
+          cloned,
+          id: source.id,
+          dataURL: source.dataURL,
+          mimeType: source.mimeType,
+          created: source.created,
+        })
+        usedFiles[element.fileId] = cloned
+      }
+    }
   }
-  return structuredClone({
-    elements: visible,
+  return {
+    elements: structuredClone(visible),
     appState: {
       viewBackgroundColor: appState.viewBackgroundColor,
       gridSize: appState.gridSize,
       gridStep: appState.gridStep,
     },
     files: usedFiles,
-  })
+  }
 }
 export const sceneSignature = (scene: DrawingScene) => JSON.stringify(scene)
 export const drawingPreview = (data: DrawingData | null) =>

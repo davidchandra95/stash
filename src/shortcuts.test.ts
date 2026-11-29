@@ -30,6 +30,13 @@ describe('shortcut assignments', () => {
       italic: null,
     })
   })
+  it('migrates legacy Checklist shortcut overrides from task to checklist', () => {
+    expect(normalizeOverrides({ task: 'Mod+Shift+9' })).toEqual({ checklist: 'Mod+Shift+9' })
+    expect(normalizeOverrides({ task: null })).toEqual({ checklist: null })
+    expect(normalizeOverrides({ task: 'Mod+Shift+9', checklist: 'Mod+Shift+0' })).toEqual({
+      checklist: 'Mod+Shift+0',
+    })
+  })
   it('matches exact modifiers and underlying Option and punctuation keys', () => {
     expect(
       eventBinding(

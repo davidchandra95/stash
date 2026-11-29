@@ -85,6 +85,7 @@ impl Store {
                     title,
                     notebook_ids: vec![],
                     quick_access: false,
+                    status: None,
                     tags: vec![],
                     content: Some(content),
                     text: name,
@@ -106,7 +107,7 @@ impl Store {
         tx.commit().map_err(db_err)?;
         self.note(&note_id, true)
     }
-    fn pdf_dir(&self) -> PathBuf {
+    pub(crate) fn pdf_dir(&self) -> PathBuf {
         self.path.parent().unwrap().join("pdfs")
     }
     pub fn recover_pdf_imports(&self) -> Result<()> {
@@ -170,48 +171,51 @@ impl Store {
         })
         .collect()
     }
-    pub fn import_pdf(&mut self, source: &Path) -> Result<PdfDocument> {
-        let mut input = File::open(source).map_err(|e| format!("Could not read PDF: {e}"))?;
-        if !input.metadata().map_err(db_err)?.is_file() {
-            return Err("Choose a PDF file.".into());
-        }
-        let mut header = [0u8; 1024];
-        let n = input.read(&mut header).map_err(db_err)?;
-        if !header[..n].windows(5).any(|w| w == b"%PDF-") {
-            return Err("This file is not a PDF.".into());
-        }
-        input.rewind().map_err(db_err)?;
-        let id = uuid::Uuid::new_v4().to_string();
+    fn pdf_by_fingerprint(&self, fingerprint: &str) -> Result<Option<PdfDocument>> {
+        let row: Option<(String, String, String, i64, i64, Option<String>)> = self
+            .conn
+            .query_row(
+                "SELECT d.id,d.name,d.fingerprint,d.size,d.imported,r.state
+                 FROM pdf_documents d LEFT JOIN pdf_reading r ON r.document_id=d.id
+                 WHERE d.fingerprint=?",
+                [fingerprint],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(db_err)?;
+        row.map(|(id, name, fingerprint, size, imported, reading)| {
+            let unavailable = !self.pdf_dir().join(format!("{id}.pdf")).is_file();
+            Ok(PdfDocument {
+                id,
+                name,
+                fingerprint,
+                size: size as u64,
+                imported,
+                unavailable,
+                reading: reading
+                    .map(|s| serde_json::from_str(&s))
+                    .transpose()
+                    .map_err(db_err)?
+                    .unwrap_or_default(),
+            })
+        })
+        .transpose()
+    }
+    pub(crate) fn commit_pdf_import(&mut self, staged: StagedPdfImport) -> Result<PdfDocument> {
         let dir = self.pdf_dir();
-        fs::create_dir_all(&dir).map_err(db_err)?;
-        let temporary = dir.join(format!("{id}.import"));
-        let destination = dir.join(format!("{id}.pdf"));
+        let temporary = staged.temporary.clone();
+        let destination = staged.destination.clone();
         let result = (|| {
-            let mut output = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temporary)
-                .map_err(db_err)?;
-            let mut hash = Sha256::new();
-            let mut buffer = [0u8; 128 * 1024];
-            let mut size = 0u64;
-            loop {
-                let n = input.read(&mut buffer).map_err(db_err)?;
-                if n == 0 {
-                    break;
-                }
-                output.write_all(&buffer[..n]).map_err(db_err)?;
-                hash.update(&buffer[..n]);
-                size += n as u64;
-            }
-            output.sync_all().map_err(db_err)?;
-            drop(output);
-            let fingerprint = format!("{:x}", hash.finalize());
-            if let Some(existing) = self
-                .list_pdfs()?
-                .into_iter()
-                .find(|p| p.fingerprint == fingerprint)
-            {
+            if let Some(existing) = self.pdf_by_fingerprint(&staged.fingerprint)? {
                 // A verified identical import can repair missing bytes without changing identity.
                 if existing.unavailable {
                     fs::rename(&temporary, dir.join(format!("{}.pdf", existing.id)))
@@ -227,30 +231,25 @@ impl Store {
             }
             fs::rename(&temporary, &destination).map_err(db_err)?;
             sync_directory(&dir)?;
-            let name = source
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned();
             let imported = now();
             let tx = self.conn.transaction().map_err(db_err)?;
             tx.execute(
                 "INSERT INTO pdf_documents(id,name,fingerprint,size,imported) VALUES(?,?,?,?,?)",
                 params![
-                    id,
-                    name,
-                    fingerprint,
-                    i64::try_from(size).map_err(db_err)?,
+                    staged.id,
+                    staged.name,
+                    staged.fingerprint,
+                    i64::try_from(staged.size).map_err(db_err)?,
                     imported
                 ],
             )
             .map_err(db_err)?;
             tx.commit().map_err(db_err)?;
             Ok(PdfDocument {
-                id: id.clone(),
-                name,
-                fingerprint,
-                size,
+                id: staged.id,
+                name: staged.name,
+                fingerprint: staged.fingerprint,
+                size: staged.size,
                 imported,
                 unavailable: false,
                 reading: ReadingState::default(),
@@ -262,7 +261,12 @@ impl Store {
         }
         result
     }
-    pub fn read_pdf_range(&self, id: &str, begin: u64, end: u64) -> Result<Vec<u8>> {
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn import_pdf(&mut self, source: &Path) -> Result<PdfDocument> {
+        let staged = stage_pdf_import(source, &self.pdf_dir())?;
+        self.commit_pdf_import(staged)
+    }
+    pub(crate) fn resolve_pdf_range(&self, id: &str, begin: u64, end: u64) -> Result<(PathBuf, u64)> {
         let size: u64 = self
             .conn
             .query_row("SELECT size FROM pdf_documents WHERE id=?", [id], |r| {
@@ -276,16 +280,12 @@ impl Store {
         {
             return Err("Invalid PDF byte range.".into());
         }
-        let mut file = File::open(self.pdf_dir().join(format!("{id}.pdf"))).map_err(|e| {
-            format!("The managed PDF is unavailable. Reimport the original PDF to restore it. {e}")
-        })?;
-        if file.metadata().map_err(db_err)?.len() != size {
-            return Err("The managed PDF has changed. Restore its original managed copy.".into());
-        }
-        file.seek(SeekFrom::Start(begin)).map_err(db_err)?;
-        let mut bytes = vec![0; (end - begin) as usize];
-        file.read_exact(&mut bytes).map_err(db_err)?;
-        Ok(bytes)
+        Ok((self.pdf_dir().join(format!("{id}.pdf")), size))
+    }
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn read_pdf_range(&self, id: &str, begin: u64, end: u64) -> Result<Vec<u8>> {
+        let (path, size) = self.resolve_pdf_range(id, begin, end)?;
+        read_range_from_file(&path, size, begin, end)
     }
     pub fn save_pdf_reading(&self, id: &str, reading: &ReadingState) -> Result<()> {
         if reading.page == 0
@@ -305,6 +305,84 @@ impl Store {
         Ok(())
     }
 }
+pub(crate) struct StagedPdfImport {
+    id: String,
+    name: String,
+    fingerprint: String,
+    size: u64,
+    temporary: PathBuf,
+    destination: PathBuf,
+}
+
+pub(crate) fn stage_pdf_import(source: &Path, dir: &Path) -> Result<StagedPdfImport> {
+    let mut input = File::open(source).map_err(|e| format!("Could not read PDF: {e}"))?;
+    if !input.metadata().map_err(db_err)?.is_file() {
+        return Err("Choose a PDF file.".into());
+    }
+    let mut header = [0u8; 1024];
+    let n = input.read(&mut header).map_err(db_err)?;
+    if !header[..n].windows(5).any(|w| w == b"%PDF-") {
+        return Err("This file is not a PDF.".into());
+    }
+    input.rewind().map_err(db_err)?;
+    let id = uuid::Uuid::new_v4().to_string();
+    fs::create_dir_all(dir).map_err(db_err)?;
+    let temporary = dir.join(format!("{id}.import"));
+    let destination = dir.join(format!("{id}.pdf"));
+    let result = (|| {
+        let mut output = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+            .map_err(db_err)?;
+        let mut hash = Sha256::new();
+        let mut buffer = [0u8; 128 * 1024];
+        let mut size = 0u64;
+        loop {
+            let n = input.read(&mut buffer).map_err(db_err)?;
+            if n == 0 {
+                break;
+            }
+            output.write_all(&buffer[..n]).map_err(db_err)?;
+            hash.update(&buffer[..n]);
+            size += n as u64;
+        }
+        output.sync_all().map_err(db_err)?;
+        drop(output);
+        let fingerprint = format!("{:x}", hash.finalize());
+        let name = source
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        Ok(StagedPdfImport {
+            id,
+            name,
+            fingerprint,
+            size,
+            temporary: temporary.clone(),
+            destination: destination.clone(),
+        })
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(temporary);
+    }
+    result
+}
+
+pub(crate) fn read_range_from_file(path: &Path, size: u64, begin: u64, end: u64) -> Result<Vec<u8>> {
+    let mut file = File::open(path).map_err(|e| {
+        format!("The managed PDF is unavailable. Reimport the original PDF to restore it. {e}")
+    })?;
+    if file.metadata().map_err(db_err)?.len() != size {
+        return Err("The managed PDF has changed. Restore its original managed copy.".into());
+    }
+    file.seek(SeekFrom::Start(begin)).map_err(db_err)?;
+    let mut bytes = vec![0; (end - begin) as usize];
+    file.read_exact(&mut bytes).map_err(db_err)?;
+    Ok(bytes)
+}
+
 fn sync_directory(path: &Path) -> Result<()> {
     #[cfg(unix)]
     File::open(path)
@@ -487,7 +565,7 @@ mod tests {
                 .conn
                 .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            20
+            22
         );
         assert!(store.list_pdfs().unwrap().is_empty());
         let backup = fs::read_dir(library.path().join("backups"))

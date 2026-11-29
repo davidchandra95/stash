@@ -503,9 +503,25 @@
 /* Numbered headings: the number is a widget, not text, so it never enters copies or search. */
 .tiptap .heading-number {
   margin-right: 0.35em;
+  padding: 0 2px;
+  border-radius: var(--radius-xs);
   color: var(--accent);
   font-variant-numeric: tabular-nums;
   user-select: none;
+}
+.tiptap[contenteditable='true'] .heading-number {
+  cursor: pointer;
+}
+.tiptap[contenteditable='true'] .heading-number:hover {
+  background: var(--fill-1);
+}
+.tiptap[contenteditable='true'] li[data-kind='number'] > .list-marker {
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+.tiptap[contenteditable='true'] li[data-kind='number'] > .list-marker:hover {
+  background: var(--fill-1);
+  color: var(--text);
 }
 
 /* Heading folds: an arrow in the left gutter of top-level headings. View state only. */
@@ -660,16 +676,16 @@
   background: transparent;
   color: transparent;
 }
-.writing-cursor[data-blinking='blinking'] {
+.writing-cursor-motion[data-visible='true'] > .writing-cursor[data-blinking='blinking'] {
   animation: writing-cursor-blink 1s steps(1, end) infinite;
 }
-.writing-cursor[data-blinking='smooth'] {
+.writing-cursor-motion[data-visible='true'] > .writing-cursor[data-blinking='smooth'] {
   animation: writing-cursor-smooth 1s ease-in-out infinite;
 }
-.writing-cursor[data-blinking='phase'] {
+.writing-cursor-motion[data-visible='true'] > .writing-cursor[data-blinking='phase'] {
   animation: writing-cursor-phase 1s ease-in-out infinite;
 }
-.writing-cursor[data-blinking='expand'] {
+.writing-cursor-motion[data-visible='true'] > .writing-cursor[data-blinking='expand'] {
   animation: writing-cursor-expand 1s ease-in-out infinite;
 }
 @keyframes writing-cursor-blink {

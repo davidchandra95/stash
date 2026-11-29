@@ -50,10 +50,12 @@
 .window > .sidebar {
   grid-column: 2;
   grid-row: 2;
+  contain: layout style;
 }
 .window > .note-list {
   grid-column: 3;
   grid-row: 2;
+  contain: layout style;
 }
 .window > .editor-pane {
   grid-column: 4;
@@ -231,6 +233,33 @@
 }
 .startup [role='alert'] {
   color: var(--danger);
+}
+.crash-fallback {
+  padding: var(--space-6);
+}
+.crash-log-path {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  word-break: break-all;
+}
+.crash-details {
+  width: min(560px, calc(100vw - 48px));
+  max-height: 200px;
+  overflow: auto;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-code);
+  color: var(--text-2);
+  font: var(--text-xs)/1.5 var(--code-font, ui-monospace, monospace);
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+.crash-actions {
+  display: flex;
+  gap: var(--space-3);
 }
 
 /* ───────── Cards layout: the rail on the frame, then a navigation card and a content card ───────── */

@@ -6,6 +6,7 @@ import { libraryProjection } from '../storage/librarySelectors'
 import { LiveNoteEditor as NoteEditor, NoteStatistics, SaveStatus } from '../storage/libraryReaders'
 import { library as libraryStore } from '../storage/useLibrary'
 import NoteNotebooksMenu from '../components/NoteNotebooksMenu'
+import NoteStatusMenu from '../components/NoteStatusMenu'
 import { notebookColorValue } from '../notebookColors'
 import { Feather, SquarePen, X } from '../icons'
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
@@ -60,6 +61,28 @@ export default function NoteDocument({ group = 'main' }: { group?: EditorGroupId
   const active = focused ? app.active : loaded ? selected : undefined
   const scrollPositions = group === 'split' ? splitScrollPositions : noteScrollPositions
   const scrollRef = useRef<HTMLDivElement>(null)
+  const pendingScrollRef = useRef<{
+    documentId: string
+    scroll: number
+    timer?: ReturnType<typeof setTimeout>
+  } | null>(null)
+  const latestSetPdfPreferences = useRef(app.setPdfPreferences)
+  latestSetPdfPreferences.current = app.setPdfPreferences
+  const flushPendingScroll = useCallback(() => {
+    const pending = pendingScrollRef.current
+    if (!pending) return
+    clearTimeout(pending.timer)
+    pendingScrollRef.current = null
+    latestSetPdfPreferences.current({ scroll: pending.scroll }, pending.documentId)
+  }, [])
+  useEffect(() => () => flushPendingScroll(), [active?.id, app.pairedDocumentId, flushPendingScroll])
+  useEffect(
+    () =>
+      libraryStore.registerFlush(async () => {
+        flushPendingScroll()
+      }),
+    [flushPendingScroll],
+  )
   const attachScroll = useCallback((element: HTMLDivElement | null) => {
     scrollRef.current = element
     return observeEditorScrollSpace(element)
@@ -115,7 +138,17 @@ export default function NoteDocument({ group = 'main' }: { group?: EditorGroupId
       onScroll={(event) => {
         const scroll = event.currentTarget.scrollTop
         scrollPositions.set(active.id, scroll)
-        if (focused && app.pairedDocumentId) app.setPdfPreferences({ scroll }, app.pairedDocumentId)
+        if (focused && app.pairedDocumentId) {
+          const documentId = app.pairedDocumentId
+          if (pendingScrollRef.current && pendingScrollRef.current.documentId !== documentId)
+            flushPendingScroll()
+          clearTimeout(pendingScrollRef.current?.timer)
+          pendingScrollRef.current = {
+            documentId,
+            scroll,
+            timer: setTimeout(flushPendingScroll, 300),
+          }
+        }
       }}
     >
       {active.trashed && (
@@ -188,6 +221,12 @@ export default function NoteDocument({ group = 'main' }: { group?: EditorGroupId
           </p>
         )}
         <div className="note-chips" ref={focused ? app.chipsRef : undefined}>
+          <NoteStatusMenu
+            status={active.status}
+            disabled={blocked}
+            onChange={(status) => app.update(active.id, { status })}
+            onError={app.setActionError}
+          />
           {memberships.map((book) => {
             const path = notebookPath(book, notebooks)
             return (
@@ -263,6 +302,7 @@ export default function NoteDocument({ group = 'main' }: { group?: EditorGroupId
         )}
         <NoteEditor
           appearance={app.appearance}
+          onAppearance={app.setAppearance}
           readOnly={readOnly}
           key={`${active.id}:${library.syncGeneration}`}
           noteId={active.id}

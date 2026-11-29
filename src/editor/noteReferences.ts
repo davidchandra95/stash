@@ -205,8 +205,9 @@ export const NoteReference = Node.create({
       editor.view.dom.removeAttribute('aria-controls')
     }
     const position = () => {
+      if (!menu || menu.hidden) return
       const m = match()
-      if (!m || !menu || menu.hidden) return
+      if (!m) return
       const rect = editor.view.coordsAtPos(m.from)
       menu.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - menu.offsetWidth - 8))}px`
       menu.style.top = `${Math.max(8, rect.bottom + menu.offsetHeight + 8 < innerHeight ? rect.bottom + 5 : rect.top - menu.offsetHeight - 5)}px`

@@ -16,10 +16,28 @@ export type DocumentMatch = TextMatch & {
 }
 export type ReferenceLabel = (id: string, fallback: string) => string
 
+let cachedQuery = ''
+let cachedPattern: RegExp | null = null
+
+function literalPattern(query: string): RegExp {
+  if (query !== cachedQuery || !cachedPattern) {
+    cachedQuery = query
+    cachedPattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
+  }
+  cachedPattern.lastIndex = 0
+  return cachedPattern
+}
+
 export function literalMatches(text: string, query: string): TextMatch[] {
   if (!query) return []
-  const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
-  return [...text.matchAll(pattern)].map((m) => ({ from: m.index!, to: m.index! + m[0].length }))
+  const pattern = literalPattern(query)
+  const matches: TextMatch[] = []
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(text)) !== null) {
+    matches.push({ from: match.index, to: match.index + match[0].length })
+    if (match[0].length === 0) pattern.lastIndex++
+  }
+  return matches
 }
 
 // Each segment is a searchable run with stable document positions. Formatting
@@ -73,16 +91,26 @@ export function documentText(doc: Node, referenceLabel?: ReferenceLabel): TextSe
 }
 
 export function segmentMatches(segments: TextSegment[], query: string): DocumentMatch[] {
-  return segments.flatMap((segment) =>
-    literalMatches(segment.text, query).map((match) => ({
-      from: segment.atom ? segment.from : segment.from + match.from,
-      to: segment.atom ? segment.to : segment.from + match.to,
-      segment,
-      offset: match.from,
-      endOffset: match.to,
-      ...(segment.atom ? { atom: true } : {}),
-    })),
-  )
+  if (!query) return []
+  const results: DocumentMatch[] = []
+  for (const segment of segments) {
+    const pattern = literalPattern(query)
+    let match: RegExpExecArray | null
+    while ((match = pattern.exec(segment.text)) !== null) {
+      const from = match.index
+      const to = from + match[0].length
+      results.push({
+        from: segment.atom ? segment.from : segment.from + from,
+        to: segment.atom ? segment.to : segment.from + to,
+        segment,
+        offset: from,
+        endOffset: to,
+        ...(segment.atom ? { atom: true } : {}),
+      })
+      if (match[0].length === 0) pattern.lastIndex++
+    }
+  }
+  return results
 }
 
 export function documentMatches(

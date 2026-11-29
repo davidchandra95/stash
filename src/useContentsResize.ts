@@ -26,6 +26,8 @@ type Session = {
 
 export function useContentsResize({
   workspaceRef,
+  paintTargetRef,
+  onPaint,
   savedWidth,
   disabled,
   onCommit,
@@ -38,6 +40,10 @@ export function useContentsResize({
   className = 'contents-resizer',
 }: {
   workspaceRef: RefObject<HTMLElement | null>
+  /** Element receiving `--contents-width` during pointer drags. Defaults to `workspaceRef`. */
+  paintTargetRef?: RefObject<HTMLElement | null>
+  /** Custom direct DOM painter during pointer drags (e.g. for inline `width` slots). */
+  onPaint?: (width: number) => void
   savedWidth: number | undefined
   disabled: boolean
   onCommit: (width: number) => void
@@ -61,8 +67,8 @@ export function useContentsResize({
   const [, setLayoutWidth] = useState(0)
   const [resizing, setResizing] = useState(false)
   const session = useRef<Session | null>(null)
-  const latest = useRef({ disabled, onCommit })
-  latest.current = { disabled, onCommit }
+  const latest = useRef({ disabled, onCommit, onPaint })
+  latest.current = { disabled, onCommit, onPaint }
 
   const setWidth = (width: number) => {
     preferredRef.current = width
@@ -85,18 +91,65 @@ export function useContentsResize({
   const latestLayout = useRef(layoutFor)
   latestLayout.current = layoutFor
 
+  const paint = (width: number) => {
+    if (latest.current.onPaint) {
+      latest.current.onPaint(width)
+      return
+    }
+    ;(paintTargetRef?.current ?? workspaceRef.current)?.style.setProperty(
+      '--contents-width',
+      `${width}px`,
+    )
+  }
+
+  const updateAria = (element: HTMLElement, width: number) => {
+    element.setAttribute('aria-valuenow', String(width))
+    element.setAttribute('aria-valuetext', `${width} pixels`)
+  }
+
+  const finish = (cancelled: boolean) => {
+    const active = session.current
+    if (!active) return
+    session.current = null
+    if (active.element.hasPointerCapture?.(active.pointerId))
+      active.element.releasePointerCapture(active.pointerId)
+    setResizing(false)
+    if (cancelled) {
+      const restored = latestLayout.current(workspaceWidth.current, active.original).shown
+      // React may already hold these values, so restore what the drag painted directly too.
+      paint(restored)
+      updateAria(active.element, restored)
+      setWidth(active.original)
+      return
+    }
+    const committed = preferredRef.current
+    const shownAfter = latestLayout.current(workspaceWidth.current, committed).shown
+    paint(shownAfter)
+    updateAria(active.element, shownAfter)
+    setWidth(committed)
+    latest.current.onCommit(committed)
+  }
+  const latestFinish = useRef(finish)
+  latestFinish.current = finish
+
   useLayoutEffect(() => {
     const workspace = workspaceRef.current
     if (!workspace) return
     const measure = () => {
       const width = Math.round(workspace.getBoundingClientRect().width)
-      const layoutFor = latestLayout.current
+      const computeLayout = latestLayout.current
       const firstMeasure = workspaceWidth.current === 0
-      const previous = layoutFor(workspaceWidth.current, preferredRef.current)
+      const previous = computeLayout(workspaceWidth.current, preferredRef.current)
       workspaceWidth.current = width
-      const next = layoutFor(width, preferredRef.current)
+      const next = computeLayout(width, preferredRef.current)
+      if (session.current && next.overlay) latestFinish.current(true)
+      const settled = computeLayout(width, preferredRef.current)
       // The first render had no width, so the divider's maximum needs this one too.
-      if (firstMeasure || previous.overlay !== next.overlay || previous.shown !== next.shown)
+      if (
+        firstMeasure ||
+        previous.overlay !== settled.overlay ||
+        previous.shown !== settled.shown
+      )
         setLayoutWidth(width)
     }
     measure()
@@ -109,29 +162,21 @@ export function useContentsResize({
     }
   }, [workspaceRef, workspaceKey])
 
-  const availableWidth = () =>
-    Math.round(workspaceRef.current?.getBoundingClientRect().width ?? 0) || workspaceWidth.current
-  const maximum = () =>
+  const measureAvailableWidth = () => {
+    const measured = Math.round(workspaceRef.current?.getBoundingClientRect().width ?? 0)
+    if (measured) workspaceWidth.current = measured
+    return workspaceWidth.current
+  }
+  const maximum = (width = workspaceWidth.current) =>
     Math.max(
       limits.minimum,
-      Math.min(limits.maximum, documentSpace(availableWidth()) - limits.minimumContent),
+      Math.min(limits.maximum, documentSpace(width) - limits.minimumContent),
     )
   const { overlay, shown } = layoutFor(workspaceWidth.current, preferred)
   const direction = side === 'left' ? 1 : -1
 
-  const finish = (cancelled: boolean) => {
-    const active = session.current
-    if (!active) return
-    session.current = null
-    if (active.element.hasPointerCapture?.(active.pointerId))
-      active.element.releasePointerCapture(active.pointerId)
-    setResizing(false)
-    if (cancelled) setWidth(active.original)
-    else latest.current.onCommit(preferredRef.current)
-  }
-
   useEffect(() => {
-    const cancel = () => finish(true)
+    const cancel = () => latestFinish.current(true)
     const keydown = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape' && session.current) {
         event.preventDefault()
@@ -161,18 +206,22 @@ export function useContentsResize({
       }
       if (latest.current.disabled || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return
       event.preventDefault()
+      const currentWidth = measureAvailableWidth()
+      const currentShown = layoutFor(currentWidth, preferredRef.current).shown
       const step = (event.key === 'ArrowRight' ? direction : -direction) * (event.shiftKey ? 32 : 8)
-      const width = Math.max(limits.minimum, Math.min(maximum(), shown + step))
+      const width = Math.max(limits.minimum, Math.min(maximum(currentWidth), currentShown + step))
       setWidth(width)
       latest.current.onCommit(width)
     },
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
       if (latest.current.disabled || event.button !== 0) return
       event.preventDefault()
+      const currentWidth = measureAvailableWidth()
+      const currentShown = layoutFor(currentWidth, preferredRef.current).shown
       session.current = {
         pointerId: event.pointerId,
         startX: event.clientX,
-        startWidth: shown,
+        startWidth: currentShown,
         original: preferredRef.current,
         element: event.currentTarget,
       }
@@ -183,15 +232,17 @@ export function useContentsResize({
     onPointerMove: (event: PointerEvent<HTMLElement>) => {
       const active = session.current
       if (!active || active.pointerId !== event.pointerId) return
-      setWidth(
-        Math.max(
-          limits.minimum,
-          Math.min(
-            maximum(),
-            Math.round(active.startWidth + direction * (event.clientX - active.startX)),
-          ),
+      const next = Math.max(
+        limits.minimum,
+        Math.min(
+          maximum(workspaceWidth.current),
+          Math.round(active.startWidth + direction * (event.clientX - active.startX)),
         ),
       )
+      // Dragging paints directly; React state updates once when the drag ends.
+      preferredRef.current = next
+      paint(next)
+      updateAria(active.element, next)
     },
     onPointerUp: (event: PointerEvent<HTMLElement>) => {
       if (session.current?.pointerId === event.pointerId) finish(false)

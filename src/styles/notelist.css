@@ -106,6 +106,12 @@
   height: 12px;
   color: var(--text-3);
 }
+.note-row-status {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--tone, var(--text-3));
+}
 .note-row-meta {
   display: flex;
   gap: var(--space-3);
@@ -149,7 +155,7 @@
 }
 .window[data-active-pane='list']:not(.is-inactive)
   .note-row.is-selected
-  :is(.note-row-meta, .note-row-preview, .note-row-pin) {
+  :is(.note-row-meta, .note-row-preview, .note-row-pin, .note-row-status) {
   color: var(--text-3);
 }
 /* A row whose context menu is open gets the macOS accent outline. */

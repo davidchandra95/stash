@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import {
   blankFilter,
+  copyFilter,
   describeFilter,
   filterGroups,
   matchesFilter,
@@ -138,4 +139,10 @@ it('starts new tasks so they usually land on the filter page', () => {
   })
   expect(newTaskDefaults(filter({ projects: ['p1', 'p2'] }))).toEqual({ projectId: null, tags: [], dueToday: false })
   expect(newTaskDefaults(filter({ projects: ['inbox'] })).projectId).toBeNull()
+})
+
+it('copies a filter under a new ID with a bounded name', () => {
+  const copy = copyFilter(filter({ id: 'a', name: 'Work', tags: ['x'] }), 'b')
+  expect(copy).toEqual(filter({ id: 'b', name: 'Work copy', tags: ['x'] }))
+  expect(copyFilter(filter({ name: 'n'.repeat(60) }), 'c').name).toHaveLength(60)
 })

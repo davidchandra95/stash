@@ -1,5 +1,5 @@
 import { addDays } from '../projects/schedule'
-import { today } from '../projects/model'
+import { formatDate, today } from '../projects/model'
 import { Archive, ArchiveRestore, Flame, Trash2 } from '../icons'
 import { deleteHabit, setHabitArchived } from '../habits/actions'
 import { HabitBody } from '../habits/HabitDetail'
@@ -120,6 +120,10 @@ export function MobileHabitPage({
           Delete habit
         </button>
       </div>
+      <p className="mobile-detail-footer">
+        Started {formatDate(habit.startDate)}
+        {archived && ' · Archived'}
+      </p>
     </div>
   )
 }

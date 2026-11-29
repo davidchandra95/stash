@@ -62,9 +62,17 @@ export const Drawing = Node.create({
     const editor = this.editor
     return [
       new Plugin({
-        view: () => ({
-          update: (view) => view.dom.dispatchEvent(new Event('drawing-controls-update')),
-        }),
+        view: () => {
+          let lastSelects = !platform.mobile && editor.isEditable
+          return {
+            update: (view) => {
+              const nextSelects = !platform.mobile && editor.isEditable
+              if (nextSelects === lastSelects) return
+              lastSelects = nextSelects
+              view.dom.dispatchEvent(new Event('drawing-controls-update'))
+            },
+          }
+        },
         state: {
           init: () => null,
           apply: (tr) => {
@@ -110,25 +118,41 @@ export const Drawing = Node.create({
       // A tap opens the drawing on touch screens, where selecting first would raise the keyboard.
       const selects = () => !platform.mobile && editor.isEditable
       const canEdit = () => editor.isEditable
+      let lastSelects: boolean | undefined
       const syncControls = () => {
-        actions.hidden = !selects()
-        button.setAttribute('aria-label', selects() ? 'Select drawing' : 'Open drawing')
+        const nextSelects = selects()
+        if (nextSelects === lastSelects) return
+        lastSelects = nextSelects
+        actions.hidden = !nextSelects
+        button.setAttribute('aria-label', nextSelects ? 'Select drawing' : 'Open drawing')
       }
       view.dom.addEventListener('drawing-controls-update', syncControls)
+      let lastRawData: unknown = Symbol()
+      let lastPreview: string | null | undefined
+      let lastLabel: string | undefined
       const update = (next: typeof node) => {
         if (next.type.name !== 'drawing') return false
         node = next
-        dom.dataset.drawingId = String(node.attrs.id)
-        const data = readDrawing(node.attrs.data),
-          preview = drawingPreview(data)
-        button.replaceChildren()
-        if (preview) {
-          const img = document.createElement('img')
-          img.src = preview
-          img.alt = 'Drawing'
-          img.draggable = false
-          button.append(img)
-        } else button.textContent = drawingLabel(data)
+        const nextId = String(node.attrs.id)
+        if (dom.dataset.drawingId !== nextId) dom.dataset.drawingId = nextId
+        if (node.attrs.data !== lastRawData) {
+          lastRawData = node.attrs.data
+          const data = readDrawing(node.attrs.data)
+          const preview = drawingPreview(data)
+          const label = preview ? undefined : drawingLabel(data)
+          if (preview !== lastPreview || label !== lastLabel) {
+            lastPreview = preview
+            lastLabel = label
+            button.replaceChildren()
+            if (preview) {
+              const img = document.createElement('img')
+              img.src = preview
+              img.alt = 'Drawing'
+              img.draggable = false
+              button.append(img)
+            } else button.textContent = label ?? ''
+          }
+        }
         syncControls()
         return true
       }

@@ -157,3 +157,33 @@ it('catches up after skipped snapshots and keeps untouched note lookups current'
   store.patchNote('c', { text: 'special', updated: 5 })
   expect(read(store.getSnapshot())).toEqual(['c', 'b'])
 })
+
+it('matches status views, keeps trashed notes out, and updates their counts', () => {
+  const withStatus = (id: string, status: Note['status']): Note => ({ ...note(id), status })
+  expect(matchesView(withStatus('a', 'active'), 'status:active')).toBe(true)
+  expect(matchesView(withStatus('a', 'active'), 'status:dropped')).toBe(false)
+  expect(matchesView({ ...note('a'), status: undefined }, 'status:active')).toBe(false)
+  expect(matchesView({ ...withStatus('a', 'active'), trashed: true }, 'status:active')).toBe(false)
+
+  const projection = new LibraryProjection()
+  const store = new LibraryStore(null)
+  const [a, b] = [withStatus('a', 'completed'), withStatus('b', null)]
+  store.setNotes([a, b])
+  expect(projection.count(store.getSnapshot(), 'status:completed')).toBe(1)
+  expect(projection.count(store.getSnapshot(), 'status:onHold')).toBe(0)
+  store.setNotes([a, { ...b, status: 'completed' }])
+  expect(projection.count(store.getSnapshot(), 'status:completed')).toBe(2)
+  store.setNotes([
+    { ...a, status: 'onHold' },
+    { ...b, status: 'completed' },
+  ])
+  expect(projection.count(store.getSnapshot(), 'status:completed')).toBe(1)
+  expect(projection.count(store.getSnapshot(), 'status:onHold')).toBe(1)
+  store.setNotes([
+    { ...a, status: 'onHold', trashed: true },
+    { ...b, status: 'completed' },
+  ])
+  expect(projection.count(store.getSnapshot(), 'status:onHold')).toBe(0)
+  const list = projection.list('status:completed', '', undefined)
+  expect(list(store.getSnapshot())).toEqual(['b'])
+})

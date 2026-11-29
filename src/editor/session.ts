@@ -1,16 +1,120 @@
 import { platform } from '../platform'
-import { Editor, type JSONContent } from '@tiptap/core'
+import { Editor, getTextSerializersFromSchema, type JSONContent, type TextSerializer } from '@tiptap/core'
 import { writingExtensions } from './extensions'
 import { markdownExtensions } from './markdown'
 import { undoDepth, redoDepth } from '@tiptap/pm/history'
 import { Selection, type Transaction } from '@tiptap/pm/state'
 import { Step } from '@tiptap/pm/transform'
-import type { Mark } from '@tiptap/pm/model'
+import type { Mark, Node as PMNode, Schema } from '@tiptap/pm/model'
 import { findKey, revealKey } from './noteTools'
 import { registerEditorLifetime, retainEditorOperation } from './lifecycle'
 import { pendingFragments } from './fileNavigation'
 import { HeadingFolds } from './headingFolds'
 import { rememberContentTags, tagsFromDocument } from '../tags'
+import { rememberContentHasTasks } from '../model'
+
+// ProseMirror nodes are immutable and structurally shared across transactions, so caching
+// serialized JSON, plain text, and task presence per node turns keystrokes from O(doc) to O(edited block).
+const nodeJsonCache = new WeakMap<PMNode, JSONContent>()
+function cachedNodeToJSON(node: PMNode): JSONContent {
+  const cached = nodeJsonCache.get(node)
+  if (cached) return cached
+  const obj: JSONContent = { type: node.type.name }
+  for (const _ in node.attrs) {
+    obj.attrs = node.attrs
+    break
+  }
+  if (node.content.size) {
+    const content: JSONContent[] = []
+    node.forEach((child) => content.push(cachedNodeToJSON(child)))
+    obj.content = content
+  }
+  if (node.marks.length) obj.marks = node.marks.map((mark) => mark.toJSON())
+  if (node.isText) obj.text = node.text
+  nodeJsonCache.set(node, obj)
+  return obj
+}
+function docToJSON(doc: PMNode): JSONContent {
+  // Always return a fresh root object so editorContent tracking and reference checks distinguish edits.
+  const obj: JSONContent = { type: doc.type.name }
+  for (const _ in doc.attrs) {
+    obj.attrs = doc.attrs
+    break
+  }
+  if (doc.content.size) {
+    const content: JSONContent[] = []
+    doc.forEach((child) => content.push(cachedNodeToJSON(child)))
+    obj.content = content
+  }
+  return obj
+}
+
+const nodeTasksCache = new WeakMap<PMNode, boolean>()
+function docHasTasks(node: PMNode): boolean {
+  const cached = nodeTasksCache.get(node)
+  if (cached !== undefined) return cached
+  let found = node.type.name === 'inlineCheckbox' || node.attrs.kind === 'task'
+  if (!found && node.childCount) {
+    for (let i = 0; i < node.childCount; i++) {
+      if (docHasTasks(node.child(i))) {
+        found = true
+        break
+      }
+    }
+  }
+  nodeTasksCache.set(node, found)
+  return found
+}
+
+const schemaSerializers = new WeakMap<Schema, Record<string, TextSerializer>>()
+const nodeTextCache = new WeakMap<PMNode, { text: string; dynamic: boolean }>()
+function blockText(
+  node: PMNode,
+  parent: PMNode,
+  serializers: Record<string, TextSerializer>,
+): { text: string; dynamic: boolean } {
+  const cached = nodeTextCache.get(node)
+  if (cached && !cached.dynamic) return cached
+  const serializer = serializers[node.type.name]
+  if (serializer) {
+    const text = serializer({ node, pos: 0, parent, index: 0, range: { from: 0, to: 0 } })
+    const dynamic = node.type.name !== 'drawing'
+    const result = { text, dynamic }
+    if (!dynamic) nodeTextCache.set(node, result)
+    return result
+  }
+  if (node.isText) {
+    const result = { text: node.text ?? '', dynamic: false }
+    nodeTextCache.set(node, result)
+    return result
+  }
+  let text = ''
+  let dynamic = false
+  for (let i = 0; i < node.childCount; i++) {
+    const child = node.child(i)
+    if (child.isBlock) text += '\n\n'
+    const part = blockText(child, node, serializers)
+    text += part.text
+    if (part.dynamic) dynamic = true
+  }
+  const result = { text, dynamic }
+  if (!dynamic) nodeTextCache.set(node, result)
+  return result
+}
+function docToText(editor: Editor): string {
+  const doc = editor.state.doc
+  let serializers = schemaSerializers.get(editor.schema)
+  if (!serializers) {
+    serializers = getTextSerializersFromSchema(editor.schema)
+    schemaSerializers.set(editor.schema, serializers)
+  }
+  if (!doc.childCount) return ''
+  const parts: string[] = new Array(doc.childCount)
+  for (let i = 0; i < doc.childCount; i++) {
+    parts[i] = blockText(doc.child(i), doc, serializers).text
+  }
+  return parts.join('\n\n')
+}
 
 // Views are bounded; edited documents and their session undo stay authoritative.
 // History-free editors can be reconstructed from the caller's note model.
@@ -294,10 +398,11 @@ export function getEditor(id: string, content: JSONContent, onChange?: Change, m
     const editor = createEditor(id, content, markdown, ({ editor: current }) => {
       currentSession.changed = true
       if (!currentSession.onChange) return
-      const json = current.getJSON()
+      const json = docToJSON(current.state.doc)
       editorContent.add(json)
       rememberContentTags(json, tagsFromDocument(current.state.doc))
-      currentSession.onChange(json, current.getText())
+      rememberContentHasTasks(json, docHasTasks(current.state.doc))
+      currentSession.onChange(json, docToText(current))
     })
     session.editor = editor
     session.changed = false

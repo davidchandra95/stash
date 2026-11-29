@@ -64,10 +64,50 @@ pub fn rename(from: &Path, to: &Path, swap: bool) -> Result<()> {
     }
 }
 
+mod opt_base64_bytes {
+    use base64::Engine;
+    use serde::{de, Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S>(value: &Option<Vec<u8>>, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        match value {
+            Some(bytes) => {
+                let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+                serializer.serialize_some(&encoded)
+            }
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Vec<u8>>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Repr {
+            Base64(String),
+            LegacyBytes(Vec<u8>),
+        }
+        match Option::<Repr>::deserialize(deserializer)? {
+            None => Ok(None),
+            Some(Repr::Base64(encoded)) => base64::engine::general_purpose::STANDARD
+                .decode(encoded)
+                .map(Some)
+                .map_err(de::Error::custom),
+            Some(Repr::LegacyBytes(bytes)) => Ok(Some(bytes)),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Change {
     pub path: PathBuf,
+    #[serde(with = "opt_base64_bytes")]
     pub before: Option<Vec<u8>>,
+    #[serde(with = "opt_base64_bytes")]
     pub after: Option<Vec<u8>>,
     pub staging: PathBuf,
 }

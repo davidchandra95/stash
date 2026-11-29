@@ -9,8 +9,15 @@ pub struct Service {
     credentials: Arc<dyn crate::credentials::CredentialStore>,
     pub dir: PathBuf,
     pub store: Mutex<Option<Store>>,
+    syncing: AtomicBool,
     pub ready: AtomicBool,
     pub exiting: AtomicBool,
+}
+struct SyncGuard(Arc<Service>);
+impl Drop for SyncGuard {
+    fn drop(&mut self) {
+        self.0.syncing.store(false, Ordering::SeqCst);
+    }
 }
 impl Service {
     pub fn with_credentials(
@@ -21,6 +28,7 @@ impl Service {
             credentials,
             dir,
             store: Mutex::new(None),
+            syncing: AtomicBool::new(false),
             ready: AtomicBool::new(false),
             exiting: AtomicBool::new(false),
         }
@@ -67,10 +75,36 @@ pub async fn save_note(
 ) -> Result<SaveResponse> {
     work(service.inner().clone(), move |s| {
         match s.save_note(&input) {
-            Ok(saved) => Ok(SaveResponse { revision: saved.revision, updated: saved.updated, note: s.note(&input.id,true)? }),
-            Err(error) => { if error.starts_with("FILE_CONFLICT:") || error.starts_with("NAME_COLLISION:") {s.conn.execute("INSERT INTO file_conflicts VALUES(?,?,?) ON CONFLICT(note_id) DO UPDATE SET draft=excluded.draft,error=excluded.error",params![input.id,serde_json::to_string(&input).map_err(db_err)?,error]).map_err(db_err)?;} Err(error) }
+            Ok(saved) => {
+                // Native notes do not need their multi-MB body echoed back across IPC;
+                // linked notes only need their updated title and FileSource metadata/markdown.
+                let note = if let Some(source) = s.file_source(&input.id, true)? {
+                    let mut note = s.note(&input.id, false)?;
+                    note.source = Some(source);
+                    Some(note)
+                } else {
+                    None
+                };
+                Ok(SaveResponse {
+                    revision: saved.revision,
+                    updated: saved.updated,
+                    note,
+                })
+            }
+            Err(error) => {
+                if error.starts_with("FILE_CONFLICT:") || error.starts_with("NAME_COLLISION:") {
+                    s.conn
+                        .execute(
+                            "INSERT INTO file_conflicts VALUES(?,?,?) ON CONFLICT(note_id) DO UPDATE SET draft=excluded.draft,error=excluded.error",
+                            params![input.id, serde_json::to_string(&input).map_err(db_err)?, error],
+                        )
+                        .map_err(db_err)?;
+                }
+                Err(error)
+            }
         }
-    }).await
+    })
+    .await
 }
 #[tauri::command]
 pub async fn save_preferences(
@@ -136,11 +170,17 @@ pub async fn refresh_folder(
     id: String,
     service: tauri::State<'_, Arc<Service>>,
 ) -> Result<Library> {
-    work(service.inner().clone(), move |s| {
-        s.refresh_root(&id)?;
-        s.library()
+    let service = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let root_path = service.access(|s| Ok(s.root_path(&id)))?;
+        let scan = root_path.and_then(|p| linked::scan_files(&p));
+        service.access(|s| {
+            s.apply_root_scan(&id, scan)?;
+            s.library()
+        })
     })
     .await
+    .map_err(db_err)?
 }
 #[tauri::command]
 pub async fn reselect_folder(
@@ -170,7 +210,13 @@ pub async fn read_note_asset(
     href: String,
     service: tauri::State<'_, Arc<Service>>,
 ) -> Result<String> {
-    work(service.inner().clone(), move |s| s.read_asset(&id, &href)).await
+    let service = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (root, relative_path) = service.access(|s| s.resolve_asset_base(&id))?;
+        linked::read_asset_from_disk(&root, &relative_path, &href)
+    })
+    .await
+    .map_err(db_err)?
 }
 #[tauri::command]
 pub async fn write_note_asset(
@@ -216,7 +262,8 @@ pub async fn inspect_file_conflict(
 pub struct SaveResponse {
     pub revision: i64,
     pub updated: i64,
-    pub note: Note,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<Note>,
 }
 #[tauri::command]
 pub async fn clear_file_conflict(
@@ -254,22 +301,75 @@ pub async fn configure_sync(
     token: String,
     service: tauri::State<'_, Arc<Service>>,
 ) -> Result<sync::Status> {
-    work(service.inner().clone(), move |s| {
-        s.configure_sync(url, token)
+    let service = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let url = sync::validate_sync_config(&url, &token)?;
+        let http = sync::http_client()?;
+        // Network validation and Keychain IPC run outside the Store mutex.
+        let info = sync::fetch_server_info(&http, &url, token.trim())?;
+        let device = service.access(|s| s.check_sync_pairing(&info.library_id))?;
+        service.credentials.save(&device, token.trim())?;
+        service.access(|s| s.save_sync_endpoint(&url, &info.library_id))
     })
     .await
+    .map_err(db_err)?
 }
 #[tauri::command]
 pub async fn sync_library(
     app: tauri::AppHandle,
     service: tauri::State<'_, Arc<Service>>,
 ) -> Result<sync::Outcome> {
-    work(service.inner().clone(), move |s| {
-        s.run_sync(|message| {
-            let _ = app.emit("sync-progress", message);
+    let service = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if service
+            .syncing
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err("Sync is already in progress.".into());
+        }
+        let _guard = SyncGuard(service.clone());
+        let (url, device, identity) = service.access(|s| s.sync_connection())?;
+        // Keychain IPC and blocking HTTP run outside the Store mutex so local reads/saves
+        // and save-before-quit never stall behind a slow sync request.
+        let token = service.credentials.load(&device)?;
+        let http = sync::http_client()?;
+        let info = sync::fetch_server_info(&http, &url, &token).map_err(|_| {
+            "Sync server identity or protocol changed. Local notes were not uploaded.".to_string()
+        })?;
+        if info.library_id != identity {
+            return Err(
+                "Sync server identity or protocol changed. Local notes were not uploaded.".into(),
+            );
+        }
+        let protocol = info.protocol;
+        service.access(|s| s.prepare_cycle(protocol))?;
+        while let Some((seq, op)) = service.access(|s| s.next_outbox_operation())? {
+            let _ = app.emit("sync-progress", "Uploading changes…");
+            let receipt = sync::push_operation(&http, &url, &token, &op)?;
+            service.access(|s| s.record_push_receipt(seq, &op, receipt))?;
+        }
+        loop {
+            let (after, target) = service.access(|s| s.pull_cursor())?;
+            if target == Some(after) {
+                break;
+            }
+            let _ = app.emit("sync-progress", "Downloading changes…");
+            let page = sync::pull_page(&http, &url, &token, after, target)?;
+            service.access(|s| s.stage_page(page))?;
+        }
+        let _ = app.emit("sync-progress", "Saving synced notes…");
+        service.access(|s| {
+            s.finish_sync()?;
+            s.record_protocol_warnings(protocol)?;
+            Ok(sync::Outcome {
+                library: s.library()?,
+                status: s.sync_status()?,
+            })
         })
     })
     .await
+    .map_err(db_err)?
 }
 
 #[tauri::command]
@@ -339,12 +439,34 @@ pub async fn list_pdfs(service: tauri::State<'_, Arc<Service>>) -> Result<Vec<pd
     work(service.inner().clone(), |s| s.list_pdfs()).await
 }
 #[tauri::command]
-pub async fn import_pdf(path: String, service: tauri::State<'_, Arc<Service>>) -> Result<pdf::PdfDocument> {
-    work(service.inner().clone(), move |s| s.import_pdf(Path::new(&path))).await
+pub async fn import_pdf(
+    path: String,
+    service: tauri::State<'_, Arc<Service>>,
+) -> Result<pdf::PdfDocument> {
+    let service = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = service.access(|s| Ok(s.pdf_dir()))?;
+        let staged = pdf::stage_pdf_import(Path::new(&path), &dir)?;
+        service.access(move |s| s.commit_pdf_import(staged))
+    })
+    .await
+    .map_err(db_err)?
 }
 #[tauri::command]
-pub async fn read_pdf_range(id: String, begin: u64, end: u64, service: tauri::State<'_, Arc<Service>>) -> Result<tauri::ipc::Response> {
-    work(service.inner().clone(), move |s| s.read_pdf_range(&id, begin, end)).await.map(tauri::ipc::Response::new)
+pub async fn read_pdf_range(
+    id: String,
+    begin: u64,
+    end: u64,
+    service: tauri::State<'_, Arc<Service>>,
+) -> Result<tauri::ipc::Response> {
+    let service = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (path, size) = service.access(|s| s.resolve_pdf_range(&id, begin, end))?;
+        pdf::read_range_from_file(&path, size, begin, end)
+    })
+    .await
+    .map_err(db_err)?
+    .map(tauri::ipc::Response::new)
 }
 #[tauri::command]
 pub async fn save_pdf_reading(id: String, reading: pdf::ReadingState, service: tauri::State<'_, Arc<Service>>) -> Result<()> {

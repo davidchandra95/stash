@@ -104,16 +104,21 @@ export class ContentSearchClient {
 
   private receive = (batch: MatchBatch) => {
     if (this.disposed || batch.queryId !== this.queryId) return
+    let visibleChange = false
     for (const entry of batch.entries) {
-      if (this.documents.get(entry.id)?.version === entry.version) this.matches.set(entry.id, entry)
+      if (this.documents.get(entry.id)?.version !== entry.version) continue
+      const previous = this.matches.get(entry.id)
+      this.matches.set(entry.id, entry)
+      if (entry.matches.length > 0 || (previous && previous.matches.length > 0))
+        visibleChange = true
     }
     // Valid batches from an earlier update can still finish unchanged documents.
     // Only the newest update may declare the whole matching pass complete.
     const current = batch.workId === this.workId
-    this.publishSnapshot(
-      current ? !batch.complete : this.searching,
-      current ? (batch.error ?? '') : this.error,
-    )
+    const nextError = current ? (batch.error ?? '') : this.error
+    const nextSearching = (current ? !batch.complete : this.searching) && !nextError
+    if (!visibleChange && nextSearching === this.searching && nextError === this.error) return
+    this.publishSnapshot(nextSearching, nextError)
   }
 
   private publishSnapshot(searching: boolean, error: string) {

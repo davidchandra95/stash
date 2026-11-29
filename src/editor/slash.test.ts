@@ -38,6 +38,12 @@ it.each(['da', 'dat', 'DA'])('shows only Date for /%s', (query) => {
   expect(options()[0].parentElement!.classList.contains('slash-menu-dates')).toBe(false)
 })
 
+it.each(['task', 'TASK'])('shows only Task for /%s', (query) => {
+  editor = new Editor({ extensions: writingExtensions, content: '<p></p>' })
+  editor.commands.insertContent(`/${query}`)
+  expect(options().map((option) => option.getAttribute('aria-label'))).toEqual(['Task'])
+})
+
 it.each(['d', 'da', 'dat', 'date', 'day', 'friday'])(
   'excludes Today previews from %s searches',
   (query) => {

@@ -1,11 +1,10 @@
-import DictationComposer from './dictation/Composer'
-import { useCallback, useEffect, useState, type CSSProperties } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
-import CommandPalette, { type PaletteScope } from './components/CommandPalette'
+import type { PaletteScope } from './components/CommandPalette'
 import { MotionPresence, motion } from './motion'
 import { platform } from './platform'
 import { ShortcutContext, useShortcutActions } from './useShortcuts'
-import { useLibrarySelector, library as libraryStore } from './storage/useLibrary'
+import { library as libraryStore } from './storage/useLibrary'
 import { sameEditorNotes, useSettledLibrary } from './storage/settled'
 import type { Note } from './model'
 import { AppContext, AppStore, AppVersionContext } from './app/context'
@@ -17,7 +16,10 @@ import Sidebar from './app/Sidebar'
 import NoteListPane from './app/NoteListPane'
 import EditorPane from './app/EditorPane'
 import Overlays from './app/Overlays'
-import ProjectPane from './projects/ProjectPane'
+
+const CommandPalette = lazy(() => import('./components/CommandPalette'))
+const DictationComposer = lazy(() => import('./dictation/Composer'))
+const ProjectPane = lazy(() => import('./projects/ProjectPane'))
 
 const noNotes: Note[] = []
 
@@ -52,6 +54,11 @@ export default function App() {
     open: false,
     scope: 'titles',
   })
+  const [paletteEverOpened, setPaletteEverOpened] = useState(false)
+  useEffect(() => {
+    if (palette.open) setPaletteEverOpened(true)
+  }, [palette.open])
+  const showPalette = palette.open || paletteEverOpened
   const openSearch = useCallback(() => setPalette({ open: true, scope: 'titles' }), [])
   const paletteNotes = useSettledLibrary(
     (state) => (palette.open ? state.notes : noNotes),
@@ -105,6 +112,7 @@ export default function App() {
     'window',
     workspace.documentId && 'pdf-active',
     app.projectView && 'project-active',
+    app.dictationTarget && 'has-dictation',
     app.focus && 'focus-mode',
     !sidebarVisible && 'no-sidebar',
     !app.noteListVisible && 'no-note-list',
@@ -143,45 +151,56 @@ export default function App() {
               <div {...app.paneResize.dividerProps('noteList')} aria-controls="note-list" />
             )}
             <EditorPane />
-            {app.projectView && <ProjectPane />}
+            {app.projectView && (
+              <Suspense fallback={null}>
+                <ProjectPane />
+              </Suspense>
+            )}
             <Overlays />
             {app.dictationTarget && (
-              <DictationComposer
-                target={app.dictationTarget}
-                stopRequest={app.dictationStopRequest}
-                activeNoteId={app.active?.id}
-                onClose={app.closeDictation}
-              />
+              <Suspense fallback={null}>
+                <DictationComposer
+                  target={app.dictationTarget}
+                  stopRequest={app.dictationStopRequest}
+                  activeNoteId={app.active?.id}
+                  onClose={app.closeDictation}
+                />
+              </Suspense>
             )}
-            <CommandPalette
-              open={palette.open}
-              onOpenChange={(open) => setPalette((value) => ({ ...value, open }))}
-              initialScope={palette.scope}
-              notes={paletteNotes}
-              notebooks={app.notebooks}
-              projects={app.projects.projects}
-              tasks={app.projects.tasks}
-              disabled={blocked}
-              recentNoteIds={library.workspace?.recentNoteIds ?? []}
-              commands={app.paletteCommands}
-              readNote={libraryStore.readSearchNote}
-              onSelect={(id, newTab) => {
-                if (!app.notes.some((note) => note.id === id && !note.trashed)) return
-                if (newTab) workspace.open(id, true)
-                else workspace.preview(id)
-                app.setFocus(false)
-              }}
-              onSelectProject={app.openProject}
-              onSelectTask={app.openTask}
-              onSelectMatch={(request, newTab) => {
-                if (!app.notes.some((note) => note.id === request.noteId && !note.trashed)) return
-                if (newTab) workspace.open(request.noteId, true)
-                else workspace.preview(request.noteId)
-                app.setFocus(false)
-                app.setFindOpen(true)
-                app.setMatchNavigation(request)
-              }}
-            />
+            {showPalette && (
+              <Suspense fallback={null}>
+                <CommandPalette
+                  open={palette.open}
+                  onOpenChange={(open) => setPalette((value) => ({ ...value, open }))}
+                  initialScope={palette.scope}
+                  notes={paletteNotes}
+                  notebooks={app.notebooks}
+                  projects={app.projects.projects}
+                  tasks={app.projects.tasks}
+                  disabled={blocked}
+                  recentNoteIds={library.workspace?.recentNoteIds ?? []}
+                  commands={app.paletteCommands}
+                  readNote={libraryStore.readSearchNote}
+                  onSelect={(id, newTab) => {
+                    if (!app.notes.some((note) => note.id === id && !note.trashed)) return
+                    if (newTab) workspace.open(id, true)
+                    else workspace.preview(id)
+                    app.setFocus(false)
+                  }}
+                  onSelectProject={app.openProject}
+                  onSelectTask={app.openTask}
+                  onSelectMatch={(request, newTab) => {
+                    if (!app.notes.some((note) => note.id === request.noteId && !note.trashed))
+                      return
+                    if (newTab) workspace.open(request.noteId, true)
+                    else workspace.preview(request.noteId)
+                    app.setFocus(false)
+                    app.setFindOpen(true)
+                    app.setMatchNavigation(request)
+                  }}
+                />
+              </Suspense>
+            )}
           </div>
         </AppVersionContext.Provider>
       </AppContext.Provider>

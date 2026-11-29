@@ -6,6 +6,7 @@ fn note(id: &str) -> SaveNote {
         title: "Original".into(),
         notebook_ids: vec![],
         quick_access: false,
+        status: None,
         tags: vec!["ideas".into()],
         content: Some(
             json!({"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Keep me "},{"type":"text","text":"#ideas","marks":[{"type":"bodyTag","attrs":{"tag":"ideas"}}]}]}]}),
@@ -71,6 +72,7 @@ fn restore_input(note: &Note, operation_id: &str) -> SaveNote {
         title: note.title.clone(),
         notebook_ids: note.notebook_ids.clone(),
         quick_access: note.quick_access,
+        status: note.status.clone(),
         tags: note.tags.clone(),
         content: note.content.clone(),
         text: note.text.clone(),
@@ -641,7 +643,7 @@ fn version_one_migration_preserves_documents_and_restores_workspace() {
             .conn
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        20
+        22
     );
 }
 
@@ -1127,7 +1129,7 @@ fn version_three_upgrade_is_backed_up_and_rolls_back_on_failure() {
                     .conn
                     .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                     .unwrap(),
-                20
+                22
             );
         }
         let backup = fs::read_dir(dir.path().join("backups"))
@@ -1668,4 +1670,55 @@ fn saves_and_validates_the_split_editor_group() {
     assert_eq!(split.side, "left");
     assert_eq!(split.ratio, 0.4);
     assert!(split.focused);
+}
+
+#[test]
+fn note_status_round_trips_clears_and_rejects_unknown_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let version: i64 = store
+        .conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 22);
+    let mut input = note("a");
+    input.status = Some("onHold".into());
+    store.save_note(&input).unwrap();
+    assert_eq!(store.note("a", false).unwrap().status.as_deref(), Some("onHold"));
+    assert_eq!(
+        store.library().unwrap().notes[0].status.as_deref(),
+        Some("onHold")
+    );
+
+    let mut bad = note("a");
+    bad.expected_revision = 1;
+    bad.operation_id = "bad-status".into();
+    bad.status = Some("finished".into());
+    assert!(store.save_note(&bad).is_err());
+    assert_eq!(store.note("a", false).unwrap().status.as_deref(), Some("onHold"));
+
+    let mut clear = note("a");
+    clear.expected_revision = 1;
+    clear.operation_id = "clear-status".into();
+    clear.content = None;
+    store.save_note(&clear).unwrap();
+    drop(store);
+    let store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.note("a", false).unwrap().status, None);
+}
+
+#[test]
+fn version_twenty_one_libraries_gain_an_empty_status_column() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    store.save_note(&note("a")).unwrap();
+    drop(store);
+    let db = Connection::open(dir.path().join("library.sqlite3")).unwrap();
+    db.execute_batch("DROP INDEX notes_status; ALTER TABLE notes DROP COLUMN status; PRAGMA user_version=21;")
+        .unwrap();
+    drop(db);
+    let store = Store::open(dir.path()).unwrap();
+    let saved = store.note("a", true).unwrap();
+    assert_eq!(saved.title, "Original");
+    assert_eq!(saved.status, None);
 }

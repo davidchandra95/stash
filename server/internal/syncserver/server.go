@@ -1,6 +1,7 @@
 package syncserver
 
 import (
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -87,6 +89,51 @@ func (s *Server) CreateDevice(ctx context.Context, name string) (string, string,
 	_, err := s.DB.Exec(ctx, "INSERT INTO devices(id,name,token_hash) VALUES($1,$2,$3)", id, name, Hash(token))
 	return id, token, err
 }
+var gzipWriterPool = sync.Pool{
+	New: func() any {
+		w, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+		return w
+	},
+}
+
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	writer *gzip.Writer
+}
+
+func (g *gzipResponseWriter) Write(p []byte) (int, error) {
+	return g.writer.Write(p)
+}
+
+func withCompression(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.EqualFold(r.Header.Get("Content-Encoding"), "gzip") && r.Body != nil {
+			gr, err := gzip.NewReader(r.Body)
+			if err != nil {
+				http.Error(w, "invalid gzip request body", 400)
+				return
+			}
+			defer gr.Close()
+			r.Body = gr
+		}
+		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Add("Vary", "Accept-Encoding")
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Del("Content-Length")
+		gw := gzipWriterPool.Get().(*gzip.Writer)
+		gw.Reset(w)
+		defer func() {
+			_ = gw.Close()
+			gw.Reset(io.Discard)
+			gzipWriterPool.Put(gw)
+		}()
+		next.ServeHTTP(&gzipResponseWriter{ResponseWriter: w, writer: gw}, r)
+	})
+}
+
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +155,7 @@ func (s *Server) Handler() http.Handler {
 	}))
 	mux.HandleFunc("POST /v1/push", s.auth(s.push))
 	mux.HandleFunc("GET /v1/pull", s.auth(s.pull))
-	return mux
+	return withCompression(mux)
 }
 func (s *Server) auth(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -218,6 +265,18 @@ func validate(op Operation) error {
 				return errors.New("invalid notebook membership")
 			}
 		}
+		// Optional: clients that predate note status omit it, and null means none.
+		if raw, ok := d["status"]; ok && string(raw) != "null" {
+			var status string
+			if json.Unmarshal(raw, &status) != nil {
+				return errors.New("invalid status")
+			}
+			switch status {
+			case "active", "onHold", "completed", "dropped":
+			default:
+				return errors.New("invalid status")
+			}
+		}
 	} else {
 		var name, color, icon string
 		if json.Unmarshal(d["name"], &name) != nil || strings.TrimSpace(name) == "" || json.Unmarshal(d["color"], &color) != nil || json.Unmarshal(d["icon"], &icon) != nil {
@@ -310,6 +369,25 @@ type InputError struct{ Message string }
 func (e *InputError) Error() string { return e.Message }
 func (s *Server) Apply(ctx context.Context, device string, op Operation) (Receipt, error) {
 	result := Receipt{OperationID: op.OperationID}
+	// Hash and check existing receipts outside the global library write lock.
+	encoded, err := json.Marshal(op)
+	if err != nil {
+		return result, err
+	}
+	fingerprint := Hash(string(encoded))
+	var oldHash string
+	var oldResult []byte
+	err = s.DB.QueryRow(ctx, "SELECT request_hash,result FROM receipts WHERE device=$1 AND operation=$2", device, op.OperationID).Scan(&oldHash, &oldResult)
+	if err == nil {
+		if oldHash != fingerprint {
+			return result, &InputError{"operation ID reused with different content"}
+		}
+		err = json.Unmarshal(oldResult, &result)
+		return result, err
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return result, err
+	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return result, err
@@ -319,13 +397,6 @@ func (s *Server) Apply(ctx context.Context, device string, op Operation) (Receip
 	if err = tx.QueryRow(ctx, "SELECT revision FROM library WHERE id=1 FOR UPDATE").Scan(&revision); err != nil {
 		return result, err
 	}
-	encoded, err := json.Marshal(op)
-	if err != nil {
-		return result, err
-	}
-	fingerprint := Hash(string(encoded))
-	var oldHash string
-	var oldResult []byte
 	err = tx.QueryRow(ctx, "SELECT request_hash,result FROM receipts WHERE device=$1 AND operation=$2", device, op.OperationID).Scan(&oldHash, &oldResult)
 	if err == nil {
 		if oldHash != fingerprint {

@@ -89,15 +89,18 @@ function useLocalDay() {
   }, [])
   return day
 }
+const emptyNoteIds: string[] = []
+const selectEmptyNoteIds = () => emptyNoteIds
 export function useNoteIds(
   view: View,
   query: string,
   preferences?: import('../noteOrder').NoteListPreferences,
+  skip = false,
 ) {
   const day = useLocalDay()
   const select = useMemo(
-    () => libraryProjection.list(view, query, preferences),
-    [view, query, preferences, day],
+    () => (skip ? selectEmptyNoteIds : libraryProjection.list(view, query, preferences)),
+    [view, query, preferences, day, skip],
   )
   return useLibrarySelector(select)
 }

@@ -20,7 +20,6 @@ body {
   font: var(--text-md) / var(--leading) var(--font-ui);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
   /* Interface text behaves like native chrome; documents and fields opt back in. */
   -webkit-user-select: none;
   user-select: none;

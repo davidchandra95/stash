@@ -28,6 +28,7 @@ fn drawing_scenes_images_and_previews_survive_reopen_and_sync() {
             notebook_ids: vec![],
             tags: vec![],
             quick_access: false,
+            status: None,
             pinned: false,
             trashed: false,
             markdown: None,

@@ -1,4 +1,4 @@
-import type { Note } from './model'
+import { isNoteStatus, type Note } from './model'
 export type WorkspaceNote = Pick<Note, 'id' | 'trashed' | 'tags' | 'pinned' | 'updated'>
 import type { Notebook, View } from './model'
 import type { NoteListPreferences } from './noteOrder'
@@ -61,6 +61,7 @@ export function restoreSidebarView(value: unknown, notebooks: Notebook[], notes:
   if (typeof value !== 'string') return 'all'
   if (value.startsWith('book:'))
     return notebooks.some((book) => book.id === value.slice(5)) ? (value as View) : 'all'
+  if (value.startsWith('status:')) return isNoteStatus(value.slice(7)) ? (value as View) : 'all'
   if (value.startsWith('tag:'))
     return notes.some((note) => !note.trashed && note.tags.includes(value.slice(4)))
       ? (value as View)

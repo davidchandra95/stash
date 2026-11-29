@@ -277,7 +277,7 @@ it('hides sidebar views and sections, reorders sections and resets', async () =>
 
   expect(control<HTMLButtonElement>('Move Quick access up')!.disabled).toBe(true)
   await act(() => control<HTMLButtonElement>('Move Tags up')!.click())
-  expect(current.sidebarOrder).toEqual(['quick', 'notebooks', 'tags', 'pdfs'])
+  expect(current.sidebarOrder).toEqual(['quick', 'notebooks', 'status', 'tags', 'pdfs'])
   expect(control<HTMLButtonElement>('Move PDFs down')!.disabled).toBe(true)
 
   await act(() => button('Reset')!.click())

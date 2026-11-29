@@ -15,7 +15,7 @@ import type { Appearance } from '../model'
 import { platform } from '../platform'
 import { Calendar, Plus, X } from '../icons'
 import { createTaskConfirmed } from './actions'
-import { daysBetween, formatDate, today } from './model'
+import { daysBetween, formatDate, today, type Task } from './model'
 import {
   moveDismissedDates,
   recognizeDates,
@@ -66,6 +66,9 @@ export function NewTaskForm({
   tags = [],
   appearance,
   onAppearance,
+  onCreated,
+  onCancel,
+  onOptionsOpenChange,
 }: {
   projectId: string | null
   disabled: boolean
@@ -74,6 +77,9 @@ export function NewTaskForm({
   tags?: string[]
   appearance: Appearance
   onAppearance: (appearance: Appearance) => void
+  onCreated?: (task: Task) => void
+  onCancel?: () => void
+  onOptionsOpenChange?: (open: boolean) => void
 }) {
   const [draft, setDraft] = useState('')
   const [dismissed, setDismissed] = useState<InputSpan[]>([])
@@ -85,6 +91,10 @@ export function NewTaskForm({
   const enabled = appearance.smartTaskDates
   const keepDateWords = appearance.keepTaskDateWords
   const [open, setOpen] = useState(false)
+  const setOptionsOpen = (next: boolean) => {
+    setOpen(next)
+    onOptionsOpenChange?.(next)
+  }
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [offset, setOffset] = useState<'' | 'earlier' | 'later'>('')
@@ -176,7 +186,7 @@ export function NewTaskForm({
           setSaving(true)
           // Keeping date words never keeps a tag: the tag is on the task instead.
           const title = taskTitle(draft, keepDateWords ? tagMatches : matches)
-          await createTaskConfirmed(projectId, title, {
+          const created = await createTaskConfirmed(projectId, title, {
             tags: [...new Set([...tags, ...tagMatches.map((match) => match.tag)])].slice(0, 20),
             dueDate: schedule ? null : dueDate,
             dueTime: null,
@@ -184,6 +194,7 @@ export function NewTaskForm({
             dueLinked: !!schedule,
           })
           reset()
+          onCreated?.(created)
         } catch (error) {
           setError(String(error))
         } finally {
@@ -250,7 +261,10 @@ export function NewTaskForm({
             }
             if (event.key === 'Escape') {
               event.preventDefault()
-              reset()
+              if (onCancel) {
+                event.stopPropagation()
+                onCancel()
+              } else reset()
             }
             if (matches.length && ['Backspace', 'Delete'].includes(event.key)) {
               const { selectionStart: start, selectionEnd: end } = event.currentTarget
@@ -274,7 +288,7 @@ export function NewTaskForm({
           ` Recognized ${matches.map((match) => `“${match.text}”`).join(' and ')}. ${keepDateWords ? 'Recognized words stay in the title.' : 'Recognized words are removed when added.'} Select recognized words and press Delete to keep them as text.`}
       </span>
       <div className="smart-task-date">
-        <Popover.Root open={open && !disabled} onOpenChange={setOpen}>
+        <Popover.Root open={open && !disabled} onOpenChange={setOptionsOpen}>
           <AppTooltip
             label={
               dueDate ? `${prefix}: ${label}. Change date` : 'Set due date and smart input options'

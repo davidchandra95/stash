@@ -20,7 +20,14 @@ export default function PdfWorkspace({
   children: ReactNode
 }) {
   const root = useRef<HTMLDivElement>(null)
-  const drag = useRef<{ pointer: number; x: number; ratio: number } | null>(null)
+  const readingPaneRef = useRef<HTMLElement>(null)
+  const drag = useRef<{
+    pointer: number
+    x: number
+    ratio: number
+    live: number
+    element: HTMLElement
+  } | null>(null)
   const [width, setWidth] = useState(0)
   const narrow = width < 728
   const paired = pdfActive && open
@@ -39,6 +46,14 @@ export default function PdfWorkspace({
   const focus = (pane: 'pdf' | 'note') => {
     focusDocument(pane)
     onFocus(pane)
+  }
+  const cancelDrag = () => {
+    const active = drag.current
+    if (!active) return
+    drag.current = null
+    if (readingPaneRef.current && paired && !narrow)
+      readingPaneRef.current.style.flex = `0 0 ${active.ratio * available}px`
+    active.element.setAttribute('aria-valuenow', String(Math.round(active.ratio * 100)))
   }
   return (
     <div
@@ -71,6 +86,7 @@ export default function PdfWorkspace({
         {pdf && (
           <DocumentShortcutContext.Provider value="pdf">
             <section
+              ref={readingPaneRef}
               className="pdf-reading-pane"
               aria-label="PDF document"
               hidden={!pdfActive || (paired && narrow && preferences.pane === 'note')}
@@ -109,7 +125,13 @@ export default function PdfWorkspace({
             }}
             onPointerDown={(event) => {
               if (event.button !== 0) return
-              drag.current = { pointer: event.pointerId, x: event.clientX, ratio }
+              drag.current = {
+                pointer: event.pointerId,
+                x: event.clientX,
+                ratio,
+                live: ratio,
+                element: event.currentTarget,
+              }
               event.currentTarget.setPointerCapture(event.pointerId)
               event.currentTarget.focus({ preventScroll: true })
               event.preventDefault()
@@ -123,16 +145,28 @@ export default function PdfWorkspace({
                 !event.currentTarget.hasPointerCapture(event.pointerId)
               )
                 return
-              const next = start.ratio + (event.clientX - start.x) / available
-              onPreferences({ ratio: Math.max(minimum, Math.min(maximum, next)) })
+              const next = Math.max(
+                minimum,
+                Math.min(maximum, start.ratio + (event.clientX - start.x) / available),
+              )
+              start.live = next
+              // Paint directly while dragging; commit to workspace state once on pointerup.
+              if (readingPaneRef.current)
+                readingPaneRef.current.style.flex = `0 0 ${next * available}px`
+              event.currentTarget.setAttribute('aria-valuenow', String(Math.round(next * 100)))
             }}
             onPointerUp={(event) => {
+              const active = drag.current
+              if (!active || active.pointer !== event.pointerId) return
               drag.current = null
-              event.currentTarget.releasePointerCapture(event.pointerId)
+              if (event.currentTarget.hasPointerCapture?.(event.pointerId))
+                event.currentTarget.releasePointerCapture(event.pointerId)
+              if (active.live !== active.ratio) onPreferences({ ratio: active.live })
             }}
-            onLostPointerCapture={() => {
-              drag.current = null
+            onPointerCancel={(event) => {
+              if (drag.current?.pointer === event.pointerId) cancelDrag()
             }}
+            onLostPointerCapture={cancelDrag}
           />
         )}
         {(!pdfActive || open) && (

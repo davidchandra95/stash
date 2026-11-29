@@ -85,7 +85,10 @@ const notesListHidden = () => noteList().hasAttribute('inert')
 const appWindow = () => host.querySelector('.window')!
 async function openPalette(bodies = false) {
   const search = host.querySelector<HTMLButtonElement>('button.app-search')!
-  await act(async () => search.click())
+  await act(async () => {
+    search.click()
+    await vi.dynamicImportSettled()
+  })
   if (bodies)
     await act(async () => {
       document
@@ -1081,7 +1084,10 @@ it('opens the exact repeated body occurrence, offsets title matches, and reveals
 it('pins the formatting toolbar from Settings › Editor and saves the choice', async () => {
   library.setAppearance({ ...library.getSnapshot().appearance, showFormattingToolbar: false })
   await mount()
-  await act(async () => button('Settings').click())
+  await act(async () => {
+    button('Settings').click()
+    await vi.dynamicImportSettled()
+  })
   const editorCategory = [
     ...document.querySelectorAll<HTMLButtonElement>('.settings-category'),
   ].find((element) => element.textContent === 'Editor')!
@@ -1106,7 +1112,10 @@ it('moves back and forward across notes and projects', async () => {
   expect(title()).toBe('Beta')
   const projects = () =>
     host.querySelector<HTMLButtonElement>('.activity-rail button[aria-label="Projects"]')!
-  await act(async () => projects().click())
+  await act(async () => {
+    projects().click()
+    await vi.dynamicImportSettled()
+  })
   expect(host.querySelector('.project-pane')).not.toBeNull()
   await act(async () => button('Go back').click())
   expect(host.querySelector('.project-pane')).toBeNull()

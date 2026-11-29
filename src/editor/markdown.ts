@@ -9,7 +9,7 @@ import Image from '@tiptap/extension-image'
 import { TableKit } from '@tiptap/extension-table'
 import { parseClipboardContent, plainPasteEditors } from './clipboard'
 import { ClipboardSerializer } from './copy'
-import { DOMSerializer } from '@tiptap/pm/model'
+import { DOMSerializer, type Node as PMNode } from '@tiptap/pm/model'
 import { insertLiteral, pastePlain, canReadClipboard } from './plainPaste'
 import { insertPastedContent } from './pasteContent'
 import { Plugin } from '@tiptap/pm/state'
@@ -124,7 +124,7 @@ const SourceAttributes = Extension.create({
         filterTransaction: (transaction) => {
           if (!transaction.docChanged) return true
           try {
-            validateMarkdown(transaction.doc.toJSON())
+            validateMarkdownNode(transaction.doc)
             return true
           } catch (error) {
             queueMicrotask(() => {
@@ -511,7 +511,7 @@ export function parseMarkdown(source: string): JSONContent {
     }
   }
   const doc = { type: 'doc', content: content.length ? content : [{ type: 'paragraph' }] }
-  const normalized = getSchema(markdownExtensions).nodeFromJSON(doc)
+  const normalized = (cachedMarkdownSchema ??= getSchema(markdownExtensions)).nodeFromJSON(doc)
   normalized.check()
   // Capture signatures after schema defaults have been added.
   const result = normalized.toJSON() as JSONContent
@@ -519,6 +519,53 @@ export function parseMarkdown(source: string): JSONContent {
     if (node.attrs?.originalMarkdown !== null && node.attrs?.originalMarkdown !== undefined)
       node.attrs.originalJSON = documentSignature(node)
   return result
+}
+let cachedMarkdownSchema: ReturnType<typeof getSchema> | undefined
+const forbiddenMarkdownAttrs = [
+  'color',
+  'backgroundColor',
+  'fontFamily',
+  'fontSize',
+  'textAlign',
+  'width',
+  'height',
+] as const
+const validatedMarkdownNodes = new WeakSet<PMNode>()
+function validateMarkdownNode(node: PMNode) {
+  if (validatedMarkdownNodes.has(node)) return
+  const type = node.type.name
+  if (type === 'table') {
+    for (let index = 0; index < node.childCount; index++) {
+      const row = node.child(index)
+      const expected = index === 0 ? 'tableHeader' : 'tableCell'
+      for (let c = 0; c < row.childCount; c++) {
+        if (row.child(c).type.name !== expected)
+          throw Error('Markdown tables require a single header row.')
+      }
+    }
+  }
+  if (!nodeNames.has(type))
+    throw Error(`Markdown cannot preserve ${type}. Keep this note in an ordinary notebook.`)
+  for (const mark of node.marks) {
+    if (!markNames.has(mark.type.name))
+      throw Error(
+        'Markdown cannot preserve this text formatting. Keep this note in an ordinary notebook.',
+      )
+  }
+  for (const key of forbiddenMarkdownAttrs) {
+    const value = node.attrs[key]
+    if (value !== null && value !== undefined && value !== '')
+      throw Error('Markdown cannot preserve colors, sizing, or alignment.')
+  }
+  if (
+    (type === 'tableCell' || type === 'tableHeader') &&
+    ((node.attrs.colspan ?? 1) !== 1 ||
+      (node.attrs.rowspan ?? 1) !== 1 ||
+      node.childCount > 1)
+  )
+    throw Error('Markdown tables require one paragraph per cell without merged cells.')
+  node.forEach((child) => validateMarkdownNode(child))
+  validatedMarkdownNodes.add(node)
 }
 const nodeNames = new Set([
   'doc',

@@ -1,8 +1,8 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import App from './App'
-import MobileApp from './mobile/MobileApp'
 import { AppTooltipProvider } from './components/AppTooltip'
+import AppErrorBoundary from './components/AppErrorBoundary'
+import { installCrashHandlers } from './crashLog'
 import { initializePlatform, platform } from './platform'
 import { useDesktopWindowAppearance } from './useDesktopWindowAppearance'
 import { installSegmentedMotion } from './motion'
@@ -27,14 +27,20 @@ const loadStyles = async () => {
   if (platform.mobile) await import('./mobile/index.css')
   else await import('./styles/index.css')
 }
+const loadApp = () => (platform.mobile ? import('./mobile/MobileApp') : import('./App'))
 
+installCrashHandlers()
 installSegmentedMotion()
 void initializePlatform()
-  .then(loadStyles)
-  .then(() =>
+  .then(() => Promise.all([loadStyles(), loadApp()]))
+  .then(([, { default: Root }]) =>
     root.render(
       <React.StrictMode>
-        <AppTooltipProvider>{platform.mobile ? <MobileApp /> : <App />}</AppTooltipProvider>
+        <AppErrorBoundary>
+          <AppTooltipProvider>
+            <Root />
+          </AppTooltipProvider>
+        </AppErrorBoundary>
       </React.StrictMode>,
     ),
   )

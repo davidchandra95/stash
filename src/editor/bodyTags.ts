@@ -142,6 +142,7 @@ export const BodyTags = Extension.create({
       ]
     }
     const dismiss = () => {
+      if (!candidate && (!menu || menu.hidden)) return
       candidate = null
       if (menu) menu.hidden = true
       editor.view.dom.removeAttribute('aria-activedescendant')
@@ -302,17 +303,59 @@ export const BodyTags = Extension.create({
         props: {
           handleTextInput(view, from, to, text) {
             if (!editor.isEditable || view.composing || !view.state.selection.empty) return false
+            if (/\s/u.test(text)) {
+              dismiss()
+              return false
+            }
             const $from = view.state.doc.resolve(from)
             if (
+              !$from.parent.isTextblock ||
               $from.parent.type.spec.code ||
               $from.marks().some((mark) => mark.type.name === 'code')
             )
               return false
+            // Fast path: skip paragraph serialization and speculative transactions when no # is present.
+            if (to <= $from.end()) {
+              let hasHash = text.includes('#')
+              if (!hasHash) {
+                $from.parent.forEach((child) => {
+                  if (!hasHash && child.isText && child.text!.includes('#')) hasHash = true
+                })
+              }
+              if (!hasHash) {
+                dismiss()
+                return false
+              }
+              const prefix = $from.parent.textBetween(0, $from.parentOffset, '\n', '\ufffc')
+              const suffix = $from.parent.textBetween(
+                $from.parentOffset + (to - from),
+                $from.parent.content.size,
+                '\n',
+                '\ufffc',
+              )
+              const prospective = prefix + text + suffix
+              const offset = prefix.length + text.length
+              const match = tagMatches(prospective).find(
+                (entry) => entry.from < offset && entry.to >= offset,
+              )
+              if (!match) {
+                dismiss()
+                return false
+              }
+              const next: Candidate = {
+                from: $from.start() + match.from,
+                to: $from.start() + match.to,
+                query: match.tag,
+              }
+              const tr = view.state.tr.insertText(text, from, to).setMeta('bodyTagTyping', next)
+              view.dispatch(tr)
+              return true
+            }
             const tr = view.state.tr.insertText(text, from, to)
             const pos = from + text.length
             const next = atCursor(tr.doc, pos)
             // Only typing starts a candidate, never paste, focus, or cursor movement.
-            if (!next || /\s/u.test(text)) {
+            if (!next) {
               dismiss()
               return false
             }

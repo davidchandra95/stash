@@ -234,6 +234,10 @@ impl Store {
             }
             Ok(())
         }
+        let old_ext = old
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| format!(".{e}"));
         for root in roots
             .iter()
             .filter(|r| r.id == source.id || r.id == target.id)
@@ -246,6 +250,21 @@ impl Store {
                 }
                 let bytes = file_io::read(&path)?;
                 let markdown = String::from_utf8(bytes.clone()).map_err(db_err)?;
+                // Skip full CommonMark parsing when the file cannot contain a Markdown link to `old`.
+                if !markdown.contains("](") && !markdown.contains("]:") {
+                    continue;
+                }
+                if let Some(ext) = old_ext.as_deref() {
+                    let ext_bytes = ext.as_bytes();
+                    let has_ext = !ext_bytes.is_empty()
+                        && markdown
+                            .as_bytes()
+                            .windows(ext_bytes.len())
+                            .any(|w| w.eq_ignore_ascii_case(ext_bytes));
+                    if !has_ext {
+                        continue;
+                    }
+                }
                 let rewritten = rewrite(&markdown, |href| {
                     let Some((relative, suffix)) = decode(href) else {
                         return Ok(href.into());

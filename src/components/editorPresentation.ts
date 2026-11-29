@@ -16,7 +16,7 @@ export function canRunWritingCommand(editor: Editor, id: string) {
   if (editor.isDestroyed) return false
   const command = commands.find((command) => command.id === id)
   if (!command) return false
-  if (!['bullet', 'number', 'task'].includes(id)) return command.run(editor.can().chain()).run()
+  if (!['bullet', 'number', 'checklist'].includes(id)) return command.run(editor.can().chain()).run()
   // List commands inspect earlier steps. Use an isolated transaction, without dispatch.
   return command.run(new CommandManager({ editor }).createChain(editor.state.tr)).run()
 }

@@ -156,6 +156,36 @@ test('long nested names still truncate and retain keyboard actions in a resized 
   ).toBe(true)
 })
 
+test('collapse disclosure stays rightmost when hovering a parent notebook row', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const parent = page.locator('[data-notebook-drop-id="personal"]')
+  await parent.hover()
+  await parent.locator('.notebook-options').click()
+  await page.getByRole('menuitem', { name: 'New sub-notebook', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Notebook name', exact: true }).fill('Sub')
+  await page.getByRole('button', { name: 'Create', exact: true }).click()
+  await leaveRow(page)
+
+  const disclosure = parent.locator('button.side-disclosure')
+  await expect(disclosure).toBeVisible()
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'true')
+  const idleBox = (await disclosure.boundingBox())!
+
+  await page.mouse.move(idleBox.x + idleBox.width / 2, idleBox.y + idleBox.height / 2)
+  await expect(parent.locator('.side-actions')).toBeVisible()
+  const hoverBox = (await disclosure.boundingBox())!
+  const actionsBox = (await parent.locator('.side-actions').boundingBox())!
+
+  expect(Math.abs(hoverBox.x - idleBox.x)).toBeLessThanOrEqual(0.5)
+  expect(hoverBox.x).toBeGreaterThanOrEqual(actionsBox.x + actionsBox.width - 0.5)
+
+  await page.mouse.click(idleBox.x + idleBox.width / 2, idleBox.y + idleBox.height / 2)
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+})
+
 test('Escape from a keyboard-opened notebook menu returns focus to its trigger', async ({
   page,
 }) => {

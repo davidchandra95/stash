@@ -280,6 +280,7 @@ impl Store {
         let tx = self.conn.transaction().map_err(db_err)?;
         for doc in documents {
             tx.execute("UPDATE notes SET body=?,plain_text=?,has_tasks=?,revision=revision+1,last_op=? WHERE id=?", params![doc.content.to_string(),doc.text,has_tasks(&doc.content),token,doc.id]).map_err(db_err)?;
+            replace_document_references(&tx, &doc.id, &doc.content)?;
         }
         tx.execute(
             "UPDATE notebooks SET root_id=NULL,relative_path=NULL,manual=1 WHERE root_id=?",

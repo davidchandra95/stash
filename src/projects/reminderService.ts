@@ -25,8 +25,25 @@ interface ReminderState {
 const native = isTauri()
 let state: ReminderState = { status: 'unavailable', snoozes: [], error: '' }
 const listeners = new Set<() => void>()
+const sameSnoozes = (a: Snooze[], b: Snooze[]) =>
+  a === b ||
+  (a.length === b.length &&
+    a.every(
+      (item, index) =>
+        item.id === b[index].id &&
+        item.taskId === b[index].taskId &&
+        item.anchor === b[index].anchor &&
+        item.until === b[index].until,
+    ))
 const publish = (patch: Partial<ReminderState>) => {
-  state = { ...state, ...patch }
+  const next: ReminderState = { ...state, ...patch }
+  if (
+    next.status === state.status &&
+    next.error === state.error &&
+    sameSnoozes(next.snoozes, state.snoozes)
+  )
+    return
+  state = next
   listeners.forEach((listener) => listener())
 }
 
@@ -139,26 +156,32 @@ export function useTaskReminders(enabled: boolean, openTask: (id: string) => voi
       clearTimeout(timer)
       timer = setTimeout(() => void syncReminders(), syncDelay)
     })
-    const refresh = () => {
+    let lastRefresh = 0
+    const refresh = (force = false) => {
+      const now = Date.now()
+      if (!force && now - lastRefresh < 250) return
+      lastRefresh = now
       void syncReminders()
       void takeOpen()
     }
+    const onFocus = () => refresh(false)
     const onVisible = () => {
-      if (document.visibilityState === 'visible') refresh()
+      if (document.visibilityState === 'visible') refresh(false)
     }
-    window.addEventListener('focus', refresh)
+    const onEvent = () => refresh(true)
+    window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onVisible)
     // The soonest reminders are all that's scheduled, so later ones need moving up over time.
-    const interval = setInterval(refresh, refreshInterval)
+    const interval = setInterval(onEvent, refreshInterval)
     const registrations = platform.mobile
-      ? [addPluginListener('stash-platform', 'reminderOpen', refresh)]
-      : [listen('task-reminder-open', refresh), listen('task-reminders-changed', refresh)]
-    refresh()
+      ? [addPluginListener('stash-platform', 'reminderOpen', onEvent)]
+      : [listen('task-reminder-open', onEvent), listen('task-reminders-changed', onEvent)]
+    refresh(true)
     return () => {
       clearTimeout(timer)
       clearInterval(interval)
       stopTasks()
-      window.removeEventListener('focus', refresh)
+      window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onVisible)
       for (const registration of registrations)
         void registration.then((stop) =>

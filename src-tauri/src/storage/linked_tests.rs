@@ -9,6 +9,7 @@ fn input(note: &Note) -> SaveNote {
         title: note.title.clone(),
         notebook_ids: note.notebook_ids.clone(),
         quick_access: note.quick_access,
+        status: note.status.clone(),
         tags: note.tags.clone(),
         content: note.content.clone(),
         text: note.text.clone(),

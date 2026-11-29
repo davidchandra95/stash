@@ -55,12 +55,20 @@ const snapshotOf = (editor: Editor): OutlineSnapshot => ({
  * transactions, such as folding, update it at once. `onMap` receives the positions mapping
  * from the previous snapshot so outline-local state stays aligned with it.
  */
-function useOutlineSnapshot(editor: Editor, onMap: (mapping: Mapping) => void) {
+function useOutlineSnapshot(
+  editor: Editor,
+  enabled: boolean,
+  onMap: (mapping: Mapping) => void,
+) {
   const [snapshot, setSnapshot] = useState(() => snapshotOf(editor))
   const flush = useRef(() => {})
   const map = useRef(onMap)
   map.current = onMap
   useLayoutEffect(() => {
+    if (!enabled) {
+      flush.current = () => {}
+      return
+    }
     let timer: ReturnType<typeof setTimeout> | undefined
     let pending = new Mapping()
     const publish = () => {
@@ -94,7 +102,7 @@ function useOutlineSnapshot(editor: Editor, onMap: (mapping: Mapping) => void) {
       flush.current = () => {}
       editor.off('transaction', onTransaction)
     }
-  }, [editor])
+  }, [editor, enabled])
   const flushNow = useCallback(() => flush.current(), [])
   // The subscription can still hold the previous editor's snapshot during a tab switch.
   return [snapshot.editor === editor ? snapshot : snapshotOf(editor), flushNow] as const
@@ -147,7 +155,7 @@ export default function NoteTools({
   // Always calculate positions against the currently mounted editor.
   const doc = editor.state.doc
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set())
-  const [outlineState, flushOutline] = useOutlineSnapshot(editor, (mapping) =>
+  const [outlineState, flushOutline] = useOutlineSnapshot(editor, contentsOpen, (mapping) =>
     setCollapsed(
       (old) =>
         new Set(
@@ -267,11 +275,8 @@ export default function NoteTools({
     }
   }, [editor])
   useLayoutEffect(() => {
+    if (editor.isDestroyed) return
     setFind(editor, findOpen ? query : '', current - titleMatches.length)
-    return () => {
-      if (editor.isDestroyed) return
-      setFind(editor, '', -1)
-    }
   }, [editor, findOpen, query, current, titleMatches.length])
   useEffect(() => {
     if (findOpen) input.current?.focus()

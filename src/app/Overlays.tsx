@@ -1,5 +1,4 @@
-import Settings from './Settings'
-import VersionHistory from '../history/VersionHistory'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import HabitDialog from '../habits/HabitDialog'
 import { habitStore } from '../habits/store'
 import NotebookConvertDialog from '../components/NotebookConvertDialog'
@@ -23,8 +22,10 @@ import { filterView } from '../projects/filters'
 import DeleteProjectDialog from '../projects/DeleteProjectDialog'
 import { projectStore } from '../projects/store'
 import { trackApp, useApp, useBlocked } from './context'
-import { useRef } from 'react'
 import { motion, useSlidingChildren } from '../motion'
+
+const Settings = lazy(() => import('./Settings'))
+const VersionHistory = lazy(() => import('../history/VersionHistory'))
 
 /** Transient status at the bottom of the window: errors, undo and progress. */
 function Notices() {
@@ -153,6 +154,11 @@ function Notices() {
 export default trackApp(function Overlays() {
   const app = useApp()
   const blocked = useBlocked()
+  const [settingsEverOpened, setSettingsEverOpened] = useState(false)
+  useEffect(() => {
+    if (app.appearanceOpen) setSettingsEverOpened(true)
+  }, [app.appearanceOpen])
+  const showSettings = app.appearanceOpen || settingsEverOpened
   // Notes are read only when a note popover is open, so title edits do not re-render dialogs.
   const { notebooks, appearance, organization, addOrganization, noteContext, library } = app
   return (
@@ -165,7 +171,11 @@ export default trackApp(function Overlays() {
         onClose={() => app.setProjectEditing(null)}
         onCreated={(project) => app.openProject(project.id)}
       />
-      {app.historyId && <VersionHistory noteId={app.historyId} onClose={() => app.setHistoryId(null)} />}
+      {app.historyId && (
+        <Suspense fallback={null}>
+          <VersionHistory noteId={app.historyId} onClose={() => app.setHistoryId(null)} />
+        </Suspense>
+      )}
       <HabitDialog
         open={!!app.habitEditing}
         habit={app.habitEditing === 'new' ? undefined : (app.habitEditing ?? undefined)}
@@ -288,15 +298,19 @@ export default trackApp(function Overlays() {
             disabled={blocked}
           />
         )}
-      <Settings
-        onSync={app.syncNow}
-        initialCategory={app.settingsCategory}
-        syncSettings={app.appearanceOpen ? <SyncConnection /> : undefined}
-        open={app.appearanceOpen}
-        onOpenChange={app.setAppearanceOpen}
-        value={appearance}
-        onChange={app.setAppearance}
-      />
+      {showSettings && (
+        <Suspense fallback={null}>
+          <Settings
+            onSync={app.syncNow}
+            initialCategory={app.settingsCategory}
+            syncSettings={app.appearanceOpen ? <SyncConnection /> : undefined}
+            open={app.appearanceOpen}
+            onOpenChange={app.setAppearanceOpen}
+            value={appearance}
+            onChange={app.setAppearance}
+          />
+        </Suspense>
+      )}
       <NotebookDialog
         open={app.bookOpen}
         onOpenChange={(open) => {

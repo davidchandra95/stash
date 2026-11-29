@@ -89,27 +89,32 @@ export const Collapsible = Node.create({
       button.className = 'collapse-toggle'
       button.type = 'button'
       button.contentEditable = 'false'
+      button.textContent = '▸'
       dom.append(button, contentDOM)
       let bodyAnimation: Animation | undefined
       let generation = 0
       let lastCollapsed: boolean | undefined
+      let lastRawCollapsed: boolean | undefined
       const update = (next: typeof node, decorations: readonly Decoration[] = []) => {
         if (next.type.name !== 'collapsible') return false
-        const body = contentDOM.querySelector<HTMLElement>(':scope > [data-type="collapsibleBody"]')
-        const height = body?.getBoundingClientRect().height ?? 0
-        const opacity = body && height ? getComputedStyle(body).opacity : '0'
         node = next
-        dom.dataset.collapsed = String(node.attrs.collapsed)
+        const rawCollapsed = Boolean(node.attrs.collapsed)
         const collapsed =
-          node.attrs.collapsed &&
+          rawCollapsed &&
           !decorations.some((decoration) => decoration.spec.navigationReveal)
-        button.textContent = '▸'
+        if (lastCollapsed === collapsed && lastRawCollapsed === rawCollapsed) return true
+        const animating = lastCollapsed !== undefined && lastCollapsed !== collapsed
+        const body = contentDOM.querySelector<HTMLElement>(':scope > [data-type="collapsibleBody"]')
+        // Measure pre-transition geometry only when collapse state actually changes.
+        const height = animating ? (body?.getBoundingClientRect().height ?? 0) : 0
+        const opacity = animating && body && height ? getComputedStyle(body).opacity : '0'
+        dom.dataset.collapsed = String(rawCollapsed)
         button.setAttribute('aria-label', collapsed ? 'Expand section' : 'Collapse section')
         button.setAttribute('aria-expanded', String(!collapsed))
         if (body) {
           body.inert = collapsed
           body.setAttribute('aria-hidden', String(collapsed))
-          if (lastCollapsed !== undefined && lastCollapsed !== collapsed) {
+          if (animating) {
             const version = ++generation
             bodyAnimation?.cancel()
             body.style.display = 'block'
@@ -141,6 +146,7 @@ export const Collapsible = Node.create({
           }
         }
         lastCollapsed = collapsed
+        lastRawCollapsed = rawCollapsed
         return true
       }
       button.onmousedown = (e) => e.preventDefault()

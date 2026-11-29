@@ -107,6 +107,10 @@ class CursorLayerView {
   private restartRequested = true
   /** The style `position` last drew, so an unchanged caret skips the DOM writes. */
   private positionedStyle: CursorStyle | null = null
+  /** Tracks whether block-cursor font properties were applied and need clearing. */
+  private hasBlockTypography = false
+  private visible = false
+  private hostWidth = -1
   /** The caret's vertical offset for its source element and height, reused while typing. */
   private offsetCache: { source: Element; height: number; offset: number } | null = null
   private reducedMotion: MediaQueryList | null | undefined
@@ -138,11 +142,11 @@ class CursorLayerView {
     view.dom.addEventListener('compositionend', this.onCompositionEnd)
     view.dom.addEventListener('mousedown', this.onPointerJump)
     view.dom.addEventListener('writing-deactivate', this.onDeactivate)
-    document.addEventListener('selectionchange', this.schedule)
+    document.addEventListener('selectionchange', this.onSelectionChange)
     document.fonts?.addEventListener('loadingdone', this.onFontsLoaded)
-    document.defaultView?.addEventListener('resize', this.onResize)
+    document.defaultView?.addEventListener('resize', this.onWindowResize)
     if (typeof ResizeObserver !== 'undefined')
-      this.resizeObserver = new ResizeObserver(this.onResize)
+      this.resizeObserver = new ResizeObserver(this.onHostResize)
     const views = cursorViewsByEditor.get(editor) ?? new Set<CursorLayerView>()
     views.add(this)
     cursorViewsByEditor.set(editor, views)
@@ -163,9 +167,9 @@ class CursorLayerView {
     this.view.dom.removeEventListener('mousedown', this.onPointerJump)
     this.view.dom.removeEventListener('writing-deactivate', this.onDeactivate)
     const document = this.view.dom.ownerDocument
-    document.removeEventListener('selectionchange', this.schedule)
+    document.removeEventListener('selectionchange', this.onSelectionChange)
     document.fonts?.removeEventListener('loadingdone', this.onFontsLoaded)
-    document.defaultView?.removeEventListener('resize', this.onResize)
+    document.defaultView?.removeEventListener('resize', this.onWindowResize)
     this.scrollTarget?.removeEventListener('scroll', this.onScroll)
     this.resizeObserver?.disconnect()
     if (this.frame !== null) document.defaultView?.cancelAnimationFrame(this.frame)
@@ -219,8 +223,24 @@ class CursorLayerView {
     this.discontinuous = true
     this.schedule()
   }
-  private onResize = () => {
+  private onSelectionChange = () => {
+    if (!this.visible && !this.view.hasFocus()) return
+    this.schedule()
+  }
+  private onWindowResize = () => {
     // Font and size changes reflow the host, so cached metrics may be stale.
+    this.offsetCache = null
+    this.discontinuous = true
+    this.schedule()
+  }
+  private onHostResize = (entries?: ResizeObserverEntry[]) => {
+    const entryWidth = entries?.[0]?.contentRect?.width
+    if (entryWidth !== undefined) {
+      const nextWidth = Math.round(entryWidth)
+      // Typing wraps lines and grows host height without changing typography or width.
+      if (nextWidth === this.hostWidth) return
+      this.hostWidth = nextWidth
+    }
     this.offsetCache = null
     this.discontinuous = true
     this.schedule()
@@ -275,9 +295,12 @@ class CursorLayerView {
       geometry.top !== previous.top ||
       geometry.width !== previous.width ||
       geometry.height !== previous.height
-    this.motion.dataset.smooth = smooth ? 'true' : 'false'
-    this.cursor.dataset.style = this.settings.cursorStyle
-    this.cursor.dataset.blinking = this.settings.cursorBlinking
+    const smoothAttr = smooth ? 'true' : 'false'
+    if (this.motion.dataset.smooth !== smoothAttr) this.motion.dataset.smooth = smoothAttr
+    if (this.cursor.dataset.style !== this.settings.cursorStyle)
+      this.cursor.dataset.style = this.settings.cursorStyle
+    if (this.cursor.dataset.blinking !== this.settings.cursorBlinking)
+      this.cursor.dataset.blinking = this.settings.cursorBlinking
     const blockChanged =
       this.settings.cursorStyle === 'block' &&
       (geometry.character !== previous?.character || geometry.source !== previous?.source)
@@ -285,8 +308,11 @@ class CursorLayerView {
       this.position(geometry)
       this.positionedStyle = this.settings.cursorStyle
     }
-    this.motion.dataset.visible = 'true'
-    this.view.dom.dataset.cursorLayerActive = 'true'
+    if (!this.visible) {
+      this.visible = true
+      this.motion.dataset.visible = 'true'
+      this.view.dom.dataset.cursorLayerActive = 'true'
+    }
     this.last = geometry
     this.discontinuous = false
     if ((changed || this.restartRequested) && !this.prefersReducedMotion()) this.restartBlink()
@@ -350,9 +376,11 @@ class CursorLayerView {
     this.cursor.textContent = style === 'block' ? geometry.character : ''
     if (style === 'block' && geometry.source) {
       this.copyBlockTypography(geometry.source)
+      this.hasBlockTypography = true
       this.cursor.style.lineHeight = `${geometry.height}px`
-    } else {
+    } else if (this.hasBlockTypography) {
       this.clearBlockTypography()
+      this.hasBlockTypography = false
       this.cursor.style.lineHeight = ''
     }
   }
@@ -392,6 +420,8 @@ class CursorLayerView {
   }
 
   private hide() {
+    if (!this.visible && !this.view.dom.dataset.cursorLayerActive) return
+    this.visible = false
     this.positionedStyle = null
     this.motion.dataset.visible = 'false'
     this.motion.dataset.smooth = 'false'

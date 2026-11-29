@@ -39,7 +39,8 @@
 }
 .menu-item[data-highlighted],
 .menu-item[aria-selected='true'],
-.menu-item.is-highlighted {
+.menu-item.is-highlighted,
+.numbering-menu .menu-item:not(:disabled):is(:hover, :focus-visible) {
   background: var(--accent);
   color: var(--on-accent);
 }
@@ -57,11 +58,25 @@
   color: var(--text-2);
 }
 .menu-item[data-highlighted] .menu-icon,
-.menu-item[aria-selected='true'] .menu-icon {
+.menu-item[aria-selected='true'] .menu-icon,
+.numbering-menu .menu-item:not(:disabled):is(:hover, :focus-visible) .menu-icon {
   color: inherit;
 }
-.menu-item[data-disabled] .menu-icon {
+.menu-item[data-disabled] .menu-icon,
+.menu-item:disabled .menu-icon {
   color: var(--text-4);
+}
+.numbering-custom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 210px;
+  padding: var(--space-3);
+}
+.numbering-custom-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
 .menu-text {
   flex: 1;

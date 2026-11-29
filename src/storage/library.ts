@@ -12,16 +12,13 @@ import {
   documentSignature,
   parseMarkdown,
   serializeMarkdown,
-  markdownExtensions,
 } from '../editor/markdown'
 import { evictSession, pruneEditorSessions, resetSession, subscribeSessionRetention } from '../editor/session'
 import type { FileSource, LinkedRoot, View } from '../model'
 import { normalizePdfNotes, normalizeRecentNotes, type WorkspacePreferences } from '../workspace'
 import type { JSONContent } from '@tiptap/core'
-import { getSchema } from '@tiptap/core'
-import { writingExtensions } from '../editor/extensions'
 import { defaultCursorSettings } from '../editor/cursor'
-import { initialNotes, initialNotebooks, type Appearance, type Note, type Notebook } from '../model'
+import { getInitialNotes, initialNotebooks, type Appearance, type Note, type Notebook } from '../model'
 import { notebookDeleteScope } from '../notebooks'
 import { normalizePaneWidths, type PaneWidths } from '../paneLayout'
 import { normalizeContentsWidth, taskDetailLimits } from '../contentsWidth'
@@ -29,6 +26,7 @@ import { SaveQueue, type SaveStatus } from './saveQueue'
 import { tagsFromContent } from '../tags'
 import { defaultHeadingStyles, normalizeHeadingStyles } from '../headingStyles'
 import { documentSchema } from '../editor/documentSchema'
+import { recordNotePatch } from './librarySelectors'
 import { defaultNotebookColor } from '../notebookColors'
 import { projectStore } from '../projects/store'
 import { habitStore } from '../habits/store'
@@ -81,7 +79,7 @@ export const defaultAppearance: Appearance = {
   tagColors: {},
   themePresets: [],
   density: 'default',
-  sidebarOrder: ['quick', 'notebooks', 'pdfs', 'tags'],
+  sidebarOrder: ['quick', 'notebooks', 'status', 'pdfs', 'tags'],
   sidebarHidden: [],
   taskFilters: [],
   translucentSidebar: true,
@@ -189,15 +187,16 @@ export class LibraryStore {
     private transport: Transport | null,
     private cacheLimits = { maximumNotes: 32, maximumBytes: 32 * 1024 * 1024 },
   ) {
+    const sampleNotes = transport ? [] : getInitialNotes()
     this.state = {
-      notes: transport ? [] : initialNotes,
+      notes: sampleNotes,
       notebooks: transport ? [] : initialNotebooks,
       appearance: defaultAppearance,
       workspace: null,
       ready: !transport,
       startupError: '',
       noteErrors: {},
-      loaded: new Set(transport ? [] : initialNotes.map((n) => n.id)),
+      loaded: new Set(sampleNotes.map((n) => n.id)),
       status: 'saved',
       error: '',
       path: '',
@@ -429,6 +428,7 @@ export class LibraryStore {
               tags: [],
               pinned: false,
               trashed: false,
+              status: null,
               text: String(draft.text ?? ''),
               updated: Date.now(),
               content: { type: 'doc', content: [{ type: 'paragraph' }] },
@@ -509,9 +509,7 @@ export class LibraryStore {
           throw Error(
             'This note uses an unsupported document format. Its saved content has not been changed.',
           )
-        getSchema(note.source ? markdownExtensions : writingExtensions)
-          .nodeFromJSON(content)
-          .check()
+        documentSchema(!!note.source).nodeFromJSON(content).check()
         if (this.pendingNotes.has(id) || this.state.conflicts[id]) return
         if (note.source) {
           const changed =
@@ -632,8 +630,11 @@ export class LibraryStore {
   }
   private mergeLibrary(data: LibraryData) {
     const loaded = new Set(this.state.loaded)
+    const currentById = new Map(this.state.notes.map((n) => [n.id, n]))
+    const mergedIds = new Set<string>()
     const notes = data.notes.map((note) => {
-      const current = this.state.notes.find((n) => n.id === note.id)
+      mergedIds.add(note.id)
+      const current = currentById.get(note.id)
       if (this.pendingNotes.has(note.id) || this.state.conflicts[note.id])
         return current ?? { ...note, content: { type: 'doc', content: [{ type: 'paragraph' }] } }
       this.revisions.set(note.id, note.revision)
@@ -647,8 +648,10 @@ export class LibraryStore {
         content: current?.content ?? { type: 'doc', content: [{ type: 'paragraph' }] },
       }
     })
-    for (const note of this.state.notes)
-      if (!notes.some((n) => n.id === note.id) && this.pendingNotes.has(note.id)) notes.push(note)
+    if (this.pendingNotes.size) {
+      for (const note of this.state.notes)
+        if (this.pendingNotes.has(note.id) && !mergedIds.has(note.id)) notes.push(note)
+    }
     this.preferencesRevision = data.preferencesRevision
     this.publish({ notes, notebooks: data.notebooks, roots: data.roots ?? [], loaded })
     this.reconcileBodyCache()
@@ -884,6 +887,7 @@ export class LibraryStore {
           quickAccess: local.quickAccess,
           tags: local.tags,
           pinned: local.pinned,
+          status: local.status,
           trashed: copy ? false : local.trashed,
           content: local.content,
           text: local.text,
@@ -971,6 +975,7 @@ export class LibraryStore {
         quickAccess: false,
         pinned: false,
         trashed: false,
+        status: null,
         updated: Date.now(),
         text: document.name,
         content: {
@@ -1055,10 +1060,12 @@ export class LibraryStore {
       void this.flush().catch(() => {})
   }
   private applyNotePatch(index: number, patch: Partial<Omit<Note, 'id'>>) {
-    const previous = this.state.notes[index]!
+    const previousNotes = this.state.notes
+    const previous = previousNotes[index]!
     const note = this.normalizeNote({ ...previous, ...patch, id: previous.id }, previous)
-    const notes = this.state.notes.slice()
+    const notes = previousNotes.slice()
     notes[index] = note
+    recordNotePatch(notes, previousNotes, index, previous, note)
     this.publish({ notes })
     this.enqueueNote(note, !!previous.source)
     return previous
@@ -1127,6 +1134,7 @@ export class LibraryStore {
       text: note.text,
       pinned: note.pinned,
       trashed: note.trashed,
+      status: note.status,
     }
     this.queue.enqueue(note.id, async () => {
       if (this.state.conflicts[note.id]) {
@@ -1345,7 +1353,7 @@ export class LibraryStore {
       ...initialNotebooks.map((b) => ({ ...b, id: books.get(b.id)! })),
     ])
     this.setNotes(
-      initialNotes.map((n) => ({
+      getInitialNotes().map((n) => ({
         ...n,
         id: crypto.randomUUID(),
         notebookIds: n.notebookIds.map((id) => books.get(id)!).filter(Boolean),

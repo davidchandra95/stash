@@ -1,4 +1,4 @@
-import type { Note, View } from './model'
+import { isNoteStatus, type Note, type View } from './model'
 import { tagFooter, tagFooterContent } from './tags'
 import { library } from './storage/useLibrary'
 import {
@@ -11,7 +11,7 @@ import {
 // Both shells use the same mutations and save queue; navigation belongs to the shell.
 export function useNoteActions(beforeUpdate?: (id?: string, patch?: Partial<Note>) => void) {
   const update = (id: string, patch: Partial<Note>) => {
-    if (['pinned', 'trashed', 'quickAccess', 'notebookIds'].some((key) => key in patch))
+    if (['pinned', 'trashed', 'quickAccess', 'status', 'notebookIds'].some((key) => key in patch))
       beforeUpdate?.(id, patch)
     if ('title' in patch) stopFollowingFirstLine(id)
     else if (patch.content && followsFirstLine(id))
@@ -30,6 +30,9 @@ export function useNoteActions(beforeUpdate?: (id?: string, patch?: Partial<Note
     const notebookId =
       requestedNotebookId ?? (view.startsWith('book:') ? view.slice(5) : fallbackId)
     const tags = !requestedNotebookId && view.startsWith('tag:') ? [view.slice(4)] : []
+    // Like a tag page, a status page starts its new notes with that status.
+    const statusView = !requestedNotebookId && view.startsWith('status:') ? view.slice(7) : ''
+    const status = isNoteStatus(statusView) ? statusView : null
     const text = tagFooter(tags)
     const note: Note = {
       id: crypto.randomUUID(),
@@ -40,6 +43,7 @@ export function useNoteActions(beforeUpdate?: (id?: string, patch?: Partial<Note
       text,
       pinned: false,
       trashed: false,
+      status,
       updated: Date.now(),
       content: {
         type: 'doc',

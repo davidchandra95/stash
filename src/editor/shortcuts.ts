@@ -4,8 +4,9 @@ import { Plugin } from '@tiptap/pm/state'
 import { isTauri } from '@tauri-apps/api/core'
 import {
   bindingFor,
+  eventBinding,
   legacyEditorKeys,
-  matchesBinding,
+  platformBinding,
   shortcutCommands,
   type ShortcutOverrides,
 } from '../shortcuts'
@@ -20,16 +21,19 @@ export const KeyboardShortcuts = Extension.create({
       new Plugin({
         props: {
           handleKeyDown(_view, event) {
-            const overrides = editorShortcutOverrides.get(editor) ?? {}
+            if (!event.metaKey && !event.ctrlKey && !event.altKey) return false
             const mac = isTauri()
+            const pressed = eventBinding(event, mac)
+            if (!pressed) return false
+            const overrides = editorShortcutOverrides.get(editor) ?? {}
+            const matches = (binding: string | null) =>
+              !!binding && pressed === platformBinding(binding, mac)
             const command = shortcutCommands.find(
-              (c) =>
-                c.scope === 'editor' && matchesBinding(event, bindingFor(c.id, overrides), mac),
+              (c) => c.scope === 'editor' && matches(bindingFor(c.id, overrides)),
             )
             const oldBinding =
-              shortcutCommands.some(
-                (c) => c.scope === 'editor' && matchesBinding(event, c.defaultKey, mac),
-              ) || legacyEditorKeys.some((key) => matchesBinding(event, key, mac))
+              shortcutCommands.some((c) => c.scope === 'editor' && matches(c.defaultKey)) ||
+              legacyEditorKeys.some((key) => matches(key))
             if (!command && !oldBinding) return false
             if (
               !event.repeat &&

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
+import { closeHistory } from '@tiptap/pm/history'
 import { writingExtensions } from './extensions'
 import { runCommand } from './commands'
+import { listItemNumberInfo } from './mixedLists'
 const editors: Editor[] = []
 Element.prototype.scrollIntoView = vi.fn()
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList
@@ -42,7 +44,7 @@ it('applying tasks preserves completion, converting mixed items creates unchecke
   e.commands.setListKind('task')
   expect(items(e)[0].checked).toBe(true)
   select(e, 'Done', 'Other')
-  runCommand(e, 'task')
+  runCommand(e, 'checklist')
   expect(items(e).map((i) => i.checked)).toEqual([true, false])
   e.commands.setTextSelection(pos(e, 'Done') + 4)
   key(e, 'Enter')
@@ -228,3 +230,61 @@ it.each(['bullet', 'number', 'task'])(
     expect(e.getJSON()).toEqual(after)
   },
 )
+
+it('double Enter in a nested task list outdents as an unchecked task between sibling tasks', () => {
+  const e = make(
+    '<ul><li data-kind="task" data-checked="true"><p>Parent</p><ul><li data-kind="task" data-checked="true"><p>Child</p></li></ul></li><li data-kind="task" data-checked="false"><p>Next</p></li></ul>',
+  )
+  e.commands.setTextSelection(pos(e, 'Child') + 5)
+  key(e, 'Enter')
+  expect(e.isActive('mixedListItem', { kind: 'task', checked: false })).toBe(true)
+  e.view.dispatch(closeHistory(e.state.tr))
+  const beforeOutdent = e.getJSON()
+  key(e, 'Enter')
+  expect(e.isActive('mixedListItem', { kind: 'task', checked: false })).toBe(true)
+  expect(e.state.selection.$from.depth).toBe(3)
+  expect(items(e)).toEqual([
+    { kind: 'task', checked: true },
+    { kind: 'task', checked: true },
+    { kind: 'task', checked: false },
+    { kind: 'task', checked: false },
+  ])
+  const afterOutdent = e.getJSON()
+  e.commands.undo()
+  expect(e.getJSON()).toEqual(beforeOutdent)
+  e.commands.redo()
+  expect(e.getJSON()).toEqual(afterOutdent)
+})
+
+it('double Enter in a nested numbered list outdents and continues the parent numbering', () => {
+  const e = make(
+    '<ol start="5"><li><p>First</p><ol><li><p>Sub one</p></li><li><p>Sub two</p></li></ol></li><li><p>Second</p></li></ol>',
+  )
+  e.commands.setTextSelection(pos(e, 'Sub two') + 7)
+  key(e, 'Enter')
+  key(e, 'Enter')
+  expect(e.isActive('mixedListItem', { kind: 'number' })).toBe(true)
+  expect(e.state.selection.$from.depth).toBe(3)
+  expect(items(e).map((i) => i.kind)).toEqual(['number', 'number', 'number', 'number', 'number'])
+  const $from = e.state.selection.$from
+  expect(listItemNumberInfo(e.state.doc, $from.before(-1))?.current).toBe(6)
+})
+
+it('double Enter from mixed nested depth adopts each parent level list kind', () => {
+  const e = make(
+    '<ol><li><p>Top</p><ul><li data-kind="task"><p>Middle</p><ul><li><p>Leaf</p></li></ul></li></ul></li></ol>',
+  )
+  e.commands.setTextSelection(pos(e, 'Leaf') + 4)
+  key(e, 'Enter')
+  expect(e.isActive('mixedListItem', { kind: 'bullet' })).toBe(true)
+  key(e, 'Enter')
+  expect(e.isActive('mixedListItem', { kind: 'task', checked: false })).toBe(true)
+  expect(e.state.selection.$from.depth).toBe(5)
+  key(e, 'Enter')
+  expect(e.isActive('mixedListItem', { kind: 'number' })).toBe(true)
+  expect(e.state.selection.$from.depth).toBe(3)
+  expect(listItemNumberInfo(e.state.doc, e.state.selection.$from.before(-1))?.current).toBe(2)
+  key(e, 'Enter')
+  expect(e.isActive('mixedListItem')).toBe(false)
+  expect(e.state.selection.$from.depth).toBe(1)
+})

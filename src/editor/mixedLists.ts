@@ -1,7 +1,8 @@
 import { checkboxGlyph } from './checkbox'
-import { Node, InputRule, mergeAttributes } from '@tiptap/core'
+import { isMarkdownEditor } from './markdownContext'
+import { Node, InputRule, mergeAttributes, type Editor } from '@tiptap/core'
 import { Fragment, Slice, type Node as DocumentNode } from '@tiptap/pm/model'
-import { Plugin, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { NodeSelection, Plugin, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { ReplaceAroundStep, ReplaceStep, canJoin } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 export type ListKind = 'bullet' | 'number' | 'task'
@@ -55,6 +56,69 @@ const numberedItems = (list: DocumentNode, end = list.childCount) => {
   return count
 }
 
+export function listItemNumberInfo(doc: DocumentNode, pos: number) {
+  if (pos < 0 || pos >= doc.content.size) return null
+  const item = doc.nodeAt(pos)
+  if (!item || item.type.name !== 'mixedListItem' || item.attrs.kind !== 'number') return null
+  const $pos = doc.resolve(pos)
+  const list = $pos.parent
+  if (list.type.name !== 'mixedList') return null
+  const index = $pos.index()
+  const current = Number(list.attrs.start) + numberedItems(list, index)
+  let continuedStart = current
+  if (index === 0) {
+    const listPos = $pos.before($pos.depth)
+    const $list = doc.resolve(listPos)
+    continuedStart = 1
+    for (let i = $list.index() - 1; i >= 0; i--) {
+      const sibling = $list.parent.child(i)
+      if (sibling.type.name === 'mixedList') {
+        const count = numberedItems(sibling)
+        if (count > 0) {
+          continuedStart = Number(sibling.attrs.start) + count
+          break
+        }
+      }
+    }
+  }
+  return {
+    current,
+    continuedStart,
+    canContinue: index === 0 && Number(list.attrs.start) !== continuedStart,
+    canRestart: current !== 1,
+  }
+}
+
+export function setListItemNumberStart(editor: Editor, pos: number, start: number | null) {
+  const info = listItemNumberInfo(editor.state.doc, pos)
+  if (!info) return false
+  const targetStart = start === null ? info.continuedStart : start
+  if (!Number.isInteger(targetStart) || targetStart < 1) return false
+  const tr = editor.state.tr
+  const $pos = tr.doc.resolve(pos)
+  const list = $pos.parent
+  const index = $pos.index()
+  if (index > 0) {
+    tr.split(pos, 1, [{ type: list.type, attrs: { ...list.attrs, start: targetStart } }])
+  } else {
+    const listPos = $pos.before($pos.depth)
+    tr.setNodeMarkup(listPos, undefined, { ...list.attrs, start: targetStart })
+    const before = tr.doc.resolve(listPos).nodeBefore
+    const updated = tr.doc.nodeAt(listPos)!
+    if (
+      before &&
+      before.type === updated.type &&
+      Number(updated.attrs.start) === Number(before.attrs.start) + numberedItems(before) &&
+      canJoin(tr.doc, listPos)
+    ) {
+      tr.join(listPos)
+    }
+  }
+  editor.view.dispatch(tr)
+  editor.view.focus()
+  return true
+}
+
 // Typed numbering applies to this item only. Split around it so existing
 // numbered siblings retain the numbers they displayed before the conversion.
 function seedNumberedItem(tr: Transaction, pos: number, start: number) {
@@ -100,7 +164,7 @@ function joinCompatibleLists(tr: Transaction) {
 
 // Strip the selected item's wrappers, keeping the content in its current parent.
 // A ReplaceAroundStep maps the selection through the preserved inner content.
-function unwrapItem(tr: Transaction, pos: number) {
+export function unwrapItem(tr: Transaction, pos: number) {
   const $pos = tr.doc.resolve(pos),
     list = $pos.parent,
     item = tr.doc.nodeAt(pos)!
@@ -186,6 +250,17 @@ export const MixedList = Node.create({
         ({ tr, state, commands, dispatch }) => {
           const { items, blocks } = listTargets(state)
           if (
+            kind === 'number' &&
+            !items.length &&
+            blocks.length > 0 &&
+            !isMarkdownEditor(this.editor) &&
+            blocks.every(
+              (pos) =>
+                state.doc.nodeAt(pos)?.type.name === 'heading' && state.doc.resolve(pos).depth === 0,
+            )
+          )
+            return commands.toggleHeadingNumber()
+          if (
             !items.length ||
             blocks.length ||
             items.some((pos) => state.doc.nodeAt(pos)!.attrs.kind !== kind)
@@ -211,7 +286,14 @@ export const MixedList = Node.create({
       ([kind, find]) =>
         new InputRule({
           find,
-          handler: ({ chain, range, match }) => {
+          handler: ({ state, chain, range, match }) => {
+            if (
+              kind === 'number' &&
+              state.selection.$from.parent.type.name === 'heading' &&
+              state.selection.$from.depth === 1 &&
+              !isMarkdownEditor(this.editor)
+            )
+              return null
             chain()
               .deleteRange(range)
               .setListKind(kind, kind === 'number' ? Number(match[1]) : undefined)
@@ -272,19 +354,31 @@ export const MixedListItem = Node.create({
         dom.dataset.kind = node.attrs.kind
         dom.dataset.checked = String(node.attrs.checked)
         marker.dataset.checked = String(node.attrs.checked)
-        marker.setAttribute('role', node.attrs.kind === 'task' ? 'checkbox' : 'presentation')
-        marker.disabled = node.attrs.kind !== 'task'
+        marker.setAttribute(
+          'role',
+          node.attrs.kind === 'task'
+            ? 'checkbox'
+            : node.attrs.kind === 'number'
+              ? 'button'
+              : 'presentation',
+        )
+        marker.disabled = node.attrs.kind === 'bullet'
         marker.setAttribute(
           'aria-label',
-          node.attrs.kind === 'task' ? 'Toggle checklist item' : `${node.attrs.kind} list marker`,
+          node.attrs.kind === 'task'
+            ? 'Toggle checklist item'
+            : node.attrs.kind === 'number'
+              ? 'Numbering options'
+              : `${node.attrs.kind} list marker`,
         )
-        marker.setAttribute('aria-hidden', String(node.attrs.kind !== 'task'))
+        marker.setAttribute('aria-hidden', String(node.attrs.kind === 'bullet'))
         marker.tabIndex = node.attrs.kind === 'task' ? 0 : -1
         marker.setAttribute('aria-checked', String(node.attrs.checked))
         return true
       }
       marker.onmousedown = (e) => e.preventDefault()
       marker.onclick = () => {
+        if (node.attrs.kind !== 'task') return
         const pos = getPos()
         if (editor.isEditable && typeof pos === 'number')
           editor.view.dispatch(
@@ -335,7 +429,26 @@ export const MixedListItem = Node.create({
   },
   addKeyboardShortcuts() {
     return {
-      Enter: () => this.editor.commands.splitListItem(this.name),
+      Enter: () => {
+        const { selection } = this.editor.state
+        const { $from, $to } = selection
+        const exitingNested =
+          !(selection instanceof NodeSelection && selection.node.isBlock) &&
+          $from.depth > 2 &&
+          $from.sameParent($to) &&
+          $from.parent.content.size === 0 &&
+          $from.node(-1).type === this.type &&
+          $from.node(-1).childCount === $from.indexAfter(-1) &&
+          $from.node(-3).type === this.type &&
+          $from.index(-2) === $from.node(-2).childCount - 1
+        if (!exitingNested) return this.editor.commands.splitListItem(this.name)
+        const parentKind = $from.node(-3).attrs.kind as ListKind
+        return this.editor
+          .chain()
+          .splitListItem(this.name)
+          .updateAttributes(this.name, { kind: parentKind, checked: false })
+          .run()
+      },
       Tab: () => this.editor.commands.sinkListItem(this.name),
       'Shift-Tab': () => this.editor.commands.liftListItem(this.name),
     }

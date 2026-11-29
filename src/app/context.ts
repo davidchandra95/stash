@@ -26,6 +26,7 @@ const namespaces = new Set([
   'notebookMove',
   'contentsResize',
   'paneResize',
+  'history',
 ])
 
 type Path = readonly string[]

@@ -27,10 +27,24 @@ export interface Note {
   text: string
   pinned: boolean
   trashed: boolean
+  /** Where the note stands; null or absent means no status. */
+  status?: NoteStatus | null
   hasTasks?: boolean
   updated: number
   source?: FileSource | null
 }
+export type NoteStatus = 'active' | 'onHold' | 'completed' | 'dropped'
+/** `tone` is a `data-tone` color name. */
+export const noteStatuses: readonly { id: NoteStatus; label: string; tone: string }[] = [
+  { id: 'active', label: 'Active', tone: 'blue' },
+  { id: 'onHold', label: 'On Hold', tone: 'gold' },
+  { id: 'completed', label: 'Completed', tone: 'green' },
+  { id: 'dropped', label: 'Dropped', tone: 'pink' },
+]
+export const noteStatusLabel = (status: NoteStatus) =>
+  noteStatuses.find((entry) => entry.id === status)!.label
+export const isNoteStatus = (value: unknown): value is NoteStatus =>
+  noteStatuses.some((entry) => entry.id === value)
 export interface FileSource {
   rootId: string
   relativePath: string
@@ -88,6 +102,7 @@ export type View =
   | 'trash'
   | `book:${string}`
   | `tag:${string}`
+  | `status:${NoteStatus}`
 
 export type WindowLayout = 'standard' | 'cards'
 export type ColorMode = 'light' | 'sepia' | 'dark' | 'system'
@@ -206,88 +221,103 @@ const sample = (
     content: normalized,
     pinned,
     trashed: false,
+    status: null,
     text,
     updated: now - days * 86400000,
   }
 }
-export const initialNotes: Note[] = [
-  sample('writing-lab', 'A garden journal', 'learning', ['writing', 'ideas'], richWritingFixture),
-  sample(
-    'welcome',
-    'A little room to think',
-    'personal',
-    ['ideas', 'writing'],
-    `<p>A place for the things you want to remember, the ideas you are still working through, and the occasional very good sentence.</p><h2>Make yourself at home</h2><p>This is your working notebook. Start with a thought, turn it into a list, or give it a little structure. There is no right way to begin.</p><blockquote><p>Keep the tools quiet. Give the ideas room.</p></blockquote><h2>A few things to try</h2><ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>Find a comfortable writing space</p></li><li data-type="taskItem" data-checked="false"><p>Choose a different font for your notes</p></li><li data-type="taskItem" data-checked="false"><p>Add a table or a snippet of code</p></li></ul><p>Open <strong>Settings</strong> to make the writing area yours. Your interface, notes, and code each have their own font.</p><hr><p><em>Sample content for exploring your notebook.</em></p>`,
-    true,
-  ),
-  sample(
-    'week',
-    'The week ahead',
-    'personal',
-    ['planning'],
-    '<p>A little less rushing, a little more intention.</p><h2>Make time for</h2><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Read a chapter before opening the laptop</p></li><li data-type="taskItem" data-checked="false"><p>Take a long walk without a destination</p></li><li data-type="taskItem" data-checked="true"><p>Clear a little space on the desk</p></li></ul>',
-    false,
-    1,
-  ),
-  sample(
-    'design',
-    'Notes on a quieter interface',
-    'work',
-    ['design', 'ideas'],
-    '<p>The best interface helps you find your place and then gets out of the way.</p><h2>Principles</h2><ul><li><p>Give every control a clear purpose.</p></li><li><p>Keep navigation compact and writing generous.</p></li><li><p>Let typography do the organizing.</p></li></ul><h2>Small decisions</h2><table><tbody><tr><th><p>Area</p></th><th><p>Direction</p></th></tr><tr><td><p>Navigation</p></td><td><p>Compact and familiar</p></td></tr><tr><td><p>Editor</p></td><td><p>Comfortable, with a quiet toolbar</p></td></tr><tr><td><p>Color</p></td><td><p>One subtle accent</p></td></tr></tbody></table>',
-    true,
-  ),
-  sample(
-    'code',
-    'Useful little snippets',
-    'learning',
-    ['code'],
-    '<p>A small collection of patterns worth keeping close.</p><h2>A friendly greeting</h2><pre><code class="language-typescript">type Person = { name: string }\n\nfunction greet(person: Person): string {\n  return `Hello, ${person.name}.`\n}</code></pre><p>Select a code language from the toolbar while your cursor is inside the block.</p><h2>Things to remember</h2><ul><li><p>Prefer clarity over cleverness.</p></li><li><p>Keep the examples small enough to understand.</p></li></ul>',
-    false,
-    2,
-  ),
-  sample(
-    'reading',
-    'Between the pages',
-    'personal',
-    ['reading'],
-    '<p>Sometimes a book gives you a new thought. Sometimes it gives a name to a thought you already had.</p><blockquote><p>A notebook is a conversation with your future self.</p></blockquote><h2>To come back to</h2><p>What makes an ordinary day feel well spent?</p>',
-    false,
-    3,
-  ),
-  sample(
-    'meeting',
-    'Monday catch-up',
-    'work',
-    ['planning'],
-    '<h2>What we talked about</h2><p>Start with the writing experience. Try the small interactions before adding more features.</p><h2>Next steps</h2><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Review tables and code editing</p></li><li data-type="taskItem" data-checked="false"><p>Try the light and dark appearances</p></li></ul>',
-    false,
-    1,
-  ),
-  sample(
-    'scratch',
-    'Something worth remembering',
-    '',
-    ['ideas'],
-    '<p>Leave room for the unexpected.</p>',
-    false,
-    4,
-  ),
-]
-// Runs on every keystroke once an edit clears the saved flag. Matches has_tasks in storage/mod.rs.
+let cachedInitialNotes: Note[] | null = null
+
+export function getInitialNotes(): Note[] {
+  if (cachedInitialNotes) return cachedInitialNotes
+  cachedInitialNotes = [
+    sample('writing-lab', 'A garden journal', 'learning', ['writing', 'ideas'], richWritingFixture),
+    sample(
+      'welcome',
+      'A little room to think',
+      'personal',
+      ['ideas', 'writing'],
+      `<p>A place for the things you want to remember, the ideas you are still working through, and the occasional very good sentence.</p><h2>Make yourself at home</h2><p>This is your working notebook. Start with a thought, turn it into a list, or give it a little structure. There is no right way to begin.</p><blockquote><p>Keep the tools quiet. Give the ideas room.</p></blockquote><h2>A few things to try</h2><ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>Find a comfortable writing space</p></li><li data-type="taskItem" data-checked="false"><p>Choose a different font for your notes</p></li><li data-type="taskItem" data-checked="false"><p>Add a table or a snippet of code</p></li></ul><p>Open <strong>Settings</strong> to make the writing area yours. Your interface, notes, and code each have their own font.</p><hr><p><em>Sample content for exploring your notebook.</em></p>`,
+      true,
+    ),
+    sample(
+      'week',
+      'The week ahead',
+      'personal',
+      ['planning'],
+      '<p>A little less rushing, a little more intention.</p><h2>Make time for</h2><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Read a chapter before opening the laptop</p></li><li data-type="taskItem" data-checked="false"><p>Take a long walk without a destination</p></li><li data-type="taskItem" data-checked="true"><p>Clear a little space on the desk</p></li></ul>',
+      false,
+      1,
+    ),
+    sample(
+      'design',
+      'Notes on a quieter interface',
+      'work',
+      ['design', 'ideas'],
+      '<p>The best interface helps you find your place and then gets out of the way.</p><h2>Principles</h2><ul><li><p>Give every control a clear purpose.</p></li><li><p>Keep navigation compact and writing generous.</p></li><li><p>Let typography do the organizing.</p></li></ul><h2>Small decisions</h2><table><tbody><tr><th><p>Area</p></th><th><p>Direction</p></th></tr><tr><td><p>Navigation</p></td><td><p>Compact and familiar</p></td></tr><tr><td><p>Editor</p></td><td><p>Comfortable, with a quiet toolbar</p></td></tr><tr><td><p>Color</p></td><td><p>One subtle accent</p></td></tr></tbody></table>',
+      true,
+    ),
+    sample(
+      'code',
+      'Useful little snippets',
+      'learning',
+      ['code'],
+      '<p>A small collection of patterns worth keeping close.</p><h2>A friendly greeting</h2><pre><code class="language-typescript">type Person = { name: string }\n\nfunction greet(person: Person): string {\n  return `Hello, ${person.name}.`\n}</code></pre><p>Select a code language from the toolbar while your cursor is inside the block.</p><h2>Things to remember</h2><ul><li><p>Prefer clarity over cleverness.</p></li><li><p>Keep the examples small enough to understand.</p></li></ul>',
+      false,
+      2,
+    ),
+    sample(
+      'reading',
+      'Between the pages',
+      'personal',
+      ['reading'],
+      '<p>Sometimes a book gives you a new thought. Sometimes it gives a name to a thought you already had.</p><blockquote><p>A notebook is a conversation with your future self.</p></blockquote><h2>To come back to</h2><p>What makes an ordinary day feel well spent?</p>',
+      false,
+      3,
+    ),
+    sample(
+      'meeting',
+      'Monday catch-up',
+      'work',
+      ['planning'],
+      '<h2>What we talked about</h2><p>Start with the writing experience. Try the small interactions before adding more features.</p><h2>Next steps</h2><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>Review tables and code editing</p></li><li data-type="taskItem" data-checked="false"><p>Try the light and dark appearances</p></li></ul>',
+      false,
+      1,
+    ),
+    sample(
+      'scratch',
+      'Something worth remembering',
+      '',
+      ['ideas'],
+      '<p>Leave room for the unexpected.</p>',
+      false,
+      4,
+    ),
+  ]
+  return cachedInitialNotes
+}
+// Runs when an edit clears the saved flag. Matches has_tasks in storage/mod.rs.
+const knownContentTasks = new WeakMap<JSONContent, boolean>()
+/** Records task presence already read from the editor document this content was serialized from. */
+export function rememberContentHasTasks(content: JSONContent, value: boolean) {
+  knownContentTasks.set(content, value)
+}
 function containsTask(node: JSONContent): boolean {
-  return (
+  const known = knownContentTasks.get(node)
+  if (known !== undefined) return known
+  const found =
     node.type === 'inlineCheckbox' ||
     node.attrs?.kind === 'task' ||
     (node.content?.some(containsTask) ?? false)
-  )
+  knownContentTasks.set(node, found)
+  return found
 }
 export function hasTasks(note: Pick<Note, 'hasTasks'> & Partial<Pick<Note, 'content'>>): boolean {
   return note.hasTasks ?? (note.content ? containsTask(note.content) : false)
 }
 export type NoteViewFields = Pick<
   Note,
-  'trashed' | 'pinned' | 'quickAccess' | 'notebookIds' | 'tags' | 'updated' | 'hasTasks'
+  'trashed' | 'pinned' | 'quickAccess' | 'status' | 'notebookIds' | 'tags' | 'updated' | 'hasTasks'
 > &
   Partial<Pick<Note, 'content'>>
 export function matchesView(note: NoteViewFields, view: View): boolean {
@@ -300,5 +330,6 @@ export function matchesView(note: NoteViewFields, view: View): boolean {
   if (view === 'today') return new Date(note.updated).toDateString() === new Date().toDateString()
   if (view.startsWith('book:')) return note.notebookIds.includes(view.slice(5))
   if (view.startsWith('tag:')) return note.tags.includes(view.slice(4))
+  if (view.startsWith('status:')) return note.status === view.slice(7)
   return true
 }

@@ -51,6 +51,7 @@ import {
   FolderPlus,
   Inbox,
   ListChecks,
+  ListFilter,
   ListTodo,
   Menu,
   MoreHorizontal,
@@ -79,7 +80,17 @@ import { useLibrary, library } from '../storage/useLibrary'
 import { parsePdfCitation, resolvePdfCitation } from '../pdf/citations'
 import { pdfStore, usePdfs } from '../pdf/store'
 import { PdfToolbarButton } from '../pdf/PdfTooltip'
-import { matchesView, type Note, type Notebook, type View } from '../model'
+import {
+  isNoteStatus,
+  matchesView,
+  noteStatuses,
+  noteStatusLabel,
+  type Note,
+  type Notebook,
+  type NoteStatus,
+  type View,
+} from '../model'
+import { noteStatusIcons } from '../noteStatus'
 import { fontFamily } from '../fonts'
 import { headingStyleVariables } from '../headingStyles'
 import { motion, useAnimatedItems, useMotionPreference } from '../motion'
@@ -109,8 +120,30 @@ import RecentReminders, { useRecentReminders } from '../projects/RecentReminders
 import { useTaskReminders } from '../projects/reminderService'
 import { projectStore, useProjects } from '../projects/store'
 import { setRepeatNotify, type Notify } from '../projects/actions'
-import { bySort, health, isOpenProject, progress, taskTags, taskViewMeta, type Project } from '../projects/model'
+import {
+  bySort,
+  health,
+  isOpenProject,
+  progress,
+  taskTags,
+  taskViewMeta,
+  type Project,
+  type TaskListView,
+} from '../projects/model'
 import ProjectRing from '../projects/ProjectRing'
+import FilterDialog from '../projects/FilterDialog'
+import {
+  copyFilter,
+  filterOf,
+  filterView,
+  isFilterView,
+  maxFilters,
+  openFilterCount,
+  type TaskFilter,
+} from '../projects/filters'
+import { deleteTaskFilter, saveTaskFilter } from '../projects/filterActions'
+import { newId } from '../projects/store'
+import { FilterActionsSheet } from './MobileFilters'
 import ProjectDialog from '../projects/ProjectDialog'
 import DeleteProjectDialog from '../projects/DeleteProjectDialog'
 import { taskLink } from '../editor/taskReferences'
@@ -125,6 +158,11 @@ import {
   TaskPage,
   type ProjectSheet,
 } from './MobileProjects'
+
+function NoteStatusGlyph({ status }: { status?: NoteStatus | null }) {
+  const Icon = status ? noteStatusIcons[status] : CircleCheck
+  return <Icon aria-hidden="true" />
+}
 
 const PdfReader = lazy(() => import('../pdf/PdfViewer'))
 const viewNames: Record<string, string> = {
@@ -145,6 +183,7 @@ const viewIcons: Record<string, IconComponent> = {
   pinned: Pin,
   quickAccess: Star,
   trash: Trash2,
+  ...Object.fromEntries(noteStatuses.map(({ id }) => [`status:${id}`, noteStatusIcons[id]])),
 }
 const categoryNames = {
   appearance: 'Appearance',
@@ -155,8 +194,9 @@ const categoryNames = {
 }
 type Overlay =
   | { kind: 'drawer' | 'list-actions' }
-  | { kind: 'note-actions' | 'organization' | 'information'; id: string }
+  | { kind: 'note-actions' | 'organization' | 'information' | 'status'; id: string }
   | { kind: 'book-actions'; id: string }
+  | { kind: 'filter-actions'; id: string }
   | ProjectSheet
 const isProjectSheet = (overlay: Overlay | null): overlay is ProjectSheet =>
   !!overlay && (overlay.kind.startsWith('project-') || overlay.kind.startsWith('task-'))
@@ -183,6 +223,7 @@ export default function MobileApp() {
   )
   const [deleteBook, setDeleteBook] = useState<Notebook | null>(null)
   const [projectDialog, setProjectDialog] = useState<{ project?: Project } | null>(null)
+  const [filterDialog, setFilterDialog] = useState<{ filter?: TaskFilter } | null>(null)
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null)
   const [projectNotice, setProjectNotice] = useState<Parameters<Notify>[0]>(null)
   useEffect(() => setRepeatNotify(setProjectNotice), [])
@@ -402,7 +443,7 @@ export default function MobileApp() {
       dispatch({ type: 'projects', tasks })
       setSearchOpen(false)
     })
-  const taskViewRow = (view: TaskDateView, icon: ReactNode, label = taskViewMeta(view).label) => {
+  const taskViewRow = (view: TaskListView, icon: ReactNode, label = taskViewMeta(view).label) => {
     const selected = route.kind === 'tasks' && route.view === view
     return (
       <button
@@ -415,6 +456,35 @@ export default function MobileApp() {
         <span>{label}</span>
       </button>
     )
+  }
+  const filterRow = (filter: TaskFilter) => {
+    const view = filterView(filter)
+    const selected = route.kind === 'tasks' && route.view === view
+    const total = appearance.sidebarCounts ? openFilterCount(projectData.tasks, filter) : 0
+    return (
+      <button
+        key={filter.id}
+        className={selected ? 'selected' : ''}
+        aria-current={selected ? 'page' : undefined}
+        onClick={() => openTaskDates(view)}
+      >
+        <ListFilter aria-hidden="true" />
+        <span>{filter.name}</span>
+        {total > 0 && <small className="count">{total}</small>}
+      </button>
+    )
+  }
+  const canAddFilter = appearance.taskFilters.length < maxFilters
+  const duplicateFilter = (filter: TaskFilter) => {
+    const copy = copyFilter(filter, newId())
+    saveTaskFilter(copy)
+    setOverlay(null)
+    openTaskDates(filterView(copy))
+  }
+  const removeFilter = (filter: TaskFilter) => {
+    setOverlay(null)
+    if (deleteTaskFilter(filter, setProjectNotice) && route.kind === 'tasks' && route.view === filterView(filter))
+      dispatch({ type: 'replace', route: { kind: 'tasks', view: 'today', scroll: 0 } })
   }
   const importPdf = async (file?: File) => {
     setPdfImporting(true)
@@ -537,10 +607,11 @@ export default function MobileApp() {
       nestedMenu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
       return
     }
-    if (bookDialog || deleteBook || projectDialog || projectToDelete) {
+    if (bookDialog || deleteBook || projectDialog || filterDialog || projectToDelete) {
       setBookDialog(null)
       setDeleteBook(null)
       setProjectDialog(null)
+      setFilterDialog(null)
       setProjectToDelete(null)
       return
     }
@@ -592,7 +663,9 @@ export default function MobileApp() {
         ? (headingNotebook?.name ?? 'Notebook')
         : route.view.startsWith('tag:')
           ? `#${route.view.slice(4)}`
-          : viewNames[route.view]
+          : route.view.startsWith('status:') && isNoteStatus(route.view.slice(7))
+            ? noteStatusLabel(route.view.slice(7) as NoteStatus)
+            : viewNames[route.view]
       : route.kind === 'settings'
         ? route.category
           ? categoryNames[route.category]
@@ -608,7 +681,9 @@ export default function MobileApp() {
           : route.kind === 'projects'
             ? 'Projects'
             : route.kind === 'tasks'
-              ? taskViewMeta(route.view).label
+              ? isFilterView(route.view)
+                ? (filterOf(appearance.taskFilters, route.view)?.name ?? 'Filter')
+                : taskViewMeta(route.view).label
               : route.kind === 'pdf'
                 ? (routePdf?.name ?? 'PDF')
                 : ''
@@ -649,7 +724,7 @@ export default function MobileApp() {
       ? notebooks.find((b) => b.id === route.view.slice(5))
       : undefined
   const overlayNote =
-    overlay && 'id' in overlay && !isProjectSheet(overlay)
+    overlay && 'id' in overlay && overlay.kind !== 'filter-actions' && !isProjectSheet(overlay)
       ? notes.find((n) => n.id === overlay.id)
       : undefined
   const overlayBook =
@@ -903,6 +978,16 @@ export default function MobileApp() {
               <MoreHorizontal aria-hidden="true" />
             </button>
           )}
+          {route.kind === 'tasks' && isFilterView(route.view) && (
+            <button
+              className="icon-btn"
+              aria-label="Filter actions"
+              disabled={blocked || !filterOf(appearance.taskFilters, route.view)}
+              onClick={() => setOverlay({ kind: 'filter-actions', id: route.view.slice('filter:'.length) })}
+            >
+              <MoreHorizontal aria-hidden="true" />
+            </button>
+          )}
           {route.kind === 'task' && (
             <button
               className="icon-btn"
@@ -1116,6 +1201,7 @@ export default function MobileApp() {
                       note={active}
                       readOnly={blocked || active.trashed}
                       appearance={appearance}
+                      onAppearance={state.setAppearance}
                       cursorSettings={appearance}
                       noteLinks={noteLinks}
                       onOpenTag={(tag) => navigate(`tag:${tag}`, true)}
@@ -1335,8 +1421,12 @@ export default function MobileApp() {
                   )
                 : overlay.kind === 'drawer'
                 ? 'Stash'
+                : overlay.kind === 'filter-actions'
+                  ? (appearance.taskFilters.find((f) => f.id === overlay.id)?.name ?? 'Filter')
                 : overlay.kind === 'organization'
                   ? 'Notebooks'
+                  : overlay.kind === 'status'
+                    ? 'Status'
                   : overlay.kind === 'information'
                     ? 'Note information'
                     : overlay.kind === 'book-actions'
@@ -1356,6 +1446,12 @@ export default function MobileApp() {
                     {Object.entries(viewNames)
                       .filter(([key]) => key !== 'trash')
                       .map(([key, label]) => viewRow(key as View, label))}
+                  </nav>
+                  <div className="mobile-section-label">
+                    <span>Status</span>
+                  </div>
+                  <nav aria-label="Status">
+                    {noteStatuses.map(({ id, label }) => viewRow(`status:${id}`, label))}
                   </nav>
                   <div className="mobile-section-label">
                     <span>Notebooks</span>
@@ -1453,6 +1549,28 @@ export default function MobileApp() {
                       </nav>
                     </>
                   )}
+                  <div className="mobile-section-label">
+                    <span>Filters</span>
+                    <button
+                      className="icon-btn"
+                      aria-label="New filter"
+                      disabled={blocked || !canAddFilter}
+                      onClick={() => {
+                        setOverlay(null)
+                        setFilterDialog({})
+                      }}
+                    >
+                      <Plus aria-hidden="true" />
+                    </button>
+                  </div>
+                  <nav aria-label="Filters">
+                    {appearance.taskFilters.map(filterRow)}
+                    {!appearance.taskFilters.length && (
+                      <p className="mobile-drawer-hint">
+                        Save tasks that match a project, tag, priority or date.
+                      </p>
+                    )}
+                  </nav>
                   <nav aria-label="Finished tasks">
                     {taskViewRow('completed', <CircleCheck aria-hidden="true" />)}
                     {taskViewRow('trash', <Trash2 aria-hidden="true" />)}
@@ -1552,6 +1670,19 @@ export default function MobileApp() {
                     onDeletedTask={(id) => {
                       if (route.kind === 'task' && route.id === id) dispatch({ type: 'back' })
                     }}
+                  />
+                )}
+                {overlay.kind === 'filter-actions' && (
+                  <FilterActionsSheet
+                    filter={appearance.taskFilters.find((f) => f.id === overlay.id)}
+                    disabled={blocked}
+                    canDuplicate={canAddFilter}
+                    onEdit={(filter) => {
+                      setOverlay(null)
+                      setFilterDialog({ filter })
+                    }}
+                    onDuplicate={duplicateFilter}
+                    onDelete={removeFilter}
                   />
                 )}
                 {overlay.kind === 'list-actions' && (
@@ -1725,6 +1856,16 @@ export default function MobileApp() {
                           <NoteListNotebook context={noteNotebookContext(overlayNote, notebooks)} />
                         </span>
                       </button>
+                      <button
+                        aria-label="Status"
+                        onClick={() => setOverlay({ kind: 'status', id: overlayNote.id })}
+                      >
+                        <NoteStatusGlyph status={overlayNote.status} />
+                        Status
+                        <span className="mobile-sheet-value">
+                          {overlayNote.status ? noteStatusLabel(overlayNote.status) : 'None'}
+                        </span>
+                      </button>
                       {active?.id === overlayNote.id && (
                         <>
                           <button
@@ -1791,6 +1932,27 @@ export default function MobileApp() {
                     )}
                   </>
                 )}
+                {overlayNote && overlay.kind === 'status' && (
+                  <fieldset className="mobile-list-modes" disabled={blocked || state.quitting}>
+                    <legend>Note status</legend>
+                    {[{ id: null, label: 'No status' }, ...noteStatuses].map(({ id, label }) => {
+                      const Icon = id ? noteStatusIcons[id] : X
+                      return (
+                        <label className="mobile-membership" key={id ?? 'none'}>
+                          <input
+                            className="checkbox"
+                            type="radio"
+                            name="note-status"
+                            checked={(overlayNote.status ?? null) === id}
+                            onChange={() => noteMutation(overlayNote, { status: id })}
+                          />
+                          <Icon aria-hidden="true" />
+                          <span>{label}</span>
+                        </label>
+                      )
+                    })}
+                  </fieldset>
+                )}
                 {overlayNote && overlay.kind === 'information' && (
                   <LiveNoteInformation
                     noteId={overlayNote.id}
@@ -1854,6 +2016,17 @@ export default function MobileApp() {
             onCreated={(project) => openProjects(project.id)}
           />
         )}
+        <FilterDialog
+          open={!!filterDialog}
+          filter={filterDialog?.filter}
+          projects={projectData.projects}
+          tasks={projectData.tasks}
+          onClose={() => setFilterDialog(null)}
+          onSave={(filter, created) => {
+            saveTaskFilter(filter)
+            if (created) openTaskDates(filterView(filter))
+          }}
+        />
         <DeleteProjectDialog
           project={projectToDelete}
           tasks={projectData.tasks}

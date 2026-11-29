@@ -13,12 +13,18 @@ import type { Task } from './model'
 export function ResizableDetail({ label, children }: { label: string; children: ReactNode }) {
   const { library } = useApp()
   const paneRef = useRef<HTMLElement | null>(null)
+  const slotRef = useRef<HTMLDivElement | null>(null)
   // The slot's ref attaches before this component's effects, unlike a ref owned by the pane.
   const attach = useCallback((slot: HTMLDivElement | null) => {
+    slotRef.current = slot
     paneRef.current = slot?.parentElement ?? null
+  }, [])
+  const onPaint = useCallback((width: number) => {
+    if (slotRef.current) slotRef.current.style.width = `${width}px`
   }, [])
   const resize = useContentsResize({
     workspaceRef: paneRef,
+    onPaint,
     savedWidth: library.workspace?.taskDetailWidth,
     disabled: useBlocked(),
     onCommit: libraryStore.setTaskDetailWidth,

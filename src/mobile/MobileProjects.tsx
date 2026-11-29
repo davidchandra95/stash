@@ -7,9 +7,16 @@ import { effectiveDueDate, schedulePatch } from '../projects/schedule'
 import { projectStore } from '../projects/store'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { NewTaskForm } from '../projects/NewTask'
+import { describeFilter, filterGroups, filterOf, isFilterView, newTaskDefaults } from '../projects/filters'
+import type { TaskDateView } from './navigation'
 import ProjectsTimeline from '../projects/ProjectsTimeline'
+import { DateCalendar } from '../components/DateField'
+import { when } from '../projects/stamp'
 import {
+  ArrowDown,
+  ArrowUp,
   Calendar,
+  Calendar as CalendarIcon,
   Check,
   ChevronDown,
   ChevronRight,
@@ -32,6 +39,7 @@ import {
   createTask,
   deleteTask,
   moveTask,
+  reorderTask,
   setTaskStatus,
   toggleTask,
   updateProject,
@@ -67,7 +75,6 @@ import {
   taskViewGroups,
   taskViewMeta,
   type SummaryPeriod,
-  type TaskListView,
   type Priority,
   type Project,
   type ProjectSummary,
@@ -84,6 +91,8 @@ export type ProjectSheet =
   | {
       kind: 'task-actions' | 'task-status' | 'task-priority' | 'task-project' | 'task-dates'
       id: string
+      /** Opened from a project's list or board, where the order is the person's own. */
+      reorder?: boolean
     }
 
 const liveTasks = (tasks: Task[]) => tasks.filter((t) => t.deletedAt === null)
@@ -509,7 +518,7 @@ export function ProjectPage({
                     task={task}
                     disabled={disabled}
                     onOpen={onOpenTask}
-                    onActions={(taskId) => onSheet({ kind: 'task-actions', id: taskId })}
+                    onActions={(taskId) => onSheet({ kind: 'task-actions', id: taskId, reorder: true })}
                   />
                 ))}
                 {!cards.length && <p className="mobile-sheet-note">No tasks</p>}
@@ -542,7 +551,7 @@ export function ProjectPage({
                     task={task}
                     disabled={disabled}
                     onOpen={onOpenTask}
-                    onActions={(taskId) => onSheet({ kind: 'task-actions', id: taskId })}
+                    onActions={(taskId) => onSheet({ kind: 'task-actions', id: taskId, reorder: true })}
                   />
                 ))}
             </section>
@@ -567,7 +576,7 @@ export function TaskDateList({
   onOpenTask,
   onSheet,
 }: {
-  view: TaskListView
+  view: TaskDateView
   projects: Project[]
   tasks: Task[]
   appearance: Appearance
@@ -578,9 +587,28 @@ export function TaskDateList({
   onSheet: (sheet: ProjectSheet) => void
 }) {
   const [period, setPeriod] = useState<SummaryPeriod>(7)
-  const groups = taskViewGroups(view, tasks, period)
+  const filter = filterOf(appearance.taskFilters, view)
+  const listView = isFilterView(view) ? null : view
+  const groups = filter
+    ? filterGroups(tasks, filter)
+    : listView
+      ? taskViewGroups(listView, tasks, period)
+      : []
+  const defaults = filter && newTaskDefaults(filter)
   return (
     <div className="mobile-project-scroll" ref={scrollRef}>
+      {filter && <p className="mobile-filter-description">{describeFilter(filter, projects)}</p>}
+      {filter && defaults && filter.status !== 'done' && (
+        <NewTaskForm
+          key={filter.id}
+          projectId={defaults.projectId}
+          disabled={disabled}
+          dueToday={defaults.dueToday}
+          tags={defaults.tags}
+          appearance={appearance}
+          onAppearance={onAppearance}
+        />
+      )}
       {view === 'summary' && (
         <div className="segmented mobile-summary-period" role="group" aria-label="Summary period">
           <button aria-pressed={period === 7} onClick={() => setPeriod(7)}>
@@ -646,7 +674,13 @@ export function TaskDateList({
         </section>
       ))}
       {!groups.length && (
-        <p className="mobile-sheet-note mobile-project-empty">{taskViewMeta(view).empty}</p>
+        <p className="mobile-sheet-note mobile-project-empty">
+          {filter
+            ? 'No tasks match this filter.'
+            : listView
+              ? taskViewMeta(listView).empty
+              : 'This filter is no longer available.'}
+        </p>
       )}
     </div>
   )
@@ -869,6 +903,19 @@ function TaskFields({
           'task-dates',
         )}
       </div>
+      {task.dueTime && (
+        <div className="mobile-legacy-time">
+          <label htmlFor="mobile-task-due-time">Legacy due time</label>
+          <input
+            id="mobile-task-due-time"
+            type="time"
+            className="field"
+            value={task.dueTime}
+            disabled={disabled || !task.dueDate}
+            onChange={(event) => updateTask(task, { dueTime: event.target.value || null })}
+          />
+        </div>
+      )}
       <h3 className="mobile-task-heading">Tags</h3>
       <TaskTagsEditor id="mobile-task-tags" task={task} disabled={disabled} />
       <TaskChecklist task={task} disabled={disabled} headingClassName="mobile-task-heading" />
@@ -920,6 +967,9 @@ function TaskFields({
         {...description.props}
       />
       <MentionedIn taskId={task.id} notes={notes} onOpenNote={onOpenNote} />
+      <p className="mobile-detail-footer">
+        Created {when(task.created)} · Edited {when(task.updated)}
+      </p>
     </>
   )
 }
@@ -968,30 +1018,51 @@ function DateFields({
   disabled: boolean
   error?: string
 }) {
+  const [active, setActive] = useState(0)
+  const field = fields[active]
   return (
     <div className="mobile-date-fields">
-      {fields.map((field) => (
-        <div key={field.label}>
-          <span>{field.label}</span>
-          <input
-            type="date"
-            className="field"
-            aria-label={`${field.label} date`}
-            disabled={disabled}
-            value={field.value ?? ''}
-            onChange={(event) => field.set(event.target.value || null)}
-          />
-          <button
-            type="button"
-            className="btn btn-plain btn-sm"
-            disabled={disabled || !field.value}
-            aria-label={`Clear ${field.label.toLocaleLowerCase()} date`}
-            onClick={() => field.set(null)}
-          >
-            Clear
+      {fields.map((entry, index) => {
+        const text = entry.value ? formatDate(entry.value) : 'No date'
+        return (
+          <div key={entry.label}>
+            <span>{entry.label}</span>
+            <button
+              type="button"
+              className="field date-field"
+              aria-label={`${entry.label} date: ${text}`}
+              aria-expanded={index === active}
+              disabled={disabled}
+              onClick={() => setActive(index)}
+            >
+              <CalendarIcon aria-hidden="true" />
+              <span className={entry.value ? undefined : 'date-field-empty'}>{text}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-plain btn-sm"
+              disabled={disabled || !entry.value}
+              aria-label={`Clear ${entry.label.toLocaleLowerCase()} date`}
+              onClick={() => entry.set(null)}
+            >
+              Clear
+            </button>
+          </div>
+        )
+      })}
+      <div
+        className="date-picker is-inline"
+        role="group"
+        aria-label={`${field.label} calendar`}
+        inert={disabled || undefined}
+      >
+        <DateCalendar value={field.value} onChange={field.set} />
+        <div className="date-field-footer">
+          <button type="button" className="date-today" onClick={() => field.set(today())}>
+            Today
           </button>
         </div>
-      ))}
+      </div>
       {error && (
         <p role="alert" className="field-error">
           {error}
@@ -1163,7 +1234,14 @@ export function ProjectSheetBody({
   const task = tasks.find((t) => t.id === sheet.id && t.deletedAt === null)
   if (!task) return <p className="mobile-sheet-note">This task is no longer available.</p>
   switch (sheet.kind) {
-    case 'task-actions':
+    case 'task-actions': {
+      // Moving within the status group, as Alt+Up and Alt+Down do on desktop.
+      const siblings = sheet.reorder
+        ? liveTasks(tasks)
+            .filter((t) => t.projectId === task.projectId && groupOf(t) === groupOf(task))
+            .sort(bySort)
+        : []
+      const at = siblings.findIndex((t) => t.id === task.id)
       return (
         <>
           <button
@@ -1198,6 +1276,24 @@ export function ProjectSheetBody({
             <FolderInput aria-hidden="true" />
             Move to project
           </button>
+          {sheet.reorder && siblings.length > 1 && (
+            <>
+              <button
+                disabled={disabled || at < 1}
+                onClick={() => reorderTask(task, siblings[at - 2], siblings[at - 1])}
+              >
+                <ArrowUp aria-hidden="true" />
+                Move up
+              </button>
+              <button
+                disabled={disabled || at < 0 || at >= siblings.length - 1}
+                onClick={() => reorderTask(task, siblings[at + 1], siblings[at + 2])}
+              >
+                <ArrowDown aria-hidden="true" />
+                Move down
+              </button>
+            </>
+          )}
           <button
             disabled={disabled}
             onClick={() => {
@@ -1222,6 +1318,7 @@ export function ProjectSheetBody({
           </button>
         </>
       )
+    }
     case 'task-status':
       return (
         <>

@@ -677,14 +677,7 @@ impl Store {
     }
 }
 
-/// Whether a note body mentions the task: a `taskReference` node in a native document, or a
-/// `stash://task/<id>` link in linked Markdown.
-fn document_mentions(node: &Value, task_id: &str) -> bool {
-    (node["type"] == "taskReference" && node["attrs"]["taskId"] == task_id)
-        || node["content"]
-            .as_array()
-            .is_some_and(|children| children.iter().any(|child| document_mentions(child, task_id)))
-}
+/// Whether linked Markdown mentions the task via a `stash://task/<id>` link.
 pub(super) fn markdown_mentions(markdown: &str, task_id: &str) -> bool {
     let link = format!("stash://task/{task_id}");
     markdown.match_indices(&link).any(|(at, _)| {
@@ -695,41 +688,54 @@ pub(super) fn markdown_mentions(markdown: &str, task_id: &str) -> bool {
     })
 }
 impl Store {
-    /// Notes outside Trash that mention a task, newest first. Mentions are found from note
-    /// bodies on request, so they stay correct however a note changed (edit, folder refresh,
-    /// sync) without a separate index.
+    /// Notes outside Trash that mention a task, newest first. Native notes use the
+    /// `note_task_mentions` index (avoiding full-table `notes.body` scans), while linked
+    /// Markdown notes scan `linked_notes.markdown` directly.
     pub fn task_mentions(&self, task_id: &str) -> Result<Vec<String>> {
         if !valid_record_id(task_id) {
             return Err("Invalid task ID.".into());
         }
+        let mut matches: Vec<(i64, String)> = {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT m.note_id,n.updated FROM note_task_mentions m
+                     JOIN notes n ON n.id=m.note_id
+                     WHERE m.task_id=?1 AND n.trashed_at IS NULL
+                       AND NOT EXISTS(SELECT 1 FROM linked_notes l WHERE l.note_id=m.note_id)",
+                )
+                .map_err(db_err)?;
+            let rows = stmt
+                .query_map([task_id], |r| Ok((r.get::<_, i64>(1)?, r.get::<_, String>(0)?)))
+                .map_err(db_err)?;
+            rows.collect::<std::result::Result<_, _>>().map_err(db_err)?
+        };
         // IDs contain only [A-Za-z0-9_-], so they need no LIKE escaping beyond `_`.
         let pattern = format!("%{}%", task_id.replace('_', "\\_"));
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT n.id,n.body,l.markdown FROM notes n LEFT JOIN linked_notes l ON l.note_id=n.id
-                 WHERE n.trashed_at IS NULL AND (n.body LIKE ?1 ESCAPE '\\' OR l.markdown LIKE ?1 ESCAPE '\\')
-                 ORDER BY n.updated DESC",
+                "SELECT l.note_id,n.updated,l.markdown FROM linked_notes l
+                 JOIN notes n ON n.id=l.note_id
+                 WHERE n.trashed_at IS NULL AND l.markdown LIKE ?1 ESCAPE '\\'",
             )
             .map_err(db_err)?;
         let rows = stmt
             .query_map([&pattern], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
             })
             .map_err(db_err)?;
-        let mut ids = Vec::new();
         for row in rows {
-            let (id, body, markdown) = row.map_err(db_err)?;
-            let found = match markdown {
-                Some(markdown) => markdown_mentions(&markdown, task_id),
-                None => serde_json::from_str::<Value>(&body)
-                    .map(|doc| document_mentions(&doc, task_id))
-                    .unwrap_or(false),
-            };
-            if found {
-                ids.push(id);
+            let (id, updated, markdown) = row.map_err(db_err)?;
+            if markdown_mentions(&markdown, task_id) {
+                matches.push((updated, id));
             }
         }
-        Ok(ids)
+        matches.sort_by(|a, b| b.0.cmp(&a.0));
+        Ok(matches.into_iter().map(|(_, id)| id).collect())
     }
 }

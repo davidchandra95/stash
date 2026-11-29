@@ -312,6 +312,22 @@ Use the shared classes before writing new CSS:
   read-only preview on `--bg-content` in the note typography. Restore is the primary button and
   stays disabled until an earlier version is selected.
 
+## Note status
+
+- A note has one optional status: Active, On Hold, Completed or Dropped (none by default). Each has a
+  fixed glyph (`noteStatusIcons`: play, pause, check, x circles) and tone (`noteStatuses`: blue, gold,
+  green, pink), shared by every surface. It is app metadata and is never written into Markdown files.
+- The sidebar's Status section follows Notebooks by default (a saved custom order gets it appended)
+  and uses the ordinary `.side-row` with toned icon tile and count; it hides and reorders like the
+  other sections. A status page starts new notes with that status, like a tag page.
+- The status chip is the first `.note-chips` item: a toned `.chip` (`.note-status`) when set, else a
+  `.chip-add` "Status" ghost. It opens a native or `.menu` list of the four statuses with a check
+  and, when set, Remove status. Note menus have no submenus, so the list menu shows four
+  `Status: …` rows (checked group, choosing the checked one clears it) after Quick Access.
+- Note list rows show a 12px toned status glyph before the title (after the pin), muted in the
+  selected row of the active list. Android adds a Status drawer section with the four views and a
+  Status row in the note actions sheet that opens radio rows.
+
 ## Projects and tasks
 
 - The Projects sidebar follows TickTick's order: Today (with its Overdue section), Next 7 Days,
@@ -369,8 +385,9 @@ Use the shared classes before writing new CSS:
   today is a 1.5px `--danger` line.
 - All projects is a full-width table (38px rows, sortable column headers, `--line` row dividers)
   that opens a project on click or Return. Missing values render in `--text-4`.
-- A task mention in a note is an inline chip with a `--line` outline: checkbox, title, due
-  date. A missing or deleted task uses a dashed outline and muted text. Typing `@` at the start
+- A task mention in a note is an inline chip with a `--line` outline: checkbox, title, and the
+  task row metadata (timing with calendar icon and reminder bell, repeat, subtasks, priority, and
+  tags). A missing or deleted task uses a dashed outline and muted text. Typing `@` at the start
   of a word opens a task picker built from the note-link menu rows; it shows nothing, rather than
   an empty state, when no task matches.
 - Create task (formatting toolbar, Android formatting bar, ⌘⇧T) replaces selected text with a new
@@ -378,6 +395,9 @@ Use the shared classes before writing new CSS:
   item, which becomes a bullet so it doesn't show two checkboxes, and a ticked item starts done.
   Lines with images, mentions or inline checkboxes are left alone. The mention is the link back:
   the task's "Mentioned in" lists the note. Success is silent, as with autosave.
+- `/task` opens a floating `.task-picker` popover at the caret reusing the shared smart-input field
+  (`NewTaskForm`), defaulting to Inbox (`projectId: null`). Submitting replaces `/task` with a task
+  mention followed by a space (matching `@` mentions); Escape dismisses without creating a task.
 - The task detail panel is an inspector: every field is one 28px row with a 72px label column,
   and values read as plain text until hovered (`--fill-1`, select chevrons appear) or focused.
   Hairlines separate properties, schedule, description and mentions. Boolean options use
@@ -484,7 +504,9 @@ Use the shared classes before writing new CSS:
   Without hover (touch) the chevron is always shown at reduced opacity.
 - Numbered headings show an automatic number (`1.`) in the accent color before the text, and
   the table of contents shows it too. Each level counts on its own and restarts under a higher
-  heading. The number is a widget, not text. Markdown notes can't store numbering.
+  heading. Clicking or right-clicking a heading number or numbered list marker opens a menu
+  (`components/NumberingMenu.tsx`) to continue numbering, restart at `1.`, or set a custom
+  starting value. The number is a widget, not text. Markdown notes can't store numbering.
 - Desktop editable notes show a block handle beside the block under the pointer
   (`components/BlockHandle.tsx`, `src/editor/blocks.ts`): a 44×24 chip with the block's type
   icon and a grip, left of the fold chevron. Blocks are top-level nodes and every list item.
@@ -557,13 +579,22 @@ surfaces. Don't add colors there; use the tokens.
 - **Projects** are a stack of pages: project list, project page, task page. The drawer lists them
   after Notebooks. Task rows are at least 56px with a 22px checkbox that takes taps across the
   48px target, as does the small checkbox in a task mention. Project pills and task property rows
-  open bottom sheets. Undo for a delete is a `.notice` above the keyboard.
+  open bottom sheets. Undo for a delete is a `.notice` above the keyboard. Date sheets show the
+  fields as rows over one inline calendar (the shared `DateCalendar`, with Today and Clear), not
+  the native date input. Task and habit pages end with the `Created · Edited` / `Started` line,
+  and a task with a legacy due time shows that field after its property rows. The desktop
+  resizable inspector has no phone counterpart.
   The drawer also opens Today, Next 7 Days, Summary, Completed and Trash, which use the same task
   rows with the project name; Trash rows have only Restore.
   The project list switches to a Timeline that scrolls sideways with names pinned, and a project
   to Board: snap-scrolling status columns of task rows. Moving a task between columns uses the
-  Status sheet rather than a drag, which would fight scrolling. The new-task row is the shared
+  Status sheet rather than a drag, which would fight scrolling. Task actions opened from a project's
+  list or board add Move up and Move down within the task's status group (the sheet stays open,
+  and the ends are disabled); the smart lists, ordered by date, omit them. The new-task row is the shared
   smart input; a recognized date takes its own line.
+  Saved task filters sit in a drawer Filters section after Task tags and open as a task list with
+  the one-line description under the bar. Filter actions (Edit, Duplicate, Delete with undo) are a
+  bottom sheet from the bar; New and Edit reuse the desktop dialog with 44px option chips.
 - **PDFs** are a drawer section and a page: the shared reader under the app bar. Its notes button
   opens the companion note as an ordinary note page instead of a paired pane.
 - **Drawings** open on tap in a full-screen dialog with Excalidraw's touch interface.

@@ -7,10 +7,17 @@ export type TaskSchedule =
   | { kind: 'range'; start: number; end: number; timeZone: string }
 
 const zoneListeners = new Set<() => void>()
-export const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-export const displayZone = () => {
+const zoneStorageKey = 'stash-calendar-zone'
+let cachedDeviceZone: string | null = null
+let cachedDisplayZone: string | null = null
+let zoneEventsBound = false
+
+function readDeviceZone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+}
+function readDisplayZone() {
   try {
-    const zone = localStorage.getItem('stash-calendar-zone')
+    const zone = localStorage.getItem(zoneStorageKey)
     if (zone && !/^[+-]/.test(zone)) {
       new Intl.DateTimeFormat('en', { timeZone: zone })
       return zone
@@ -20,20 +27,49 @@ export const displayZone = () => {
   }
   return deviceZone()
 }
+function refreshCachedZones() {
+  cachedDeviceZone = readDeviceZone()
+  cachedDisplayZone = readDisplayZone()
+}
+function ensureZoneEvents() {
+  if (zoneEventsBound || typeof window === 'undefined') return
+  zoneEventsBound = true
+  window.addEventListener('focus', refreshCachedZones)
+  window.addEventListener('storage', (event) => {
+    if (!event.key || event.key === zoneStorageKey) {
+      refreshCachedZones()
+      zoneListeners.forEach((listener) => listener())
+    }
+  })
+}
+export const deviceZone = () => {
+  ensureZoneEvents()
+  return (cachedDeviceZone ??= readDeviceZone())
+}
+export const displayZone = () => {
+  ensureZoneEvents()
+  return (cachedDisplayZone ??= readDisplayZone())
+}
 export function setDisplayZone(zone: string) {
   if (zone) {
     if (/^[+-]/.test(zone)) throw Error('Enter a named time zone, such as Asia/Jakarta.')
     new Intl.DateTimeFormat('en', { timeZone: zone })
   }
-  localStorage.setItem('stash-calendar-zone', zone)
+  localStorage.setItem(zoneStorageKey, zone)
+  cachedDisplayZone = zone || deviceZone()
   zoneListeners.forEach((listener) => listener())
 }
 export function subscribeDisplayZone(listener: () => void) {
+  ensureZoneEvents()
+  const onFocus = () => {
+    refreshCachedZones()
+    listener()
+  }
   zoneListeners.add(listener)
-  window.addEventListener('focus', listener)
+  window.addEventListener('focus', onFocus)
   return () => {
     zoneListeners.delete(listener)
-    window.removeEventListener('focus', listener)
+    window.removeEventListener('focus', onFocus)
   }
 }
 export const calendarDate = (value: string) => {
@@ -106,8 +142,8 @@ export type DueFields = {
   dueLinked?: boolean
   schedule?: TaskSchedule | null
 }
-export const effectiveDueDate = (task: DueFields, zone = displayZone()) =>
-  task.dueLinked && task.schedule ? scheduleDueDay(task.schedule, zone) : task.dueDate
+export const effectiveDueDate = (task: DueFields, zone?: string) =>
+  task.dueLinked && task.schedule ? scheduleDueDay(task.schedule, zone ?? displayZone()) : task.dueDate
 
 export function schedulePatch(
   task: DueFields & { dueTime?: string | null },

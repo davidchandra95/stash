@@ -24,6 +24,11 @@ it('falls back to All notes for missing, invalid, or unavailable saved sidebar v
     restoreSidebarView('tag:project', [], [{ ...notes[0], tags: ['project'], trashed: true }]),
   ).toBe('all')
 })
+it('restores a saved status view only when the status exists', () => {
+  expect(restoreSidebarView('status:onHold', [], [])).toBe('status:onHold')
+  expect(restoreSidebarView('status:finished', [], [])).toBe('all')
+  expect(restoreSidebarView('status:', [], [])).toBe('all')
+})
 it('reuses a tab, branches entries, keeps captured contexts, and keeps separate tab entries', () => {
   let state = restoreWorkspace(null, notes)
   const first = state.activeTabId!
@@ -126,7 +131,11 @@ it('restores a location in the tab showing it, its old tab, or a new tab', () =>
   // Already open elsewhere: select that tab and bring back its scope.
   state = restoreLocation(state, second, { ...location('a'), view: 'trash', query: 'x' })
   expect(state.activeTabId).toBe(first)
-  expect(currentLocation(activeTab(state)!)).toMatchObject({ noteId: 'a', view: 'trash', query: 'x' })
+  expect(currentLocation(activeTab(state)!)).toMatchObject({
+    noteId: 'a',
+    view: 'trash',
+    query: 'x',
+  })
   // Not open, old tab usable: show it there.
   state = restoreLocation(state, second, location('c'))
   expect(state.activeTabId).toBe(second)

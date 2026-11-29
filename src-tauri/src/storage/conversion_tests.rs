@@ -287,6 +287,7 @@ fn conversion_embeds_images_syncs_native_content_and_native_edits_leave_original
             title: "Native title".into(),
             notebook_ids: native.notebook_ids.clone(),
             quick_access: native.quick_access,
+            status: native.status.clone(),
             tags: native.tags.clone(),
             content: native.content.clone(),
             text: native.text.clone(),

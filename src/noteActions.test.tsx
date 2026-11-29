@@ -118,7 +118,8 @@ async function openNoteActions() {
     ),
   )
 }
-const notebooksTrigger = () => document.querySelector<HTMLElement>('.note-chips .chip-add')!
+const notebooksTrigger = () =>
+  document.querySelector<HTMLElement>('.note-chips .chip-add[data-move-note-id]')!
 async function notebooksMenu(item: 'Add to notebooks' | 'Move to another notebook') {
   const trigger = notebooksTrigger()
   expect(trigger, 'Notebooks').toBeTruthy()
@@ -177,6 +178,10 @@ it('targets inactive notes, separates Quick Access and pinning, copies links and
     'Open in new tab',
     'Pin to top',
     'Add to Quick Access',
+    'Status: Active',
+    'Status: On Hold',
+    'Status: Completed',
+    'Status: Dropped',
     'Duplicate',
     'Copy link to note',
     'Note information',
@@ -190,7 +195,7 @@ it('targets inactive notes, separates Quick Access and pinning, copies links and
     'Move down',
   ])
   const items = [...document.querySelectorAll<HTMLElement>('.menu [role="menuitem"]')]
-  expect(items).toHaveLength(14)
+  expect(items).toHaveLength(18)
   expect(
     items.every(
       (item) =>
@@ -491,7 +496,7 @@ it('switches directly between pickers and restores focus for Escape and Cancel',
   // One Notebooks menu replaces the separate Add to notebooks and Move buttons.
   expect(
     [...document.querySelectorAll('.note-chips .chip-add')].map((el) => el.textContent?.trim()),
-  ).toEqual(['Notebook'])
+  ).toEqual(['Status', 'Notebook'])
   expect(trigger.getAttribute('aria-haspopup')).toBe('menu')
   for (const item of [
     'Add to notebooks',
@@ -581,4 +586,62 @@ it('says so when no note links here', async () => {
   await vi.waitFor(() =>
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('No notes link here.'),
   )
+})
+
+it('sets, switches and clears a status from the list menu, the editor chip and the sidebar', async () => {
+  await mount()
+  const noteById = (id: string) => library.getSnapshot().notes.find((n) => n.id === id)!
+  expect(target().status ?? null).toBeNull()
+
+  await context()
+  await click('Status: Completed', 'menuitem')
+  expect(target().status).toBe('completed')
+  expect(matchesView(target(), 'status:completed')).toBe(true)
+  expect(matchesView(target(), 'status:active')).toBe(false)
+
+  // The chosen row is checked; choosing it again clears the status.
+  await context()
+  expect(find('Status: Completed', 'menuitem').querySelector('.menu-check svg')).toBeTruthy()
+  expect(find('Status: Active', 'menuitem').querySelector('.menu-check svg')).toBeNull()
+  await click('Status: Completed', 'menuitem')
+  expect(target().status).toBeNull()
+
+  await context()
+  await click('Status: On Hold', 'menuitem')
+  expect(
+    document
+      .querySelector('.note-row[data-note-id="b"] .note-row-status')
+      ?.getAttribute('aria-label'),
+  ).toBe('On Hold')
+
+  // The chip under the title of the open note.
+  const chip = document.querySelector<HTMLElement>(
+    '.note-chips .chip-add:not([data-move-note-id])',
+  )!
+  expect(chip.textContent).toBe('Status')
+  await act(async () =>
+    chip.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })),
+  )
+  await click('Dropped', 'menuitem')
+  expect(noteById('a').status).toBe('dropped')
+  expect(document.querySelector('.note-chips .note-status')?.textContent).toBe('Dropped')
+  await act(async () =>
+    document
+      .querySelector('.note-chips .note-status')!
+      .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })),
+  )
+  await click('Remove status', 'menuitem')
+  expect(noteById('a').status).toBeNull()
+
+  // The sidebar lists each status with the notes that have it.
+  const row = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('button.side-row')].find((el) =>
+      el.textContent?.startsWith(label),
+    )!
+  expect(row('On Hold').textContent).toContain('1')
+  expect(row('Active').textContent).toBe('Active')
+  await act(async () => row('On Hold').click())
+  expect(row('On Hold').getAttribute('aria-current')).toBe('page')
+  expect(document.querySelector('.note-row[data-note-id="b"]')).toBeTruthy()
+  expect(document.querySelector('.note-row[data-note-id="a"]')).toBeNull()
 })

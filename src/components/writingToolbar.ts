@@ -67,7 +67,7 @@ export const toolbarTools: ToolbarTool[] = [
   },
   { id: 'bullet', label: 'Bullet list', icon: List, listKind: 'bullet' },
   { id: 'number', label: 'Numbered list', icon: ListOrdered, listKind: 'number' },
-  { id: 'task', label: 'Checklist', icon: ListTodo, listKind: 'task' },
+  { id: 'checklist', label: 'Checklist', icon: ListTodo, listKind: 'task' },
   { id: 'checkbox', label: 'Inline checkbox', icon: SquareCheck },
   { id: 'create-task', label: 'Create task', icon: CircleCheck },
   { id: 'alignment', label: 'Alignment', icon: AlignLeft, picker: 'alignment' },
@@ -88,7 +88,7 @@ export const toolbarPriority = [
   'create-task',
   'bullet',
   'number',
-  'task',
+  'checklist',
   'link',
   'alignment',
   'table',
@@ -131,7 +131,10 @@ export function fitToolbar(
 }
 
 export function toolActive(editor: Editor, tool: ToolbarTool) {
-  if (tool.listKind) return editor.isActive('mixedListItem', { kind: tool.listKind })
+  if (tool.listKind) {
+    if (tool.listKind === 'number' && editor.isActive('heading', { numbered: true })) return true
+    return editor.isActive('mixedListItem', { kind: tool.listKind })
+  }
   if (tool.id === 'format') return !!editor.getAttributes('textStyle').color
   if (tool.id === 'sections') return editor.isActive('collapsible')
   return tool.mark ? editor.isActive(tool.mark) : false

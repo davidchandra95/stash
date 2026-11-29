@@ -12,7 +12,8 @@ import { platform } from '../platform'
 import type { Note } from '../model'
 import { initialNavigation, mobileNavigation, projectRoute } from './navigation'
 import { projectStore } from '../projects/store'
-import type { Project } from '../projects/model'
+import { today, type Project } from '../projects/model'
+import { updateTask } from '../projects/actions'
 vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
   ...(await importOriginal<typeof tauriCore>()),
   isTauri: vi.fn(() => false),
@@ -323,6 +324,37 @@ it('opens note actions from a long-press, and keeps a button for keyboard and sc
   expect(library.getSnapshot().notes.find((n) => n.id === 'Direct note')?.pinned).toBe(true)
 })
 
+it('sets a note status from its actions and lists status views in the drawer', async () => {
+  await click('Open navigation')
+  const drawer = document.querySelector<HTMLElement>('.mobile-drawer')!
+  expect(
+    [...drawer.querySelectorAll('nav[aria-label="Status"] button')].map((b) => b.textContent),
+  ).toEqual(['Active', 'On Hold', 'Completed', 'Dropped'])
+  await androidBack()
+
+  await click('Actions for Direct note')
+  expect(find('Status').textContent).toBe('StatusNone')
+  await click('Status')
+  expect(document.querySelector('.mobile-sheet h2')?.textContent).toBe('Status')
+  await act(async () =>
+    [...document.querySelectorAll<HTMLLabelElement>('.mobile-membership')]
+      .find((label) => label.textContent === 'On Hold')!
+      .querySelector('input')!
+      .click(),
+  )
+  const status = () => library.getSnapshot().notes.find((n) => n.id === 'Direct note')?.status
+  expect(status()).toBe('onHold')
+  await androidBack()
+
+  await click('Open navigation')
+  await click('On Hold1')
+  expect(document.querySelector('.mobile-app h1, .mobile-app header')?.textContent).toContain(
+    'On Hold',
+  )
+  expect(document.querySelector('[data-note-id="Direct note"]')).toBeTruthy()
+  expect(document.querySelector('[data-note-id="Nested note"]')).toBeNull()
+})
+
 it('shows the notebook beside the title, and only an icon when uncategorized', async () => {
   const note = (id: string) =>
     document.querySelector<HTMLElement>(`[data-note-id="${id}"] .mobile-note-line`)!
@@ -609,4 +641,123 @@ it('renders, toggles and opens task mentions in the mobile editor', async () => 
   )
   await androidBack()
   expect(document.querySelector('.task-ref')).toBeTruthy()
+})
+
+it('creates, edits, duplicates and deletes a task filter from the drawer, with undo', async () => {
+  const heading = () => page().querySelector('.mobile-heading-title')!.textContent
+  try {
+    await click('Open navigation')
+    expect(document.querySelector('nav[aria-label="Filters"]')?.textContent).toContain(
+      'Save tasks that match',
+    )
+    await click('New filter')
+    await setText(document.querySelector<HTMLInputElement>('#filter-name')!, 'Weekly')
+    await click('Inbox')
+    await click('Create filter')
+    expect(heading()).toBe('Weekly')
+    expect(page().querySelector('.mobile-filter-description')?.textContent).toBe(
+      'Open tasks · Inbox',
+    )
+    expect(taskRow('Renew passport')).toBeTruthy()
+
+    const field = document.querySelector<HTMLInputElement>('input[aria-label="New task"]')!
+    await setText(field, 'Pay rent')
+    await act(async () =>
+      field.form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+    )
+    await vi.waitFor(() => expect(taskRow('Pay rent')).toBeTruthy())
+
+    await click('Filter actions')
+    await click('Edit filter')
+    await setText(document.querySelector<HTMLInputElement>('#filter-name')!, 'Rent')
+    await click('Save')
+    expect(heading()).toBe('Rent')
+
+    await click('Filter actions')
+    await click('Duplicate filter')
+    expect(heading()).toBe('Rent copy')
+    expect(library.getSnapshot().appearance.taskFilters.map((f) => f.name)).toEqual([
+      'Rent',
+      'Rent copy',
+    ])
+
+    await click('Filter actions')
+    await click('Delete filter')
+    expect(heading()).toBe('Today')
+    expect(document.querySelector('.notice')?.textContent).toContain(
+      'Deleted the filter “Rent copy”.',
+    )
+    await click('Undo')
+    expect(library.getSnapshot().appearance.taskFilters.map((f) => f.name)).toEqual([
+      'Rent',
+      'Rent copy',
+    ])
+    await click('Open navigation')
+    expect(document.querySelector('nav[aria-label="Filters"]')?.textContent).toContain('Rent copy')
+  } finally {
+    const current = library.getSnapshot().appearance
+    library.setAppearance({ ...current, taskFilters: [] })
+  }
+})
+
+it('shows Created and Edited, a legacy due time only when set, and picks dates from a calendar', async () => {
+  await drawerProject('Website relaunch')
+  await openTaskRow('Write homepage copy')
+  expect(page().querySelector('.mobile-detail-footer')?.textContent).toMatch(
+    /^Created .+ · Edited .+$/,
+  )
+  expect(page().querySelector('#mobile-task-due-time')).toBeNull()
+
+  await openProp('Due')
+  expect(document.querySelector('input[type="date"]')).toBeNull()
+  await click('Today')
+  await vi.waitFor(() => expect(storedTask('Write homepage copy').dueDate).toBe(today()))
+  await click('Clear due date')
+  await vi.waitFor(() => expect(storedTask('Write homepage copy').dueDate).toBeNull())
+  await click('Start date: No date')
+  expect(document.querySelector('[aria-label="Start calendar"]')).toBeTruthy()
+  await androidBack()
+
+  updateTask(storedTask('Write homepage copy'), { dueDate: today(), dueTime: '09:30' })
+  await vi.waitFor(() =>
+    expect(page().querySelector<HTMLInputElement>('#mobile-task-due-time')?.value).toBe('09:30'),
+  )
+})
+
+it('moves a task up and down within its status group from the project task actions', async () => {
+  await drawerProject('Website relaunch')
+  const todo = () =>
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        'section[aria-label="To do"] .mobile-task-row .mobile-row-title',
+      ),
+    ].map((title) => title.textContent)
+  const before = todo()
+  expect(before.length).toBeGreaterThan(1)
+  const actions = async (title: string) =>
+    act(async () =>
+      document
+        .querySelector<HTMLButtonElement>(`button[aria-label="Actions for ${title}"]`)!
+        .click(),
+    )
+  await actions(before[0]!)
+  expect(find('Move up').disabled).toBe(true)
+  await androidBack()
+
+  await actions(before[1]!)
+  await click('Move up')
+  await vi.waitFor(() => expect(todo().slice(0, 2)).toEqual([before[1], before[0]]))
+  // The sheet stays open, so the same task can keep moving.
+  expect(find('Move up').disabled).toBe(true)
+  await click('Move down')
+  await vi.waitFor(() => expect(todo()).toEqual(before))
+})
+
+it('offers no reordering in the smart lists', async () => {
+  await drawerProject('Next 7 Days')
+  const button = document.querySelector<HTMLButtonElement>('button[aria-label^="Actions for"]')
+  expect(button).toBeTruthy()
+  await act(async () => button!.click())
+  expect(find('Move up')).toBeUndefined()
+  expect(find('Move to project')).toBeTruthy()
 })

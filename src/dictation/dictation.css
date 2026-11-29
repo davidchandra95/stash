@@ -19,7 +19,7 @@
   font-size: var(--text-md);
   transform: translateX(-50%);
 }
-.window:has(.dictation-composer) .desktop-writing-toolbar[data-placement='docked'] {
+.window.has-dictation .desktop-writing-toolbar[data-placement='docked'] {
   visibility: hidden;
 }
 .dictation-row {

@@ -10,7 +10,7 @@ import { serializeMarkdown } from '../editor/markdown'
  */
 
 const markdownMarks = new Set(['bold', 'italic', 'strike', 'code', 'link', 'bodyTag'])
-const styleAttrs = ['textAlign', 'backgroundColor', 'color', 'fontFamily', 'fontSize', 'width', 'height', 'numbered', 'colwidth']
+const styleAttrs = ['textAlign', 'backgroundColor', 'color', 'fontFamily', 'fontSize', 'width', 'height', 'numbered', 'numberStart', 'colwidth']
 
 const text = (value: string): JSONContent => ({ type: 'text', text: value })
 const inlineTypes = new Set(['text', 'hardBreak', 'noteReference', 'taskReference', 'inlineCheckbox', 'image'])

@@ -94,6 +94,8 @@ pub struct Note {
     pub trashed_at: Option<i64>,
     pub has_tasks: bool,
     pub source: Option<linked::FileSource>,
+    #[serde(default)]
+    pub status: Option<String>,
 }
 impl Note {
     fn from_summary_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
@@ -115,6 +117,7 @@ impl Note {
             document_version: row.get(9)?,
             has_tasks: row.get(10)?,
             source: None,
+            status: row.get(11)?,
         })
     }
 
@@ -139,6 +142,8 @@ pub struct SaveNote {
     pub text: String,
     pub pinned: bool,
     pub trashed: bool,
+    #[serde(default)]
+    pub status: Option<String>,
     #[serde(default)]
     pub markdown: Option<String>,
     #[serde(default)]
@@ -300,24 +305,25 @@ impl Store {
         let mut conn = Connection::open(&path).map_err(db_err)?;
         conn.busy_timeout(std::time::Duration::from_secs(3))
             .map_err(db_err)?;
-        let check: String = conn
-            .query_row("PRAGMA quick_check", [], |r| r.get(0))
-            .map_err(db_err)?;
-        if check != "ok" {
-            return Err(
-                "The library failed its integrity check. Your files have not been replaced.".into(),
-            );
-        }
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(db_err)?;
-        if version > 20 {
+        if version > 22 {
             return Err(
                 "This library needs a newer version of Stash. Your files have not been changed."
                     .into(),
             );
         }
-        if version > 0 && version < 20 {
+        if version > 0 && version < 21 {
+            let check: String = conn
+                .query_row("PRAGMA quick_check", [], |r| r.get(0))
+                .map_err(db_err)?;
+            if check != "ok" {
+                return Err(
+                    "The library failed its integrity check. Your files have not been replaced."
+                        .into(),
+                );
+            }
             let backups = dir.join("backups");
             fs::create_dir_all(&backups).map_err(db_err)?;
             let backup = backups.join(format!(
@@ -330,6 +336,10 @@ impl Store {
                 .map_err(db_err)?;
             File::open(&backup)
                 .and_then(|file| file.sync_all())
+                .map_err(db_err)?;
+        }
+        if version == 0 {
+            conn.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;")
                 .map_err(db_err)?;
         }
         if version < 4 {
@@ -402,7 +412,12 @@ impl Store {
             tx.commit().map_err(db_err)?;
         }
         conn.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;",
+            "PRAGMA journal_mode=WAL;
+             PRAGMA synchronous=NORMAL;
+             PRAGMA foreign_keys=ON;
+             PRAGMA cache_size=-32000;
+             PRAGMA temp_store=MEMORY;
+             PRAGMA journal_size_limit=67108864;",
         )
         .map_err(db_err)?;
         let mut store = Self {
@@ -465,8 +480,58 @@ impl Store {
             tx.execute_batch(include_str!("note_versions_schema.sql")).map_err(db_err)?;
             tx.commit().map_err(db_err)?;
         }
+        if version < 21 {
+            store.migrate_v21_performance()?;
+        }
+        if version < 22 {
+            let tx = store.conn.transaction().map_err(db_err)?;
+            tx.execute_batch(include_str!("note_status_schema.sql")).map_err(db_err)?;
+            tx.commit().map_err(db_err)?;
+        }
         store.recover_pdf_imports()?;
         Ok(store)
+    }
+    fn migrate_v21_performance(&mut self) -> Result<()> {
+        self.conn
+            .execute_batch("PRAGMA foreign_keys=OFF;")
+            .map_err(db_err)?;
+        let result = (|| -> Result<()> {
+            let tx = self.conn.transaction().map_err(db_err)?;
+            tx.execute_batch(include_str!("performance_schema.sql"))
+                .map_err(db_err)?;
+            let rows: Vec<(String, String)> = {
+                let mut stmt = tx
+                    .prepare(
+                        "SELECT id,body FROM notes WHERE id NOT IN(SELECT note_id FROM linked_notes)",
+                    )
+                    .map_err(db_err)?;
+                let collected = stmt
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                    .map_err(db_err)?
+                    .collect::<std::result::Result<_, _>>()
+                    .map_err(db_err)?;
+                collected
+            };
+            for (id, body) in rows {
+                if let Ok(doc) = serde_json::from_str::<Value>(&body) {
+                    replace_document_references(&tx, &id, &doc)?;
+                }
+            }
+            tx.execute_batch("PRAGMA user_version=21;")
+                .map_err(db_err)?;
+            tx.commit().map_err(db_err)
+        })();
+        let _ = self.conn.execute_batch("PRAGMA foreign_keys=ON;");
+        result?;
+        let fk_violation: Option<String> = self
+            .conn
+            .query_row("PRAGMA foreign_key_check", [], |r| r.get(0))
+            .optional()
+            .map_err(db_err)?;
+        if fk_violation.is_some() {
+            return Err("Foreign key integrity check failed after schema migration.".into());
+        }
+        Ok(())
     }
     pub(crate) fn tags_migrated(&self, id: &str) -> Result<bool> {
         self.conn
@@ -585,7 +650,7 @@ impl Store {
     }
     fn note_summaries(&self) -> Result<Vec<Note>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id,title,quick_access,plain_text,pinned,trashed_at,created,updated,revision,document_version,has_tasks
+            "SELECT id,title,quick_access,plain_text,pinned,trashed_at,created,updated,revision,document_version,has_tasks,status
              FROM notes ORDER BY updated DESC,rowid ASC",
         ).map_err(db_err)?;
         let rows = stmt.query_map([], Note::from_summary_row).map_err(db_err)?;
@@ -666,7 +731,7 @@ impl Store {
     }
     pub fn note(&self, id: &str, body: bool) -> Result<Note> {
         let mut note = self.conn.query_row(
-            "SELECT id,title,quick_access,plain_text,pinned,trashed_at,created,updated,revision,document_version,has_tasks FROM notes WHERE id=?",
+            "SELECT id,title,quick_access,plain_text,pinned,trashed_at,created,updated,revision,document_version,has_tasks,status FROM notes WHERE id=?",
             [id],
             Note::from_summary_row,
         ).map_err(db_err)?;
@@ -718,9 +783,15 @@ impl Store {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT n.id FROM notes n LEFT JOIN linked_notes l ON l.note_id=n.id
-                 WHERE n.trashed_at IS NULL AND n.id<>?1 AND (
-                   instr(coalesce(l.markdown,n.body),?1)>0
+                "SELECT nl.note_id FROM note_links nl
+                 JOIN notes n ON n.id=nl.note_id
+                 WHERE nl.target_id=?1 AND n.trashed_at IS NULL AND nl.note_id<>?1
+                   AND NOT EXISTS(SELECT 1 FROM linked_notes l WHERE l.note_id=nl.note_id)
+                 UNION
+                 SELECT l.note_id FROM linked_notes l
+                 JOIN notes n ON n.id=l.note_id
+                 WHERE n.trashed_at IS NULL AND l.note_id<>?1 AND (
+                   instr(l.markdown,?1)>0
                    OR instr(l.markdown,?2)>0 OR instr(l.markdown,?3)>0)",
             )
             .map_err(db_err)?;
@@ -741,6 +812,7 @@ impl Store {
         if input.id.is_empty() || input.operation_id.is_empty() {
             return Err("A note ID and operation ID are required.".into());
         }
+        validate_status(input.status.as_deref())?;
         if let Some(content) = &input.content {
             validate_document(content)?;
         }
@@ -779,9 +851,9 @@ impl Store {
             versions::before_body_change(tx, &input.id, next, false)?;
         }
         if current.is_some() {
-            tx.execute("UPDATE notes SET title=?1,quick_access=?2,body=coalesce(?3,body),plain_text=?4,has_tasks=coalesce(?5,has_tasks),pinned=?6,trashed_at=?7,updated=?8,revision=?9,last_op=?10 WHERE id=?11",params![input.title,input.quick_access,body,input.text,tasks,input.pinned,trashed_at,timestamp,revision+1,input.operation_id,input.id]).map_err(db_err)?;
+            tx.execute("UPDATE notes SET title=?1,quick_access=?2,body=coalesce(?3,body),plain_text=?4,has_tasks=coalesce(?5,has_tasks),pinned=?6,trashed_at=?7,updated=?8,revision=?9,last_op=?10,status=?12 WHERE id=?11",params![input.title,input.quick_access,body,input.text,tasks,input.pinned,trashed_at,timestamp,revision+1,input.operation_id,input.id,input.status]).map_err(db_err)?;
         } else {
-            tx.execute("INSERT INTO notes(id,title,quick_access,body,plain_text,has_tasks,pinned,trashed_at,created,updated,revision,last_op) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,1,?10)",params![input.id,input.title,input.quick_access,body,input.text,tasks,input.pinned,trashed_at,timestamp,input.operation_id]).map_err(db_err)?;
+            tx.execute("INSERT INTO notes(id,title,quick_access,body,plain_text,has_tasks,pinned,trashed_at,created,updated,revision,last_op,status) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,1,?10,?11)",params![input.id,input.title,input.quick_access,body,input.text,tasks,input.pinned,trashed_at,timestamp,input.operation_id,input.status]).map_err(db_err)?;
         }
         tx.execute("DELETE FROM note_notebooks WHERE note_id=?", [&input.id])
             .map_err(db_err)?;
@@ -792,34 +864,36 @@ impl Store {
             )
             .map_err(db_err)?;
         }
-        tx.execute("DELETE FROM note_tags WHERE note_id=?", [&input.id])
-            .map_err(db_err)?;
-        let tags = if let Some(markdown) = &input.markdown {
-            markdown_tags(markdown)
-        } else if let Some(markdown) = tx
-            .query_row(
-                "SELECT markdown FROM linked_notes WHERE note_id=?",
-                [&input.id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(db_err)?
-        {
-            markdown_tags(&markdown)
-        } else {
-            let body: String = tx
-                .query_row("SELECT body FROM notes WHERE id=?", [&input.id], |row| {
-                    row.get(0)
-                })
+        if let Some(markdown) = &input.markdown {
+            tx.execute("DELETE FROM note_tags WHERE note_id=?", [&input.id])
                 .map_err(db_err)?;
-            document_tags(&serde_json::from_str::<Value>(&body).map_err(db_err)?)
-        };
-        for tag in tags {
-            tx.execute(
-                "INSERT OR IGNORE INTO note_tags(note_id,tag) VALUES(?,?)",
-                params![input.id, tag],
-            )
-            .map_err(db_err)?;
+            for tag in markdown_tags(markdown) {
+                tx.execute(
+                    "INSERT OR IGNORE INTO note_tags(note_id,tag) VALUES(?,?)",
+                    params![input.id, tag],
+                )
+                .map_err(db_err)?;
+            }
+        } else if let Some(content) = &input.content {
+            let linked: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM linked_notes WHERE note_id=?)",
+                    [&input.id],
+                    |row| row.get(0),
+                )
+                .map_err(db_err)?;
+            if !linked {
+                tx.execute("DELETE FROM note_tags WHERE note_id=?", [&input.id])
+                    .map_err(db_err)?;
+                for tag in document_tags(content) {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO note_tags(note_id,tag) VALUES(?,?)",
+                        params![input.id, tag],
+                    )
+                    .map_err(db_err)?;
+                }
+                replace_document_references(tx, &input.id, content)?;
+            }
         }
         Ok(Saved { revision: revision + 1, updated: timestamp })
     }
@@ -828,6 +902,11 @@ impl Store {
         if input.operation_id.is_empty() {
             return Err("A settings operation ID is required.".into());
         }
+        let existing_books: HashMap<String, (String, String, String)> = self
+            .notebooks()?
+            .into_iter()
+            .map(|b| (b.id, (b.name, b.color, b.icon)))
+            .collect();
         self.validate_notebooks(&input.notebooks)?;
         let tx = self.conn.transaction().map_err(db_err)?;
         let current: Option<(i64, String)> = tx
@@ -859,6 +938,14 @@ impl Store {
             }
             if !valid_notebook_icon(&book.icon) {
                 return Err("That notebook icon is not supported.".into());
+            }
+            if existing_books
+                .get(&book.id)
+                .is_some_and(|(name, color, icon)| {
+                    name == &book.name && color == &book.color && icon == &book.icon
+                })
+            {
+                continue;
             }
             tx.execute("INSERT INTO notebooks(id,name,color,icon,parent_id) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET name=excluded.name,color=excluded.color,icon=excluded.icon",params![book.id,book.name,book.color,book.icon,book.parent_id]).map_err(db_err)?;
         }
@@ -982,31 +1069,36 @@ impl Store {
         affected.sort();
         affected.dedup();
 
+        let mut native_to_trash = Vec::new();
         if input.delete_notes {
             for note_id in &affected {
-                let current = self.note(note_id, true)?;
-                let notebook_ids = current
-                    .notebook_ids
-                    .iter()
-                    .filter(|id| !removed_set.contains(id.as_str()))
-                    .cloned()
-                    .collect();
-                let source = current.source.as_ref();
-                self.save_note(&SaveNote {
-                    id: current.id.clone(),
-                    title: current.title.clone(),
-                    notebook_ids,
-                    quick_access: current.quick_access,
-                    tags: current.tags.clone(),
-                    content: current.content.clone(),
-                    text: current.text.clone(),
-                    pinned: current.pinned,
-                    trashed: true,
-                    markdown: None,
-                    expected_fingerprint: source.map(|value| value.fingerprint.clone()),
-                    expected_revision: current.revision,
-                    operation_id: format!("{}:{}", input.operation_id, current.id),
-                })?;
+                if let Some(source) = self.file_source(note_id, false)? {
+                    let current = self.note(note_id, false)?;
+                    let notebook_ids = current
+                        .notebook_ids
+                        .iter()
+                        .filter(|id| !removed_set.contains(id.as_str()))
+                        .cloned()
+                        .collect();
+                    self.save_note(&SaveNote {
+                        id: current.id.clone(),
+                        title: current.title.clone(),
+                        notebook_ids,
+                        quick_access: current.quick_access,
+                        tags: current.tags.clone(),
+                        content: None,
+                        text: current.text.clone(),
+                        pinned: current.pinned,
+                        trashed: true,
+                        status: current.status.clone(),
+                        markdown: None,
+                        expected_fingerprint: Some(source.fingerprint),
+                        expected_revision: current.revision,
+                        operation_id: format!("{}:{}", input.operation_id, current.id),
+                    })?;
+                } else {
+                    native_to_trash.push(note_id.clone());
+                }
             }
         }
 
@@ -1028,11 +1120,20 @@ impl Store {
             tx.execute("DELETE FROM note_notebooks WHERE notebook_id=?", [book_id])
                 .map_err(db_err)?;
         }
-        if !input.delete_notes {
+        let timestamp = now();
+        if input.delete_notes {
+            for note_id in &native_to_trash {
+                tx.execute(
+                    "UPDATE notes SET trashed_at=coalesce(trashed_at,?1),updated=?1,revision=revision+1,last_op=?2 WHERE id=?3",
+                    params![timestamp, format!("{}:{}", input.operation_id, note_id), note_id],
+                )
+                .map_err(db_err)?;
+            }
+        } else {
             for note_id in &affected {
                 tx.execute(
                     "UPDATE notes SET updated=?,revision=revision+1,last_op=? WHERE id=?",
-                    params![now(), format!("{}:note", input.operation_id), note_id],
+                    params![timestamp, format!("{}:note", input.operation_id), note_id],
                 )
                 .map_err(db_err)?;
             }
@@ -1045,6 +1146,14 @@ impl Store {
         self.library()
     }
 }
+/// The statuses a note can have; `None` is no status.
+const NOTE_STATUSES: [&str; 4] = ["active", "onHold", "completed", "dropped"];
+fn validate_status(status: Option<&str>) -> Result<()> {
+    match status {
+        Some(value) if !NOTE_STATUSES.contains(&value) => Err(format!("Unknown note status: {value}")),
+        _ => Ok(()),
+    }
+}
 fn has_tasks(value: &Value) -> bool {
     value.get("type").and_then(Value::as_str) == Some("inlineCheckbox")
         || value.pointer("/attrs/kind").and_then(Value::as_str) == Some("task")
@@ -1052,6 +1161,79 @@ fn has_tasks(value: &Value) -> bool {
             .get("content")
             .and_then(Value::as_array)
             .is_some_and(|children| children.iter().any(has_tasks))
+}
+pub(super) fn extract_document_references(
+    value: &Value,
+    note_links: &mut std::collections::BTreeSet<String>,
+    task_mentions: &mut std::collections::BTreeSet<String>,
+) {
+    if let Some(kind) = value.get("type").and_then(Value::as_str) {
+        if kind == "noteReference" {
+            if let Some(id) = value.pointer("/attrs/noteId").and_then(Value::as_str) {
+                if !id.is_empty() {
+                    note_links.insert(id.to_owned());
+                }
+            }
+        } else if kind == "taskReference" {
+            if let Some(id) = value.pointer("/attrs/taskId").and_then(Value::as_str) {
+                if !id.is_empty() {
+                    task_mentions.insert(id.to_owned());
+                }
+            }
+        }
+    }
+    if let Some(marks) = value.get("marks").and_then(Value::as_array) {
+        for mark in marks {
+            if mark.get("type").and_then(Value::as_str) == Some("link") {
+                if let Some(href) = mark.pointer("/attrs/href").and_then(Value::as_str) {
+                    if let Some(rest) = href.strip_prefix("upnote2://note/") {
+                        let id = rest.split(['?', '#']).next().unwrap_or(rest);
+                        if !id.is_empty() {
+                            note_links.insert(id.to_owned());
+                        }
+                    } else if let Some(rest) = href.strip_prefix("stash://task/") {
+                        let id = rest.split(['?', '#']).next().unwrap_or(rest);
+                        if !id.is_empty() {
+                            task_mentions.insert(id.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(children) = value.get("content").and_then(Value::as_array) {
+        for child in children {
+            extract_document_references(child, note_links, task_mentions);
+        }
+    }
+}
+pub(super) fn replace_document_references(
+    tx: &Connection,
+    note_id: &str,
+    content: &Value,
+) -> Result<()> {
+    let mut links = std::collections::BTreeSet::new();
+    let mut tasks = std::collections::BTreeSet::new();
+    extract_document_references(content, &mut links, &mut tasks);
+    tx.execute("DELETE FROM note_links WHERE note_id=?", [note_id])
+        .map_err(db_err)?;
+    for target_id in links {
+        tx.execute(
+            "INSERT OR IGNORE INTO note_links(note_id,target_id) VALUES(?,?)",
+            params![note_id, target_id],
+        )
+        .map_err(db_err)?;
+    }
+    tx.execute("DELETE FROM note_task_mentions WHERE note_id=?", [note_id])
+        .map_err(db_err)?;
+    for task_id in tasks {
+        tx.execute(
+            "INSERT OR IGNORE INTO note_task_mentions(note_id,task_id) VALUES(?,?)",
+            params![note_id, task_id],
+        )
+        .map_err(db_err)?;
+    }
+    Ok(())
 }
 /// Matches JavaScript's encodeURIComponent, which writes relative file links.
 fn encode_uri_component(text: &str) -> String {

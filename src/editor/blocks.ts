@@ -20,7 +20,7 @@ export type BlockKind =
   | 'h6'
   | 'bullet'
   | 'number'
-  | 'task'
+  | 'checklist'
   | 'quote'
   | 'code'
   | 'table'
@@ -28,7 +28,9 @@ export type BlockKind =
   | 'section'
   | 'drawing'
   | 'block'
-export const listKinds = ['bullet', 'number', 'task'] as const
+export const listKinds = ['bullet', 'number', 'checklist'] as const
+const listKindOf = (kind?: string): BlockKind =>
+  kind === 'task' ? 'checklist' : ((kind as BlockKind | undefined) ?? 'bullet')
 
 export function blockAt(doc: ProseMirrorNode, pos: number): Block | null {
   const $pos = doc.resolve(Math.max(0, Math.min(pos, doc.content.size)))
@@ -76,7 +78,7 @@ export function blockAtElement(view: EditorView, element: Element): Block | null
 
 export function blockKind(block: Block): BlockKind {
   const { node } = block
-  if (block.listItem) return node.attrs.kind ?? 'bullet'
+  if (block.listItem) return listKindOf(node.attrs.kind)
   switch (node.type.name) {
     case 'paragraph':
       return 'paragraph'
@@ -95,7 +97,7 @@ export function blockKind(block: Block): BlockKind {
     case 'drawing':
       return 'drawing'
     case 'mixedList':
-      return node.firstChild?.attrs.kind ?? 'bullet'
+      return listKindOf(node.firstChild?.attrs.kind)
     default:
       return 'block'
   }
@@ -130,7 +132,12 @@ export function turnBlockInto(editor: Editor, block: Block, id: string) {
   }
   selectBlockText(editor, block)
   // A list item becomes plain text first, then takes the new type.
-  if (block.listItem && !listKinds.includes(id as (typeof listKinds)[number])) {
+  // Heading commands unwrap list items themselves so numbered items keep their numbering.
+  if (
+    block.listItem &&
+    !listKinds.includes(id as (typeof listKinds)[number]) &&
+    !/^h\d$/.test(id)
+  ) {
     if (!runCommand(editor, kind)) return false
     if (id === 'paragraph') return true
   }
@@ -256,7 +263,7 @@ export function insertBlockBelow(editor: Editor, block: Block, id: string) {
   if (block.listItem && listKinds.includes(id as (typeof listKinds)[number])) {
     const at = block.pos + block.node.nodeSize
     const item = state.schema.nodes.mixedListItem.create(
-      { ...block.node.attrs, kind: id, checked: false },
+      { ...block.node.attrs, kind: id === 'checklist' ? 'task' : id, checked: false },
       state.schema.nodes.paragraph.create(),
     )
     const tr = state.tr.insert(at, item)
@@ -297,7 +304,10 @@ export const BlockHighlight = Extension.create({
         props: {
           decorations(state) {
             const pos = highlightKey.getState(state)
-            const node = pos === null || pos === undefined ? null : state.doc.nodeAt(pos)
+            const node =
+              pos === null || pos === undefined || pos < 0 || pos >= state.doc.content.size
+                ? null
+                : state.doc.nodeAt(pos)
             if (pos === null || pos === undefined || !node) return null
             return DecorationSet.create(state.doc, [
               Decoration.node(pos, pos + node.nodeSize, { class: 'block-highlighted' }),

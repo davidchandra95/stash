@@ -84,7 +84,7 @@ export const shortcutCommands: ShortcutCommand[] = [
     ['paragraph', 'Normal paragraph', 'Change the current block to normal text.', 'Mod+Alt+0'],
     ['bullet', 'Bullet list', 'Change the current list to bullets.', 'Mod+7'],
     ['number', 'Numbered list', 'Change the current list to numbers.', 'Mod+8'],
-    ['task', 'Checklist', 'Change the current list to a checklist.', 'Mod+9'],
+    ['checklist', 'Checklist', 'Change the current list to a checklist.', 'Mod+9'],
     [
       'create-task',
       'Create task',
@@ -253,9 +253,15 @@ const supportedBinding =
   /^(?:(?:Mod|Ctrl|Alt|Meta|Shift)\+)+(?:[a-z0-9.,\[\]\/\\;'`=\-]|Enter|Tab|Space|Backspace|Delete|Escape|Arrow(?:Left|Right|Up|Down)|Home|End|PageUp|PageDown|F\d{1,2})$/
 export function normalizeOverrides(value: unknown): ShortcutOverrides {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const raw = value as ShortcutOverrides
   const result: ShortcutOverrides = {}
   for (const c of shortcutCommands) {
-    const key = (value as ShortcutOverrides)[c.id]
+    // Migrate persisted Checklist shortcut overrides from the old 'task' ID.
+    const key = Object.hasOwn(raw, c.id)
+      ? raw[c.id]
+      : c.id === 'checklist' && Object.hasOwn(raw, 'task')
+        ? raw.task
+        : undefined
     if (key === null || (typeof key === 'string' && supportedBinding.test(key))) result[c.id] = key
   }
   // A newly added default must not take an existing customized shortcut away.

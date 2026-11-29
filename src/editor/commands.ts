@@ -3,6 +3,7 @@ import { isMarkdownEditor, markdownCommandAllowed } from './markdownContext'
 import { CommandManager } from '@tiptap/core'
 import { slashExtraCommands } from './slashOptions'
 import { requestDatePicker } from './datePicker'
+import { requestTaskPicker } from './taskPicker'
 import type { Editor, ChainedCommands } from '@tiptap/core'
 export interface WritingCommand {
   id: string
@@ -50,7 +51,7 @@ const writingCommands: WritingCommand[] = [
   ...([1, 2, 3, 4, 5, 6] as const).map((level) => ({
     id: `h${level}`,
     label: `Heading ${level}`,
-    run: (c: ChainedCommands) => c.setHeading({ level }),
+    run: (c: ChainedCommands) => c.setHeadingBlock(level),
   })),
   {
     id: 'heading-number',
@@ -60,8 +61,9 @@ const writingCommands: WritingCommand[] = [
   },
   { id: 'bullet', label: 'Bullet list', run: (c) => c.toggleListKind('bullet') },
   { id: 'number', label: 'Numbered list', run: (c) => c.toggleListKind('number') },
-  { id: 'task', label: 'Checklist', run: (c) => c.toggleListKind('task') },
+  { id: 'checklist', label: 'Checklist', run: (c) => c.toggleListKind('task') },
   { id: 'create-task', label: 'Create task', slash: false, run: (c) => c.createTaskFromSelection() },
+  { id: 'task', label: 'Task', panel: true, keywords: 'new task create todo', run: (c) => c },
   { id: 'quote', label: 'Quote', run: (c) => c.toggleBlockquote() },
   {
     id: 'table',
@@ -136,6 +138,7 @@ export function runCommand(editor: Editor, id: string, range?: { from: number; t
   const command = commands.find((c) => c.id === id)
   if (!command) return false
   if (id === 'date') return requestDatePicker(editor, range ?? editor.state.selection, 'manual')
+  if (id === 'task') return requestTaskPicker(editor, range ?? editor.state.selection)
   if (command.panel) {
     editor.view.dom.dispatchEvent(new CustomEvent('writing-panel', { detail: { id, range } }))
     return true

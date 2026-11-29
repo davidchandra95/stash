@@ -65,12 +65,12 @@ export function slashCatalog(inTable = false): SlashEntry[] {
       'lists',
       'List',
       [
-        leaf('task', 'Checklist', 'task'),
+        leaf('checklist', 'Checklist', 'checklist'),
         leaf('bullet', 'Bullet List', 'bullet'),
         leaf('number', 'Number List', 'number'),
         leaf('indent'),
         leaf('outdent'),
-        leaf('checkbox', 'Inline checkbox', 'task'),
+        leaf('checkbox', 'Inline checkbox', 'checklist'),
       ],
       'bullet',
     ),
@@ -96,6 +96,7 @@ export function slashCatalog(inTable = false): SlashEntry[] {
       'table',
     ),
     leaf('date', 'Date', 'date'),
+    { ...leaf('task', 'Task', 'task'), keywords: 'new task create todo' },
     group(
       'today',
       'Today',

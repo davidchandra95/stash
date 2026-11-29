@@ -9,7 +9,11 @@ import { attachDomTooltip } from '../components/AppTooltip'
 import { noteLinkContext, validNoteId } from './noteReferences'
 import { projectStore } from '../projects/store'
 import { createInboxTasks, toggleTask } from '../projects/actions'
-import { dueState, formatTaskDue, type Task } from '../projects/model'
+import { dueState, formatTaskTiming, priorities, type Task } from '../projects/model'
+import { hasUpcomingReminder } from '../projects/reminders'
+import { formatRepeat } from '../projects/repeat'
+import { checklistProgress } from '../projects/checklist'
+import { tagTone } from '../tags'
 
 /**
  * A mention of a task. The note stores only the task ID (plus a title for when the task isn't
@@ -141,6 +145,20 @@ declare module '@tiptap/core' {
 
 const checkIcon =
   '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>'
+const calendarIcon =
+  '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>'
+const bellIcon =
+  '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>'
+const repeatIcon =
+  '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>'
+const listChecksIcon =
+  '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></svg>'
+
+function svgElement(markup: string) {
+  const template = document.createElement('template')
+  template.innerHTML = markup
+  return template.content.firstElementChild!
+}
 export const taskReferenceKey = new PluginKey('taskReferences')
 export const TaskReference = Node.create({
   name: 'taskReference',
@@ -234,7 +252,18 @@ export const TaskReference = Node.create({
       meta.className = 'task-ref-meta'
       dom.append(check, title, meta)
       const tooltip = attachDomTooltip(title)
+      let metaTooltips: ReturnType<typeof attachDomTooltip>[] = []
+      const clearMetaTooltips = () => {
+        metaTooltips.forEach((item) => item.destroy())
+        metaTooltips = []
+      }
+      const addMetaTooltip = (element: HTMLElement, label: string) => {
+        const tip = attachDomTooltip(element)
+        tip.update(label)
+        metaTooltips.push(tip)
+      }
       const refresh = () => {
+        clearMetaTooltips()
         const { task, ready } = findTask(current.attrs.taskId)
         const missing = ready && (!task || task.deletedAt !== null)
         const label = task?.title || current.attrs.fallbackTitle || 'Task'
@@ -246,16 +275,96 @@ export const TaskReference = Node.create({
         check.setAttribute('aria-label', `${task?.status === 'done' ? 'Reopen' : 'Complete'} “${label}”`)
         check.innerHTML = task?.status === 'done' ? checkIcon : ''
         title.textContent = label
-        const due = task && !missing && effectiveDueDate(task) ? dueState(task) : 'none'
-        meta.textContent = missing
-          ? task
-            ? 'Deleted task'
-            : 'Task not found'
-          : (task && effectiveDueDate(task))
-            ? formatTaskDue(task)
-            : ''
-        meta.className = `task-ref-meta is-${missing ? 'missing' : due}`
-        meta.hidden = !meta.textContent
+        meta.replaceChildren()
+        if (missing) {
+          meta.className = 'task-ref-meta is-missing'
+          meta.textContent = task ? 'Deleted task' : 'Task not found'
+          meta.hidden = false
+        } else if (task) {
+          meta.className = 'task-ref-meta'
+          if (effectiveDueDate(task) || task.schedule) {
+            const timing = formatTaskTiming(task)
+            if (timing) {
+              const due = document.createElement('span')
+              due.className = `task-due is-${dueState(task)}`
+              due.append(svgElement(calendarIcon), document.createTextNode(timing))
+              if (hasUpcomingReminder(task)) {
+                const reminder = document.createElement('span')
+                reminder.className = 'task-reminder-mark'
+                reminder.setAttribute('role', 'img')
+                reminder.setAttribute('aria-label', 'Reminder set')
+                reminder.append(svgElement(bellIcon))
+                due.append(reminder)
+              }
+              meta.append(due)
+            }
+          }
+          if (task.repeat) {
+            const repeatLabel = `Repeats: ${formatRepeat(task.repeat)}`
+            const repeat = document.createElement('span')
+            repeat.className = 'task-due'
+            repeat.setAttribute('role', 'img')
+            repeat.setAttribute('aria-label', repeatLabel)
+            repeat.append(svgElement(repeatIcon))
+            addMetaTooltip(repeat, repeatLabel)
+            meta.append(repeat)
+          }
+          const { done, total } = checklistProgress(task)
+          if (total > 0) {
+            const subtaskLabel = `${done} of ${total} subtasks done`
+            const subtasks = document.createElement('span')
+            subtasks.className = `task-due task-subtasks${done === total ? ' is-complete' : ''}`
+            subtasks.setAttribute('role', 'img')
+            subtasks.setAttribute('aria-label', subtaskLabel)
+            subtasks.append(svgElement(listChecksIcon), document.createTextNode(`${done}/${total}`))
+            addMetaTooltip(subtasks, subtaskLabel)
+            meta.append(subtasks)
+          }
+          if (task.priority > 0) {
+            const priorityLabel = `${priorities[task.priority].label} priority`
+            const priority = document.createElement('span')
+            priority.className = 'task-priority'
+            priority.setAttribute('role', 'img')
+            priority.setAttribute('aria-label', priorityLabel)
+            const bars = document.createElement('span')
+            bars.className = 'priority-bars'
+            bars.dataset.priority = String(task.priority)
+            bars.setAttribute('aria-hidden', 'true')
+            bars.append(
+              document.createElement('i'),
+              document.createElement('i'),
+              document.createElement('i'),
+            )
+            priority.append(bars)
+            addMetaTooltip(priority, priorityLabel)
+            meta.append(priority)
+          }
+          const tags = task.tags ?? []
+          if (tags.length) {
+            const tagGroup = document.createElement('span')
+            tagGroup.className = 'task-tags'
+            tagGroup.title = tags.map((tag) => `#${tag}`).join(' ')
+            tags.slice(0, 2).forEach((tag) => {
+              const chip = document.createElement('span')
+              chip.className = 'chip'
+              chip.dataset.tone = tagTone(tag)
+              chip.dataset.tag = tag
+              chip.textContent = `#${tag}`
+              tagGroup.append(chip)
+            })
+            if (tags.length > 2) {
+              const more = document.createElement('span')
+              more.className = 'chip'
+              more.textContent = `+${tags.length - 2}`
+              tagGroup.append(more)
+            }
+            meta.append(tagGroup)
+          }
+          meta.hidden = !meta.childNodes.length
+        } else {
+          meta.className = 'task-ref-meta'
+          meta.hidden = true
+        }
         tooltip.update(missing ? label : `Open task: ${label}`)
       }
       check.onmousedown = (event) => event.preventDefault()
@@ -297,6 +406,7 @@ export const TaskReference = Node.create({
         destroy: () => {
           unsubscribe()
           unsubscribeZone()
+          clearMetaTooltips()
           tooltip.destroy()
         },
       }
@@ -323,8 +433,9 @@ export const TaskReference = Node.create({
       editor.view.dom.removeAttribute('aria-controls')
     }
     const position = () => {
+      if (!menu || menu.hidden) return
       const m = match()
-      if (!m || !menu || menu.hidden) return
+      if (!m) return
       const rect = editor.view.coordsAtPos(m.from)
       menu.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - menu.offsetWidth - 8))}px`
       menu.style.top = `${Math.max(8, rect.bottom + menu.offsetHeight + 8 < innerHeight ? rect.bottom + 5 : rect.top - menu.offsetHeight - 5)}px`
@@ -402,7 +513,7 @@ export const TaskReference = Node.create({
       })
       editor.view.dom.setAttribute('aria-controls', menu.id)
       editor.view.dom.setAttribute('aria-activedescendant', `${menu.id}-${selected}`)
-      menu.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })
+      menu.querySelector('[aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' })
       position()
     }
     return [
