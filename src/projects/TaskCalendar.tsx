@@ -23,6 +23,7 @@ import {
   Plus,
 } from '../icons'
 import AppTooltip from '../components/AppTooltip'
+import CalendarViewSheet from '../mobile/CalendarViewSheet'
 import { DateCalendar } from '../components/DateField'
 import { notebookColorValue } from '../notebookColors'
 import { moveDueMarker, saveTaskSchedule, toggleTask, type Notify } from './actions'
@@ -78,31 +79,35 @@ const viewNames: [CalendarView, string, string][] = [
 ]
 const spanLimits = { days: [2, 14], weeks: [2, 8] } as const
 const spanLabel = (count: number, unit: 'Day' | 'Week') => `${count} ${unit}s`
-const readView = (): CalendarView => {
+// The phone keeps its own view and span so the two apps never change each other's.
+const viewKey = (mobile: boolean) => (mobile ? 'stash-calendar-view-mobile' : 'stash-calendar-view')
+const spanKey = (mobile: boolean) => (mobile ? 'stash-calendar-span-mobile' : 'stash-calendar-span')
+const readView = (mobile: boolean): CalendarView => {
   try {
-    const saved = localStorage.getItem('stash-calendar-view')
+    const saved = localStorage.getItem(viewKey(mobile))
     if (saved === 'three') return 'days'
-    if (saved === 'day' || saved === 'days' || saved === 'weeks') return saved
-    if (saved === 'month' || saved === 'year' || saved === 'agenda') return saved
+    if (saved === 'day' || saved === 'days') return saved
+    if (saved === 'week' || saved === 'month' || saved === 'year' || saved === 'agenda') return saved
+    if (saved === 'weeks' && !mobile) return saved
   } catch {
-    /* Use the week. */
+    /* Use the default. */
   }
-  return 'week'
+  return mobile ? 'day' : 'week'
 }
-const readSpans = (): CalendarSpans => {
+const readSpans = (mobile: boolean): CalendarSpans => {
   try {
-    const saved = JSON.parse(localStorage.getItem('stash-calendar-span') ?? '{}')
+    const saved = JSON.parse(localStorage.getItem(spanKey(mobile)) ?? '{}')
     const count = (value: unknown, [low, high]: readonly [number, number], fallback: number) =>
       Number.isInteger(value) && (value as number) >= low && (value as number) <= high
         ? (value as number)
         : fallback
-    const legacy = localStorage.getItem('stash-calendar-view') === 'three'
+    const legacy = localStorage.getItem(viewKey(mobile)) === 'three'
     return {
-      days: count(saved.days, spanLimits.days, legacy ? 3 : 5),
+      days: count(saved.days, spanLimits.days, legacy || mobile ? 3 : 5),
       weeks: count(saved.weeks, spanLimits.weeks, 2),
     }
   } catch {
-    return { days: 5, weeks: 2 }
+    return { days: mobile ? 3 : 5, weeks: 2 }
   }
 }
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -148,12 +153,9 @@ export default function TaskCalendar({
   const [options, setOptions] = useState(readCalendarOptions)
   // Each half-hour slot is at least 48px tall on touch screens.
   const zoom = options.zoom + (mobile ? 56 : 0)
-  const [mode, setMode] = useState<CalendarView>(() => (mobile ? 'day' : readView()))
-  const [storedSpans, setSpans] = useState(readSpans)
-  const spans = useMemo(
-    () => (mobile ? { ...storedSpans, days: 3 } : storedSpans),
-    [mobile, storedSpans],
-  )
+  const [mode, setMode] = useState<CalendarView>(() => readView(mobile))
+  const [spans, setSpans] = useState(() => readSpans(mobile))
+  const [viewOpen, setViewOpen] = useState(false)
   const [jumpOpen, setJumpOpen] = useState(false)
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [arrange, setArrange] = useState(false)
@@ -174,6 +176,11 @@ export default function TaskCalendar({
   const scroll = useRef<HTMLDivElement>(null)
   const overflowList = useRef<HTMLDivElement>(null)
   const cancelGesture = useRef<(() => void) | null>(null)
+  // Touch: a finger resting on the grid, waiting to become a gesture; and the scroll lock a lifted gesture holds.
+  const cancelHold = useRef<(() => void) | null>(null)
+  const unlockTouch = useRef<(() => void) | null>(null)
+  // The block a long press left selected for resizing by its handles.
+  const [armedId, setArmedId] = useState<string | null>(null)
   const dragging = useRef<DragData | null>(null)
   const draftRef = useRef<HTMLButtonElement>(null)
   const draftTrigger = useRef<HTMLElement | null>(null)
@@ -223,23 +230,23 @@ export default function TaskCalendar({
       clearInterval(timer)
       window.removeEventListener('focus', refresh)
       cancelGesture.current?.()
+      cancelHold.current?.()
     }
   }, [])
   useEffect(() => {
-    if (mobile) return
     try {
-      localStorage.setItem('stash-calendar-view', mode)
+      localStorage.setItem(viewKey(mobile), mode)
     } catch {
       /* Session still works. */
     }
   }, [mode, mobile])
   useEffect(() => {
     try {
-      localStorage.setItem('stash-calendar-span', JSON.stringify(storedSpans))
+      localStorage.setItem(spanKey(mobile), JSON.stringify(spans))
     } catch {
       /* Session still works. */
     }
-  }, [storedSpans])
+  }, [spans, mobile])
   useEffect(() => setError(''), [start, daysCount])
   // Now, a third of the way down, when it's on screen; otherwise the start of a working day.
   const scrollToNow = (visible: boolean) => {
@@ -433,27 +440,38 @@ export default function TaskCalendar({
     if (!box || !header) return 0
     return y < header.bottom + edgeScrollZone ? -1 : y > box.bottom - edgeScrollZone ? 1 : 0
   }
+  const edgeScrollSideways = (x: number) => {
+    const box = scroll.current?.getBoundingClientRect()
+    if (!box) return 0
+    // The hours column takes the first 52px.
+    return x < box.left + 52 + edgeScrollZone ? -1 : x > box.right - edgeScrollZone ? 1 : 0
+  }
   // A gesture is temporary until release. Escape, pointer cancellation and unmount never save.
+  // `timed` may depend on where the pointer is, for a block that can land in the grid or the all-day row.
   const gesture = (
     x: number,
     y: number,
-    timed: boolean,
-    update: (end: Located) => void,
-    commit: (end: Located, moved: boolean) => void,
+    timed: boolean | ((x: number, y: number) => boolean),
+    update: (end: Located, point: { x: number; y: number }) => void,
+    commit: (end: Located, moved: boolean, point: { x: number; y: number }) => void,
   ) => {
     cancelGesture.current?.()
-    let end = locate(x, y, timed)
+    const isTimed = (px: number, py: number) => (typeof timed === 'function' ? timed(px, py) : timed)
+    let end = locate(x, y, isTimed(x, y))
     let moved = false
     let last = { x, y }
     let frame = 0
     const refresh = () => {
-      end = locate(last.x, last.y, timed) ?? end
-      if (end && moved) update(end)
+      end = locate(last.x, last.y, isTimed(last.x, last.y)) ?? end
+      if (end && moved) update(end, last)
     }
     const tick = () => {
-      const step = timed && moved ? edgeScrollStep(last.y) : 0
-      if (step && scroll.current) {
+      const step = moved && isTimed(last.x, last.y) ? edgeScrollStep(last.y) : 0
+      // Week and long Multi-Day ranges scroll sideways on a phone; the hours column stays put.
+      const sideways = mobile && moved ? edgeScrollSideways(last.x) : 0
+      if ((step || sideways) && scroll.current) {
         scroll.current.scrollTop += step * 8
+        scroll.current.scrollLeft += sideways * 10
         refresh()
       }
       frame = requestAnimationFrame(tick)
@@ -470,14 +488,17 @@ export default function TaskCalendar({
       window.removeEventListener('pointercancel', cancel)
       window.removeEventListener('keydown', key)
       cancelGesture.current = null
+      dragging.current = null
+      unlockTouch.current?.()
       showGhost(null)
       setDraggingId(null)
     }
     const cancel = () => cleanup()
     const up = (event: PointerEvent) => {
-      const released = locate(event.clientX, event.clientY, timed)
+      const point = { x: event.clientX, y: event.clientY }
+      const released = locate(point.x, point.y, isTimed(point.x, point.y))
       cleanup()
-      if (released) commit(released, moved)
+      if (released) commit(released, moved, point)
     }
     const key = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -492,6 +513,64 @@ export default function TaskCalendar({
     window.addEventListener('pointercancel', cancel)
     window.addEventListener('keydown', key)
   }
+  /**
+   * Touch: the gesture starts only after the finger rests for 350ms, so a swipe still scrolls.
+   * Once it starts the page may not scroll under the finger, and the click that follows the
+   * release is swallowed so it can't open the task or the draft a second time.
+   */
+  const afterHold = (event: React.PointerEvent, begin: (x: number, y: number) => void) => {
+    cancelHold.current?.()
+    const pointer = event.pointerId
+    const origin = { x: event.clientX, y: event.clientY }
+    let point = origin
+    const stop = () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+      cancelHold.current = null
+    }
+    const move = (next: PointerEvent) => {
+      if (next.pointerId !== pointer) return
+      point = { x: next.clientX, y: next.clientY }
+      if (Math.hypot(point.x - origin.x, point.y - origin.y) > 8) stop()
+    }
+    const end = (next: PointerEvent) => {
+      if (next.pointerId === pointer) stop()
+    }
+    const timer = window.setTimeout(() => {
+      stop()
+      navigator.vibrate?.(12)
+      const block = (touch: TouchEvent) => {
+        if (touch.cancelable) touch.preventDefault()
+      }
+      const root = scroll.current?.closest('.task-calendar')
+      const guard = (click: Event) => {
+        if (root?.contains(click.target as Node)) {
+          click.stopPropagation()
+          click.preventDefault()
+        }
+      }
+      window.addEventListener('touchmove', block, { passive: false })
+      unlockTouch.current = () => {
+        unlockTouch.current = null
+        window.removeEventListener('touchmove', block)
+        const off = () => {
+          window.clearTimeout(expire)
+          window.removeEventListener('click', guard, true)
+          window.removeEventListener('pointerdown', off, true)
+        }
+        const expire = window.setTimeout(off, 60)
+        window.addEventListener('click', guard, true)
+        window.addEventListener('pointerdown', off, true)
+      }
+      begin(point.x, point.y)
+    }, 350)
+    cancelHold.current = stop
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+  }
   // A drag covers every cell it touches, whichever way it goes.
   const createdRange = (anchor: Located, end: Located) => {
     const [first, last] = [anchor, end].sort(
@@ -500,67 +579,131 @@ export default function TaskCalendar({
     return { first, last, endMinute: last.minute! + 15 }
   }
   const beginCreate = (event: React.PointerEvent, day: string, minute: number | null) => {
-    if (disabled || draftDirty.current || event.button !== 0 || event.pointerType === 'touch') return
-    event.preventDefault()
+    if (disabled || draftDirty.current || event.button !== 0) return
+    // A touch screen on desktop keeps tapping; the phone adds a long press that drags a range.
+    const touch = event.pointerType !== 'mouse'
+    if (touch && !mobile) return
+    if (!touch) event.preventDefault()
     const trigger = event.currentTarget as HTMLElement
     const timed = minute !== null
-    const anchor: Located = locate(event.clientX, event.clientY, timed) ?? {
-      day,
-      minute,
-      exact: 0,
-    }
-    gesture(
-      event.clientX,
-      event.clientY,
-      timed,
-      (end) => {
-        if (!timed) {
-          const [first, last] = [anchor.day, end.day].sort()
-          return showGhost({ days: [first, last], label: dayRangeLabel(first, last) })
-        }
-        const { first, last, endMinute } = createdRange(anchor, end)
-        const span = calendarDate(first.day).until(calendarDate(last.day)).days
-        showGhost(
-          timedGhost(
-            first.day,
-            first.minute!,
-            span * 1440 + endMinute - first.minute!,
-            `${clockLabel(first.minute!)}–${clockLabel(endMinute % 1440)}`,
-          ),
-        )
-      },
-      (end, moved) => {
-        try {
+    const run = (x: number, y: number) => {
+      const anchor: Located = locate(x, y, timed) ?? { day, minute, exact: 0 }
+      gesture(
+        x,
+        y,
+        timed,
+        (end) => {
           if (!timed) {
-            const ordered = [anchor.day, end.day].sort()
-            openDraftFields(
-              scheduleDraft(
-                { kind: 'allDay', start: ordered[0], end: addDays(ordered[1], 1) },
-                zone,
-              ),
-              trigger,
-            )
-          } else {
-            // A click takes the start of the half-hour cell it highlights; a drag is finer.
-            if (!moved) return openPoint(day, minute, trigger)
-            const { first, last, endMinute } = createdRange(anchor, end)
-            openDraftFields(
-              {
-                ...scheduleDraft(null, zone),
-                kind: 'range',
-                date: first.day,
-                time: clockLabel(first.minute!),
-                endDate: endMinute === 1440 ? addDays(last.day, 1) : last.day,
-                endTime: clockLabel(endMinute % 1440),
-              },
-              trigger,
-            )
+            const [first, last] = [anchor.day, end.day].sort()
+            return showGhost({ days: [first, last], label: dayRangeLabel(first, last) })
           }
-        } catch (error) {
-          report(error)
-        }
-      },
-    )
+          const { first, last, endMinute } = createdRange(anchor, end)
+          const span = calendarDate(first.day).until(calendarDate(last.day)).days
+          showGhost(
+            timedGhost(
+              first.day,
+              first.minute!,
+              span * 1440 + endMinute - first.minute!,
+              `${clockLabel(first.minute!)}–${clockLabel(endMinute % 1440)}`,
+            ),
+          )
+        },
+        (end, moved) => {
+          try {
+            if (!timed) {
+              const ordered = [anchor.day, end.day].sort()
+              openDraftFields(
+                scheduleDraft(
+                  { kind: 'allDay', start: ordered[0], end: addDays(ordered[1], 1) },
+                  zone,
+                ),
+                trigger,
+              )
+            } else {
+              // A click takes the start of the half-hour cell it highlights; a drag is finer.
+              if (!moved) return openPoint(day, minute, trigger)
+              const { first, last, endMinute } = createdRange(anchor, end)
+              openDraftFields(
+                {
+                  ...scheduleDraft(null, zone),
+                  kind: 'range',
+                  date: first.day,
+                  time: clockLabel(first.minute!),
+                  endDate: endMinute === 1440 ? addDays(last.day, 1) : last.day,
+                  endTime: clockLabel(endMinute % 1440),
+                },
+                trigger,
+              )
+            }
+          } catch (error) {
+            report(error)
+          }
+        },
+      )
+    }
+    if (touch) afterHold(event, run)
+    else run(event.clientX, event.clientY)
+  }
+  // Where a pointer sits decides whether a moved block lands in the grid or the all-day row.
+  const overTimeGrid = (_x: number, y: number) =>
+    gridView &&
+    y >= (scroll.current?.querySelector('.calendar-time-grid')?.getBoundingClientRect().top ?? 0)
+  const landing = (data: DragData, end: Located, y: number) => {
+    if (!overTimeGrid(0, y))
+      // On a month grid a timed task changes day and keeps its time.
+      return board ? (data.block?.top ?? null) : null
+    return data.block
+      ? dragTop(data.block.top, data.block.grabOffset, end.exact, firstMinute, lastMinute)
+      : Math.max(firstMinute, Math.min(lastMinute - 15, Math.floor(end.exact / 15) * 15))
+  }
+  /** Phone: hold a block to pick it up and drag it; letting go without moving selects it for resizing. */
+  const beginMove = (
+    event: React.PointerEvent<HTMLElement>,
+    item: CalendarItem,
+    timed: boolean,
+    chip: boolean,
+  ) => {
+    if (disabled || draftDirty.current || event.button !== 0) return
+    const box = event.currentTarget.getBoundingClientRect()
+    const data: DragData = {
+      id: item.task.id,
+      marker: item.marker,
+      sourceDay:
+        timed || chip ? item.day : locate(event.clientX, event.clientY, false)?.day,
+      ...(timed
+        ? {
+            block: {
+              top: Math.max(item.start, firstMinute),
+              grabOffset: ((event.clientY - box.top) / zoom) * 60,
+            },
+          }
+        : chip
+          ? { block: { top: item.start, grabOffset: 0 } }
+          : {}),
+    }
+    const touch = event.pointerType !== 'mouse'
+    const run = (x: number, y: number) => {
+      dragging.current = data
+      if (touch) setDraggingId(data.id)
+      gesture(
+        x,
+        y,
+        overTimeGrid,
+        (end, point) => {
+          setDraggingId(data.id)
+          showDrop(end.day, landing(data, end, point.y))
+        },
+        (end, moved, point) => {
+          const task = tasks.find((t) => t.id === data.id)
+          if (!task) return
+          if (!moved) return touch ? setArmedId(task.id) : undefined
+          setArmedId(null)
+          void apply(task, end.day, landing(data, end, point.y), data)
+        },
+      )
+    }
+    if (touch) afterHold(event, run)
+    else run(event.clientX, event.clientY)
   }
   const resize = (event: React.PointerEvent, item: CalendarItem, edge: 'start' | 'end') => {
     event.stopPropagation()
@@ -684,6 +827,7 @@ export default function TaskCalendar({
       due === 'soon' && 'is-soon',
       task.status === 'done' ? 'is-done' : past && 'is-past',
       selectedId === task.id && 'is-selected',
+      armedId === task.id && 'is-armed',
       draggingId === task.id && 'is-dragging',
       schedule?.kind === 'allDay' && !marker && !startsHere && 'is-continued',
       schedule?.kind === 'allDay' && !marker && !endsHere && 'continues',
@@ -697,6 +841,8 @@ export default function TaskCalendar({
         data-calendar-first={firstDay}
         data-calendar-last={lastDay}
         draggable={!disabled && !mobile}
+        onPointerDown={mobile ? (event) => beginMove(event, item, timed, chip) : undefined}
+        onContextMenu={mobile ? (event) => event.preventDefault() : undefined}
         onDragStart={(event) => {
           const box = event.currentTarget.getBoundingClientRect()
           startDrag(event, {
@@ -813,7 +959,9 @@ export default function TaskCalendar({
   }
   const viewLabel =
     mode === 'days'
-      ? spanLabel(spans.days, 'Day')
+      ? mobile
+        ? `${spans.days} Days`
+        : spanLabel(spans.days, 'Day')
       : mode === 'weeks'
         ? spanLabel(spans.weeks, 'Week')
         : viewNames.find(([view]) => view === mode)![1]
@@ -823,8 +971,18 @@ export default function TaskCalendar({
       : mode === 'month'
         ? calendarDate(date).toLocaleString('en-US', { month: 'long', year: 'numeric' })
         : `${formatDate(start)}${daysCount > 1 ? ` – ${formatDate(days.at(-1)!)}` : ''}`
+  // A block armed for resizing stays so until the next touch lands elsewhere or the view changes.
   useEffect(() => {
-    if (mobile) return
+    if (!armedId) return
+    const away = (event: PointerEvent) => {
+      if (!(event.target as Element).closest?.('.calendar-item.is-armed')) setArmedId(null)
+    }
+    window.addEventListener('pointerdown', away, true)
+    return () => window.removeEventListener('pointerdown', away, true)
+  }, [armedId])
+  useEffect(() => setArmedId(null), [mode, date])
+  // On a phone these answer a hardware keyboard; the guards below ignore text fields and sheets.
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
       if (draft || cancelGesture.current) return
@@ -907,15 +1065,15 @@ export default function TaskCalendar({
         </Popover.Root>
         <span className="pane-spacer" data-tauri-drag-region />
         {mobile ? (
-          <select
-            className="field"
-            aria-label="Calendar view"
-            value={mode === 'days' ? 'three' : 'day'}
-            onChange={(event) => setMode(event.target.value === 'three' ? 'days' : 'day')}
+          <button
+            className="btn btn-plain calendar-view-trigger"
+            aria-label={`Calendar view: ${viewLabel}`}
+            aria-haspopup="dialog"
+            onClick={() => setViewOpen(true)}
           >
-            <option value="day">Day</option>
-            <option value="three">3 days</option>
-          </select>
+            {viewLabel}
+            <ChevronDown aria-hidden="true" className="ui-icon" />
+          </button>
         ) : (
           <Dropdown.Root>
             <Dropdown.Trigger asChild>
@@ -960,7 +1118,7 @@ export default function TaskCalendar({
                     const [low, high] = spanLimits[view]
                     const step = (amount: number) => {
                       const next = Math.min(high, Math.max(low, count + amount))
-                      setSpans({ ...storedSpans, [view]: next })
+                      setSpans({ ...spans, [view]: next })
                       setMode(view)
                     }
                     // A press on − or + neither chooses the row nor takes focus from it, which
@@ -1063,6 +1221,15 @@ export default function TaskCalendar({
           </AppTooltip>
         </div>
       </div>
+      {viewOpen && (
+        <CalendarViewSheet
+          mode={mode}
+          days={spans.days}
+          onMode={setMode}
+          onDays={(days) => setSpans({ ...spans, days })}
+          close={() => setViewOpen(false)}
+        />
+      )}
       {optionsOpen && (
         <CalendarOptions
           options={options}
@@ -1161,7 +1328,7 @@ export default function TaskCalendar({
                 {days.map((day) => (
                   <div key={day} className={day === current ? 'is-today' : ''}>
                     <button
-                      disabled={mobile || daysCount === 1}
+                      disabled={daysCount === 1}
                       aria-label={`Show ${day}`}
                       onClick={() => showDay(day)}
                     >
@@ -1294,6 +1461,7 @@ export default function TaskCalendar({
                               ?.focus()
                         }}
                         onPointerDown={(event) => beginCreate(event, day, minute)}
+                        onContextMenu={mobile ? (event) => event.preventDefault() : undefined}
                         onClick={(event) => {
                           if (event.detail === 0 || mobile) {
                             openPoint(day, minute)

@@ -1752,6 +1752,22 @@ select {
 .mobile-task-row > .icon-btn {
   color: var(--text-3);
 }
+/* The grip alone takes touches (so the list still scrolls); a dragged row follows the finger. */
+.mobile-drag-handle {
+  touch-action: none;
+  cursor: grab;
+}
+.mobile-task-row.is-dragging {
+  z-index: 2;
+  background: var(--bg-elevated-solid);
+  box-shadow: var(--shadow-pop);
+}
+.mobile-task-row.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.mobile-task-row.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
 .mobile-task-label {
   align-self: stretch;
   align-content: center;
@@ -1912,6 +1928,59 @@ select {
   margin-inline: var(--space-2);
   color: var(--text-2);
   font-size: var(--text-sm);
+}
+
+/* Calendar: the view menu and the new-task draft, both bottom sheets. */
+.mobile-calendar-span {
+  display: flex;
+  align-items: center;
+}
+.mobile-calendar-span > .mobile-choice {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+  min-height: var(--row);
+  padding: 0 var(--space-5);
+  border-radius: 10px;
+  text-align: start;
+}
+.mobile-calendar-span > .mobile-choice > .mobile-choice-check {
+  width: 18px;
+  height: 18px;
+  margin-inline-start: auto;
+  color: var(--accent);
+}
+.mobile-calendar-draft {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.mobile-calendar-draft > .mobile-sheet-actions {
+  display: grid;
+  flex: 1;
+  gap: var(--space-4);
+  align-content: start;
+  padding: var(--space-2) var(--space-2) var(--space-4);
+}
+.mobile-calendar-draft .field-label {
+  display: grid;
+  gap: var(--space-2);
+}
+.mobile-calendar-draft .field {
+  min-height: var(--target);
+}
+.mobile-calendar-draft > .mobile-sheet-footer {
+  display: flex;
+  flex: none;
+  justify-content: end;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+}
+.mobile-calendar-draft > .mobile-sheet-footer > .btn {
+  min-height: var(--target);
 }
 
 /* Sheets */
@@ -2127,6 +2196,23 @@ button.chip.filter-option {
   scroll-snap-align: start;
   border-radius: var(--radius-lg);
   background: var(--fill-1);
+}
+/* A held card lifts and follows the finger; the board stops snapping so it can scroll under it. */
+.mobile-board.is-lifting {
+  scroll-snap-type: none;
+}
+.mobile-board.is-lifting .mobile-task-row {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.mobile-board-column.is-target {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.mobile-board-column .mobile-task-row.is-dragging {
+  z-index: 3;
+  border-radius: var(--radius-md);
 }
 .mobile-board-column > .mobile-sheet-note {
   padding-inline: var(--space-7);

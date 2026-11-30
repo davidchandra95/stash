@@ -1,5 +1,6 @@
 import { useState, type MutableRefObject } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
+import MobileSheet from '../mobile/MobileSheet'
 import { createTaskConfirmed } from './actions'
 import { formatDate, type Project } from './model'
 import { ScheduleFields, scheduleFromDraft, type ScheduleDraft } from './ScheduleEditor'
@@ -17,7 +18,7 @@ const draftSummary = (draft: ScheduleDraft) => {
     : `${day} ${draft.time} – ${formatDate(draft.endDate)} ${draft.endTime}`
 }
 
-/** On desktop a compact centred window that leaves the grid in view; on touch screens the usual dialog. */
+/** On desktop a compact centred window that leaves the grid in view; on a phone a bottom sheet. */
 export default function CalendarDraft({
   initial,
   projects,
@@ -165,43 +166,25 @@ export default function CalendarDraft({
       </Dialog.Root>
     )
   return (
-    <Dialog.Root open onOpenChange={close}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="dialog-overlay" />
-        <Dialog.Content
-          className="dialog calendar-draft"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault()
-            restoreFocus()
-          }}
-        >
-          <div className="dialog-header">
-            <Dialog.Title className="dialog-title">New calendar task</Dialog.Title>
-            <Dialog.Description className="dialog-description">
-              Choose when to work. The due day follows the schedule until you set a separate
-              deadline.
-            </Dialog.Description>
-          </div>
-          <form onSubmit={submit}>
-            <div className="dialog-body">
-              <label className="field-label">
-                Title
-                {titleInput}
-              </label>
-              <label className="field-label">
-                Project
-                {projectSelect}
-              </label>
-              {scheduleFields}
-              {errorText}
-            </div>
-            <div className="dialog-footer">
-              {cancelButton}
-              {addButton}
-            </div>
-          </form>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <MobileSheet title="New calendar task" close={() => close(false)}>
+      <form className="mobile-calendar-draft" onSubmit={submit}>
+        <div className="mobile-sheet-actions">
+          <label className="field-label">
+            Title
+            {titleInput}
+          </label>
+          <label className="field-label">
+            Project
+            {projectSelect}
+          </label>
+          {scheduleFields}
+          {errorText}
+        </div>
+        <div className="mobile-sheet-footer">
+          {cancelButton}
+          {addButton}
+        </div>
+      </form>
+    </MobileSheet>
   )
 }

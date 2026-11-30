@@ -864,11 +864,25 @@
     padding: var(--space-4);
   }
 }
+/* A few days share the width; more scroll sideways at a readable column width. */
 html[data-platform='mobile'] .calendar-grid {
-  min-width: 0;
+  min-width: calc(52px + var(--calendar-days) * 88px);
 }
 html[data-platform='mobile'] .task-calendar {
   width: 100%;
+}
+/* Two columns of months on a portrait phone, scrolling down; landscape keeps four. */
+@media (max-width: 639px) {
+  html[data-platform='mobile'] .calendar-year {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: none;
+    grid-auto-rows: 232px;
+    gap: var(--space-5) var(--space-6);
+    height: auto;
+    min-width: 0;
+    min-height: 0;
+    padding-inline: var(--space-4);
+  }
 }
 html[data-platform='mobile'] .calendar-toolbar {
   padding: var(--space-4);
@@ -915,10 +929,59 @@ html[data-platform='mobile'] .calendar-item {
   min-height: var(--target);
 }
 html[data-platform='mobile'] .calendar-slot {
-  touch-action: pan-y;
+  touch-action: pan-x pan-y;
 }
+/* A long press lifts a block, so the grid mustn't select text or offer a callout. */
+html[data-platform='mobile'] .task-calendar {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* Resize handles appear only on the block a long press left armed: round grips straddling its
+   edges, each a 40px touch target that takes its touches whole (no scrolling starts on it). */
 html[data-platform='mobile'] .calendar-resize {
   display: none;
+}
+html[data-platform='mobile'] .calendar-item.is-armed .calendar-resize {
+  display: block;
+  left: auto;
+  right: var(--space-7);
+  width: 40px;
+  height: 40px;
+  z-index: 4;
+  touch-action: none;
+}
+html[data-platform='mobile'] .calendar-item.is-armed .calendar-resize.is-start {
+  top: -20px;
+}
+html[data-platform='mobile'] .calendar-item.is-armed .calendar-resize.is-end {
+  bottom: -20px;
+}
+html[data-platform='mobile'] .calendar-item.is-armed .calendar-resize.is-day-edge {
+  top: 50%;
+  bottom: auto;
+  margin-top: -20px;
+  height: 40px;
+}
+html[data-platform='mobile'] .calendar-item.is-armed .calendar-resize.is-day-edge.is-start {
+  left: -20px;
+  right: auto;
+}
+html[data-platform='mobile'] .calendar-item.is-armed .calendar-resize.is-day-edge.is-end {
+  right: -20px;
+  left: auto;
+}
+html[data-platform='mobile'] .calendar-item.is-armed .calendar-resize::after {
+  content: '';
+  position: absolute;
+  inset: 13px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--bg-content);
+}
+html[data-platform='mobile'] .calendar-item.is-armed {
+  z-index: 3;
+  box-shadow: 0 0 0 2px var(--accent);
 }
 html[data-platform='mobile'] .calendar-workspace.has-arrange {
   flex-direction: column-reverse;

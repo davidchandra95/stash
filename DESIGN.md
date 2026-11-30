@@ -438,8 +438,20 @@ Use the shared classes before writing new CSS:
   until focus leaves before reporting a half-typed field. On desktop a new task opens a compact window
   centred on screen, with no dimming so its draft band stays in view: title, project and a summary
   of the time, with the full schedule fields behind "Edit time". A click elsewhere dismisses an untitled draft, but never a typed title;
-  Escape and Cancel discard. On Android, use Day and 3 days with touch controls, the draft dialog
-  for new tasks, and the existing task page for details.
+  Escape and Cancel discard. On Android, the view menu is a bottom sheet (Day, Multi-Day with − and + for 2–14 days
+  and 3 by default, Week, Month, Year, Agenda; no Multi-Week) with its own saved view, and Week
+  and long Multi-Day ranges keep a readable 88px column and scroll sideways. Day headings, month
+  cells and Year's days and month names open that day or month. Year is two columns scrolling down
+  in portrait, four in landscape. A new task is a bottom sheet (title, project, schedule fields,
+  Cancel and Add task pinned below) that Android Back closes, and details use the existing task
+  page. Touch gestures never take a swipe away from scrolling: resting a finger on an empty slot
+  or all-day cell for 350ms (a short buzz) starts a range, and dragging sizes it, with the same
+  accent band as desktop, then opens the draft sheet; a plain tap still adds a task at that
+  time. Resting on a block picks it up: drag it to another time or day (the band shows where it
+  lands, and the grid and Week scroll near their edges), or lift without moving to select it,
+  which outlines it in `--accent` and shows round 40px grips on its top and bottom edges (the
+  sides of an all-day bar) that resize it at once; a touch elsewhere deselects. The grid selects
+  no text while this is on. The keys above work with a hardware keyboard.
   The toolbar is the top bar, with no empty pane bar above it. The time zone row shows only when
   the calendar's zone differs from the device's, or tasks fall outside the visible hours. The
   all-day "+" appears on hover or focus (always on Android). Overlapping blocks cascade: each is
@@ -590,8 +602,17 @@ surfaces. Don't add colors there; use the tokens.
   The drawer also opens Today, Next 7 Days, Summary, Completed and Trash, which use the same task
   rows with the project name; Trash rows have only Restore.
   The project list switches to a Timeline that scrolls sideways with names pinned, and a project
-  to Board: snap-scrolling status columns of task rows. Moving a task between columns uses the
-  Status sheet rather than a drag, which would fight scrolling. Task actions opened from a project's
+  to Board: snap-scrolling status columns of task rows. Holding a card for 350ms lifts it (a short
+  buzz, `--shadow-pop`, the target column outlined in `--accent`, a 2px accent line for the gap)
+  and it follows the finger across columns; the board and page scroll near their edges and the
+  board stops snapping meanwhile. A finger that moves before the hold ends is a scroll, so
+  nothing takes touches away from scrolling; a mouse drags past 6px at once. Releasing sets the
+  column's status and the order, as the desktop board does; the Status sheet and Move up and
+  Move down remain for keyboards and screen readers. In a project's list, each row of a
+  status group with two or more tasks ends in a 48px grip (`touch-action: none` on the grip alone,
+  so the list still scrolls): drag it past 6px to reorder within the group (the row follows the
+  finger on `--shadow-pop`, a 2px accent line marks the gap, the list scrolls near its edges), or
+  press Up or Down on the focused grip. Task actions opened from a project's
   list or board add Move up and Move down within the task's status group (the sheet stays open,
   and the ends are disabled); the smart lists, ordered by date, omit them. The new-task row is the shared
   smart input; a recognized date takes its own line.

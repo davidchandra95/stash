@@ -5,7 +5,18 @@ import ScheduleEditor from '../projects/ScheduleEditor'
 import TaskReminders, { ReminderMark } from '../projects/TaskReminders'
 import { effectiveDueDate, schedulePatch } from '../projects/schedule'
 import { projectStore } from '../projects/store'
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type HTMLAttributes,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from 'react'
+import { useBoardDrag } from './useBoardDrag'
+import { useTouchReorder } from './useTouchReorder'
 import { NewTaskForm } from '../projects/NewTask'
 import { describeFilter, filterGroups, filterOf, isFilterView, newTaskDefaults } from '../projects/filters'
 import type { TaskDateView } from './navigation'
@@ -24,6 +35,7 @@ import {
   FileText,
   Flag,
   FolderInput,
+  GripVertical,
   Inbox,
   Link2,
   ListTodo,
@@ -63,6 +75,7 @@ import {
   groupOf,
   health,
   healthLabel,
+  sortBetween,
   isOpenProject,
   priorities,
   progress,
@@ -286,16 +299,26 @@ function TaskRow({
   project,
   onOpen,
   onActions,
+  className = '',
+  style,
+  grip,
+  press,
 }: {
   task: Task
   disabled: boolean
   project?: string
   onOpen: (id: string) => void
   onActions: (id: string) => void
+  className?: string
+  style?: CSSProperties
+  /** The reorder grip, last in the row. */
+  grip?: ReactNode
+  /** Handlers that lift the whole row on a long press (board cards). */
+  press?: HTMLAttributes<HTMLDivElement>
 }) {
   const priority = priorities.find((p) => p.id === task.priority)
   return (
-    <div className="mobile-task-row">
+    <div className={`mobile-task-row ${className}`} data-task-id={task.id} style={style} {...press}>
       <TaskCheck task={task} disabled={disabled} />
       <button className="mobile-task-label" onClick={() => onOpen(task.id)}>
         <span className={`mobile-row-title is-${task.status}`}>{task.title}</span>
@@ -335,6 +358,171 @@ function TaskRow({
       >
         <MoreVertical aria-hidden="true" />
       </button>
+      {grip}
+    </div>
+  )
+}
+
+/**
+ * One status group's rows. With two or more, each has a grip: drag it to reorder, or press
+ * Up and Down on it. The grip alone captures touches, so the list still scrolls.
+ */
+function TaskGroupRows({
+  tasks,
+  disabled,
+  onOpen,
+  onActions,
+}: {
+  tasks: Task[]
+  disabled: boolean
+  onOpen: (id: string) => void
+  onActions: (id: string) => void
+}) {
+  const list = useRef<HTMLDivElement>(null)
+  const reorder = useTouchReorder(
+    () => [...(list.current?.querySelectorAll<HTMLElement>('[data-task-id]') ?? [])],
+    (id, index) => {
+      const task = tasks.find((t) => t.id === id)
+      const others = tasks.filter((t) => t.id !== id)
+      if (task && index !== tasks.indexOf(task)) reorderTask(task, others[index - 1], others[index])
+    },
+  )
+  const others = tasks.filter((t) => t.id !== reorder.id)
+  const focusGrip = (id: string) =>
+    requestAnimationFrame(() =>
+      list.current?.querySelector<HTMLElement>(`[data-task-id="${id}"] .mobile-drag-handle`)?.focus(),
+    )
+  return (
+    <div ref={list}>
+      {tasks.map((task, at) => {
+        const dragging = reorder.id === task.id
+        const slot = others.indexOf(task)
+        const drop =
+          reorder.id === null || dragging
+            ? ''
+            : slot === reorder.index
+              ? 'drop-before'
+              : slot === others.length - 1 && reorder.index === others.length
+                ? 'drop-after'
+                : ''
+        const nudge = (event: KeyboardEvent<HTMLButtonElement>) => {
+          const to = event.key === 'ArrowUp' ? at - 1 : event.key === 'ArrowDown' ? at + 1 : at
+          if (to === at || to < 0 || to >= tasks.length) return
+          event.preventDefault()
+          const rest = tasks.filter((t) => t.id !== task.id)
+          reorderTask(task, rest[to - 1], rest[to])
+          focusGrip(task.id)
+        }
+        return (
+          <TaskRow
+            key={task.id}
+            task={task}
+            disabled={disabled}
+            onOpen={onOpen}
+            onActions={onActions}
+            className={dragging ? 'is-dragging' : drop}
+            style={dragging ? { transform: `translateY(${reorder.offset}px)` } : undefined}
+            grip={
+              tasks.length > 1 && (
+                <button
+                  className="icon-btn mobile-drag-handle"
+                  aria-label={`Reorder ${task.title}`}
+                  aria-description="Drag, or press Up or Down arrow, to move"
+                  disabled={disabled}
+                  onKeyDown={nudge}
+                  {...reorder.handle(task.id)}
+                >
+                  <GripVertical aria-hidden="true" />
+                </button>
+              )
+            }
+          />
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * A project's board: one snap-scrolling column per status. Hold a card to lift it, then drag it
+ * within or across columns; the Status and Move sheets stay as the route without dragging.
+ */
+function BoardColumns({
+  tasks,
+  disabled,
+  onOpen,
+  onActions,
+}: {
+  tasks: Task[]
+  disabled: boolean
+  onOpen: (id: string) => void
+  onActions: (id: string) => void
+}) {
+  const board = useRef<HTMLDivElement>(null)
+  const column = (id: string) => tasks.filter((t) => groupOf(t) === id).sort(bySort)
+  const drag = useBoardDrag(
+    () => board.current,
+    (id, target) => {
+      const task = tasks.find((t) => t.id === id)
+      if (!task) return
+      const siblings = column(target.column).filter((t) => t.id !== id)
+      const before = siblings[target.index - 1]
+      const after = siblings[target.index]
+      if (target.column === groupOf(task)) {
+        if (target.index !== column(target.column).indexOf(task)) reorderTask(task, before, after)
+        return
+      }
+      updateTask(task, {
+        status: boardColumns.find((c) => c.id === target.column)!.status,
+        sort: sortBetween(before?.sort, after?.sort),
+      })
+    },
+  )
+  return (
+    <div ref={board} className={`mobile-board ${drag.id ? 'is-lifting' : ''}`}>
+      {boardColumns.map((col) => {
+        const cards = column(col.id)
+        const others = cards.filter((t) => t.id !== drag.id)
+        const here = drag.target?.column === col.id
+        return (
+          <section
+            key={col.id}
+            className={`mobile-board-column ${here ? 'is-target' : ''}`}
+            data-column={col.id}
+            aria-label={col.label}
+          >
+            <h2 className="mobile-task-group">
+              {col.label} · {cards.length}
+            </h2>
+            {cards.map((task) => {
+              const lifted = drag.id === task.id
+              const slot = others.indexOf(task)
+              const at = here && drag.target ? drag.target.index : -1
+              const drop =
+                lifted || at < 0
+                  ? ''
+                  : slot === at
+                    ? 'drop-before'
+                    : slot === others.length - 1 && at === others.length
+                      ? 'drop-after'
+                      : ''
+              return (
+                <TaskRow
+                  key={task.id}
+                  task={task}
+                  disabled={disabled}
+                  onOpen={onOpen}
+                  onActions={onActions}
+                  className={lifted ? 'is-dragging' : drop}
+                  style={lifted ? { transform: `translate(${drag.dx}px, ${drag.dy}px)` } : undefined}
+                  press={disabled ? undefined : drag.handle(task.id)}
+                />
+              )
+            })}
+            {!cards.length && <p className="mobile-sheet-note">No tasks</p>}
+          </section>
+        )
+      })}
     </div>
   )
 }
@@ -504,28 +692,12 @@ export function ProjectPage({
         onAppearance={onAppearance}
       />
       {layout === 'board' && own.length > 0 && (
-        <div className="mobile-board">
-          {boardColumns.map((column) => {
-            const cards = own.filter((t) => groupOf(t) === column.id).sort(bySort)
-            return (
-              <section key={column.id} className="mobile-board-column" aria-label={column.label}>
-                <h2 className="mobile-task-group">
-                  {column.label} · {cards.length}
-                </h2>
-                {cards.map((task) => (
-                  <TaskRow
-                    key={task.id}
-                    task={task}
-                    disabled={disabled}
-                    onOpen={onOpenTask}
-                    onActions={(taskId) => onSheet({ kind: 'task-actions', id: taskId, reorder: true })}
-                  />
-                ))}
-                {!cards.length && <p className="mobile-sheet-note">No tasks</p>}
-              </section>
-            )
-          })}
-        </div>
+        <BoardColumns
+          tasks={own}
+          disabled={disabled}
+          onOpen={onOpenTask}
+          onActions={(taskId) => onSheet({ kind: 'task-actions', id: taskId, reorder: true })}
+        />
       )}
       {layout === 'list' &&
         groups.map((group) => {
@@ -544,16 +716,14 @@ export function ProjectPage({
                 {closed ? <ChevronRight aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
                 {group.label} · {group.tasks.length}
               </button>
-              {!closed &&
-                group.tasks.map((task) => (
-                  <TaskRow
-                    key={task.id}
-                    task={task}
-                    disabled={disabled}
-                    onOpen={onOpenTask}
-                    onActions={(taskId) => onSheet({ kind: 'task-actions', id: taskId, reorder: true })}
-                  />
-                ))}
+              {!closed && (
+                <TaskGroupRows
+                  tasks={group.tasks}
+                  disabled={disabled}
+                  onOpen={onOpenTask}
+                  onActions={(taskId) => onSheet({ kind: 'task-actions', id: taskId, reorder: true })}
+                />
+              )}
             </section>
           )
         })}

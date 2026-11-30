@@ -619,6 +619,12 @@ export default function MobileApp() {
       setOverlay(null)
       return
     }
+    // A sheet owned by a screen (the calendar's view menu and new-task draft) closes itself.
+    const owned = document.querySelector('[role="dialog"].mobile-sheet')
+    if (owned) {
+      owned.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      return
+    }
     if (findOpen || contentsOpen) {
       setFindOpen(false)
       setContentsOpen(false)

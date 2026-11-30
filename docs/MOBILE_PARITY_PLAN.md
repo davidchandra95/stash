@@ -90,16 +90,36 @@ Needs a decision because it reverses a written rule. Recommended order, each shi
 - **4a Accessible fallback (done 2026-11-29, uncommitted; sheet only opened from project list/board,
   so smart lists omit it):** "Move up / Move down" in the task actions sheet, calling
   `reorderTask` within the task's group. Also good for TalkBack.
-- **4b List reorder:** a 48px drag handle at the row's trailing edge (`touch-action: none` on the
+- **4b List reorder (done 2026-11-29, uncommitted; deviations: logic lives in
+  `mobile/useTouchReorder.ts` and desktop `ProjectPane` was left untouched rather than refactored,
+  and neighbours don't slide, an accent drop line marks the gap instead; keyboard Up/Down on the
+  grip added; checked in the preview with a real mouse drag, not on a touch device):** a 48px drag handle at the row's trailing edge (`touch-action: none` on the
   handle only, so scrolling elsewhere is unaffected). Pointer-based, 6px threshold, edge
   auto-scroll, `motion.reorder` for neighbours. Extract the pointer logic now inlined in
   `ProjectPane.tsx` into `useTouchReorder` shared by both shells rather than copying it.
-- **4c Board cross-column drag:** long-press (~350ms) on a card lifts it; drag over snap-scrolling
+- **4c Board cross-column drag (done 2026-11-29, uncommitted; logic in `mobile/useBoardDrag.ts`,
+  `BoardColumns` in `MobileProjects.tsx`; checked in the preview with synthetic touch and mouse
+  pointer events including edge auto-scroll, not on a touch device, where Android's own long-press
+  handling is the main risk):** long-press (~350ms) on a card lifts it; drag over snap-scrolling
   columns with horizontal auto-scroll at the edges; drop sets status via the same code path as
   `TaskBoard.tsx`. Status sheet stays as the fallback.
 - Update the Android Projects bullet in DESIGN.md (board bullet currently forbids drag).
 
 ## Phase 5: Calendar (largest; staged)
+
+**5.1–5.3 and 5.6 done 2026-11-29, uncommitted** (view sheet in `mobile/CalendarViewSheet.tsx`,
+own storage keys `stash-calendar-view-mobile` / `-span-mobile`, Week/Multi-Day scroll sideways at
+88px columns, Year 2×6 in portrait, draft is a `MobileSheet`, Android Back closes any open
+screen-owned sheet, hardware-keyboard shortcuts enabled). Checked in the preview at 390×844 and
+844×390 only. Month cells at 56px wide show tiny task chips, worth a look on a device. **5.4 and 5.5 done 2026-11-29, uncommitted:** a 350ms hold (8px drift
+cancels it, so swipes scroll) starts create-by-drag on slots and all-day cells and move-by-drag on
+blocks; a hold released in place arms the block, whose round resize grips start at once. Logic
+is in `TaskCalendar.tsx` (`afterHold`, `beginMove`, `gesture` extended). Checked in the preview
+with synthetic touch pointer events (create, move, resize, sideways edge scroll, all at 390×844),
+not on a device; the preview's rAF ran at about 2 fps, so edge-scroll speed is unmeasured. Not
+done: dragging a block onto another month cell with auto-scroll of the month, and vertical page
+scroll during a Month drag. The draft's Day / Last day fields are still
+native date inputs (the Phase 3 `DateFields` calendar is not used by `ScheduleFields`).
 
 Constraints to keep: past unfinished blocks dim, red only for missed due dates; Google-style
 compact cards; the TickTick-style single view menu. Calendar already shares `TaskCalendar`, so the

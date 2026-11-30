@@ -3,7 +3,7 @@ import * as tauriCore from '@tauri-apps/api/core'
 import { onBackButtonPress } from '@tauri-apps/api/app'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MobileApp from './MobileApp'
 import { motion } from '../motion'
 import { library } from '../storage/useLibrary'
@@ -760,4 +760,389 @@ it('offers no reordering in the smart lists', async () => {
   await act(async () => button!.click())
   expect(find('Move up')).toBeUndefined()
   expect(find('Move to project')).toBeTruthy()
+})
+
+it('reorders a project list by dragging the grip or pressing arrows on it', async () => {
+  await drawerProject('Website relaunch')
+  const todo = () =>
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        'section[aria-label="To do"] .mobile-task-row .mobile-row-title',
+      ),
+    ].map((title) => title.textContent)
+  const grip = (title: string) =>
+    document.querySelector<HTMLElement>(`button[aria-label="Reorder ${title}"]`)!
+  const before = todo()
+  expect(before.length).toBeGreaterThan(1)
+  // jsdom has no layout: stack the rows 56px apart.
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const rows = [...(this.parentElement?.querySelectorAll('[data-task-id]') ?? [])]
+    const top = this.dataset.taskId ? rows.indexOf(this) * 56 : 0
+    return { top, bottom: top + 56, left: 0, right: 390, width: 390, height: 56 } as DOMRect
+  })
+
+  await act(async () => {
+    grip(before[0]!).dispatchEvent(
+      new MouseEvent('pointerdown', { bubbles: true, button: 0, clientY: 28 }),
+    )
+  })
+  await act(async () => {
+    window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientY: 10_000 }))
+  })
+  expect(document.querySelector('.mobile-task-row.is-dragging')?.textContent).toContain(before[0]!)
+  await act(async () => {
+    window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientY: 10_000 }))
+  })
+  await vi.waitFor(() => expect(todo()).toEqual([...before.slice(1), before[0]]))
+  expect(document.querySelector('.is-dragging')).toBeNull()
+
+  // A press that never moves is not a drag.
+  const moved = todo()
+  await act(async () => {
+    grip(moved[0]!).dispatchEvent(
+      new MouseEvent('pointerdown', { bubbles: true, button: 0, clientY: 28 }),
+    )
+    window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientY: 28 }))
+  })
+  expect(todo()).toEqual(moved)
+
+  await act(async () => {
+    grip(moved[0]!).dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowDown' }),
+    )
+  })
+  await vi.waitFor(() => expect(todo()[1]).toBe(moved[0]))
+})
+
+describe('board drag', () => {
+  const pointer = (type: string, init: MouseEventInit & { pointerType?: string }) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, ...init })
+    Object.defineProperty(event, 'pointerType', { value: init.pointerType ?? 'mouse' })
+    Object.defineProperty(event, 'pointerId', { value: 1 })
+    return event
+  }
+  const column = (label: string) =>
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        `section[aria-label="${label}"] .mobile-task-row .mobile-row-title`,
+      ),
+    ].map((title) => title.textContent)
+  const card = (title: string) =>
+    [...document.querySelectorAll<HTMLElement>('.mobile-board .mobile-task-row')].find((row) =>
+      row.textContent?.includes(title),
+    )!
+  const wait = (ms: number) => act(async () => void (await new Promise((r) => setTimeout(r, ms))))
+  const layout = () =>
+    // jsdom has no layout: columns are 200px wide, cards stack 56px apart.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.dataset.column) {
+        const left = ['todo', 'doing', 'done'].indexOf(this.dataset.column) * 200
+        return { top: 0, bottom: 800, left, right: left + 200, width: 200, height: 800 } as DOMRect
+      }
+      const rows = [...(this.parentElement?.querySelectorAll('[data-task-id]') ?? [])]
+      const top = this.dataset.taskId ? rows.indexOf(this) * 56 : 0
+      return { top, bottom: top + 56, left: 0, right: 200, width: 200, height: 56 } as DOMRect
+    })
+  const open = async () => {
+    await drawerProject('Website relaunch')
+    await click('Board')
+    layout()
+  }
+
+  it('drags a card into another column with a mouse and sets that status', async () => {
+    await open()
+    const title = column('To do')[0]!
+    const was = storedTask(title).sort
+    await act(async () => {
+      card(title).dispatchEvent(pointer('pointerdown', { clientX: 100, clientY: 28 }))
+    })
+    await act(async () => {
+      window.dispatchEvent(pointer('pointermove', { clientX: 300, clientY: 10 }))
+    })
+    expect(card(title).classList.contains('is-dragging')).toBe(true)
+    expect(document.querySelector('section[aria-label="Doing"]')!.classList).toContain('is-target')
+    await act(async () => {
+      window.dispatchEvent(pointer('pointerup', { clientX: 300, clientY: 10 }))
+    })
+    await vi.waitFor(() => expect(column('Doing')).toContain(title))
+    expect(column('To do')).not.toContain(title)
+    expect(storedTask(title).status).toBe('doing')
+    expect(storedTask(title).sort).not.toBe(was)
+    expect(document.querySelector('.is-dragging')).toBeNull()
+    await wait(100)
+  })
+
+  it('lifts a card only after a long press, and a swipe still scrolls', async () => {
+    await open()
+    const [first, second] = column('To do')
+    expect(second).toBeTruthy()
+
+    // Moving before the hold ends is a scroll: nothing lifts.
+    await act(async () => {
+      card(first!).dispatchEvent(pointer('pointerdown', { pointerType: 'touch', clientX: 100, clientY: 28 }))
+      window.dispatchEvent(pointer('pointermove', { pointerType: 'touch', clientX: 100, clientY: 60 }))
+    })
+    await wait(450)
+    expect(document.querySelector('.is-dragging')).toBeNull()
+    await act(async () => {
+      window.dispatchEvent(pointer('pointerup', { pointerType: 'touch', clientX: 100, clientY: 60 }))
+    })
+
+    // A still finger lifts the card after the hold; dropping it below the second reorders.
+    await act(async () => {
+      card(first!).dispatchEvent(pointer('pointerdown', { pointerType: 'touch', clientX: 100, clientY: 28 }))
+    })
+    expect(document.querySelector('.is-dragging')).toBeNull()
+    await wait(450)
+    expect(card(first!).classList.contains('is-dragging')).toBe(true)
+    await act(async () => {
+      window.dispatchEvent(pointer('pointermove', { pointerType: 'touch', clientX: 100, clientY: 10_000 }))
+    })
+    await act(async () => {
+      window.dispatchEvent(pointer('pointerup', { pointerType: 'touch', clientX: 100, clientY: 10_000 }))
+    })
+    await vi.waitFor(() => expect(column('To do').at(-1)).toBe(first))
+    expect(storedTask(first!).status).toBe('todo')
+    await wait(100)
+  })
+
+  it('does nothing when a lifted card is released in place or the gesture is cancelled', async () => {
+    await open()
+    const before = column('To do')
+    await act(async () => {
+      card(before[0]!).dispatchEvent(pointer('pointerdown', { pointerType: 'touch', clientX: 100, clientY: 28 }))
+    })
+    await wait(450)
+    await act(async () => {
+      window.dispatchEvent(pointer('pointermove', { pointerType: 'touch', clientX: 300, clientY: 10 }))
+      window.dispatchEvent(pointer('pointercancel', { pointerType: 'touch', clientX: 300, clientY: 10 }))
+    })
+    expect(document.querySelector('.is-dragging')).toBeNull()
+    expect(column('To do')).toEqual(before)
+    expect(column('Doing')).not.toContain(before[0])
+  })
+})
+
+describe('calendar', () => {
+  const trigger = () => document.querySelector<HTMLElement>('.calendar-view-trigger')!
+  const sheet = () => document.querySelector('[role="dialog"].mobile-sheet')
+  const stored = ['stash-calendar-view-mobile', 'stash-calendar-span-mobile', 'stash-calendar-date']
+  beforeEach(() => stored.forEach((key) => localStorage.removeItem(key)))
+  afterEach(() => stored.forEach((key) => localStorage.removeItem(key)))
+
+  it('chooses among the desktop views from a sheet and remembers the choice', async () => {
+    await drawerProject('Calendar')
+    expect(trigger().textContent).toBe('Day')
+    await act(async () => trigger().click())
+    expect(sheet()).toBeTruthy()
+    for (const name of ['Day', 'Multi-Day · 3 days', 'Week', 'Month', 'Year', 'Agenda'])
+      expect(find(name), name).toBeTruthy()
+    await click('Week')
+    expect(sheet()).toBeNull()
+    expect(trigger().textContent).toBe('Week')
+    expect(document.querySelectorAll('.calendar-day-headings > div').length).toBe(7)
+    expect(localStorage.getItem('stash-calendar-view-mobile')).toBe('week')
+
+    await act(async () => trigger().click())
+    await click('More days')
+    await click('Multi-Day · 4 days')
+    expect(trigger().textContent).toBe('4 Days')
+    expect(document.querySelectorAll('.calendar-day-headings > div').length).toBe(4)
+    // The desktop view setting is left alone.
+    expect(localStorage.getItem('stash-calendar-view')).not.toBe('days')
+  })
+
+  it('opens a day from the year, month and week headings', async () => {
+    await drawerProject('Calendar')
+    await act(async () => trigger().click())
+    await click('Year')
+    await act(async () => document.querySelector<HTMLElement>('.calendar-year-days button')!.click())
+    expect(trigger().textContent).toBe('Day')
+    await act(async () => trigger().click())
+    await click('Week')
+    const heading = document.querySelectorAll<HTMLButtonElement>('.calendar-day-headings button')[2]!
+    expect(heading.disabled).toBe(false)
+    await act(async () => heading.click())
+    expect(trigger().textContent).toBe('Day')
+    expect(document.querySelectorAll('.calendar-day-headings > div').length).toBe(1)
+  })
+
+  describe('touch gestures', () => {
+    const pointer = (type: string, init: MouseEventInit & { pointerType?: string }) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, ...init })
+      Object.defineProperty(event, 'pointerType', { value: init.pointerType ?? 'touch' })
+      Object.defineProperty(event, 'pointerId', { value: 1 })
+      return event
+    }
+    const wait = (ms: number) => act(async () => void (await new Promise((r) => setTimeout(r, ms))))
+    // jsdom has no layout: day columns are 100px wide and start at the top of the page.
+    const layout = () =>
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: HTMLElement,
+      ) {
+        const first = this.parentElement?.querySelectorAll(
+          ':scope > .calendar-day-column, :scope > .calendar-all-day-cell',
+        )
+        if (this.matches('.calendar-day-column, .calendar-all-day-cell') && first) {
+          const index = [...first].indexOf(this)
+          return { top: 0, bottom: 2000, left: index * 100, right: index * 100 + 100, width: 100, height: 2000 } as DOMRect
+        }
+        return { top: 0, bottom: 48, left: 0, right: 100, width: 100, height: 48 } as DOMRect
+      })
+    const view = async (name: string) => {
+      await act(async () => trigger().click())
+      await click(name)
+    }
+    const slot = () => document.querySelector<HTMLElement>('.calendar-slot')!
+    const today10 = () => {
+      const at = new Date()
+      at.setHours(10, 0, 0, 0)
+      return at.getTime()
+    }
+
+    it('creates a range by holding an empty slot and dragging, and a swipe still scrolls', async () => {
+      await drawerProject('Calendar')
+      layout()
+      // Moving before the hold ends is a scroll: no gesture, no draft.
+      await act(async () => {
+        slot().dispatchEvent(pointer('pointerdown', { clientX: 50, clientY: 100 }))
+        window.dispatchEvent(pointer('pointermove', { clientX: 50, clientY: 140 }))
+      })
+      await wait(450)
+      await act(async () => {
+        window.dispatchEvent(pointer('pointerup', { clientX: 50, clientY: 140 }))
+      })
+      expect(document.querySelector('[role="dialog"].mobile-sheet')).toBeNull()
+      expect(document.querySelector('.calendar-ghost')).toBeNull()
+
+      await act(async () => {
+        slot().dispatchEvent(pointer('pointerdown', { clientX: 50, clientY: 100 }))
+      })
+      await wait(450)
+      await act(async () => {
+        window.dispatchEvent(pointer('pointermove', { clientX: 50, clientY: 300 }))
+      })
+      expect(document.querySelector('.calendar-ghost')).toBeTruthy()
+      await act(async () => {
+        window.dispatchEvent(pointer('pointerup', { clientX: 50, clientY: 300 }))
+      })
+      const sheet = document.querySelector('[role="dialog"].mobile-sheet')!
+      expect(sheet.textContent).toContain('New calendar task')
+      expect(sheet.textContent).toContain('Start and end')
+      await wait(100)
+    })
+
+    const seed = async () => {
+      await drawerProject('Calendar')
+      await act(async () => {
+        await projectStore.save({
+          tasks: [
+            {
+              ...projectStore.getSnapshot().tasks[0]!,
+              id: 'move-me',
+              title: 'Move me',
+              projectId: null,
+              status: 'todo',
+              deletedAt: null,
+              schedule: {
+                kind: 'point',
+                start: today10(),
+                timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+              },
+            },
+          ],
+        })
+      })
+      await view('Week')
+    }
+
+    it('resizes an armed block from its handle with no hold', async () => {
+      await seed()
+      layout()
+      const block = () =>
+        document.querySelector<HTMLElement>('.calendar-item[data-task-id="move-me"]')!
+      await act(async () => {
+        block().dispatchEvent(pointer('pointerdown', { clientX: 50, clientY: 20 }))
+      })
+      await wait(450)
+      await act(async () => {
+        window.dispatchEvent(pointer('pointerup', { clientX: 50, clientY: 20 }))
+      })
+      expect(block().classList.contains('is-armed')).toBe(true)
+      const handle = block().querySelector<HTMLElement>('.calendar-resize.is-end')!
+      await act(async () => {
+        handle.dispatchEvent(pointer('pointerdown', { clientX: 50, clientY: 40 }))
+      })
+      await act(async () => {
+        window.dispatchEvent(pointer('pointermove', { clientX: 50, clientY: 400 }))
+      })
+      await act(async () => {
+        window.dispatchEvent(pointer('pointerup', { clientX: 50, clientY: 400 }))
+      })
+      await vi.waitFor(() => expect(storedTask('Move me').schedule?.kind).toBe('range'))
+      await wait(100)
+    })
+
+    it('moves a block to another day by holding it, and arms it for resizing when released in place', async () => {
+      await seed()
+      layout()
+      const block = () => document.querySelector<HTMLElement>('.calendar-item[data-task-id="move-me"]')!
+      const columnOf = (el: Element) => [...el.parentElement!.parentElement!.querySelectorAll('.calendar-day-column')].indexOf(el.parentElement!)
+      const from = columnOf(block())
+      const start = storedTask('Move me').schedule
+
+      // Held and released in place: armed, with resize handles, and nothing moves.
+      await act(async () => {
+        block().dispatchEvent(pointer('pointerdown', { clientX: from * 100 + 50, clientY: 20 }))
+      })
+      await wait(450)
+      expect(block().classList.contains('is-dragging')).toBe(true)
+      await act(async () => {
+        window.dispatchEvent(pointer('pointerup', { clientX: from * 100 + 50, clientY: 20 }))
+      })
+      expect(block().classList.contains('is-armed')).toBe(true)
+      expect(storedTask('Move me').schedule).toEqual(start)
+
+      // Held and dragged one column over: the day changes, the time stays.
+      const next = from === 6 ? from - 1 : from + 1
+      await act(async () => {
+        block().dispatchEvent(pointer('pointerdown', { clientX: from * 100 + 50, clientY: 20 }))
+      })
+      await wait(450)
+      await act(async () => {
+        window.dispatchEvent(pointer('pointermove', { clientX: next * 100 + 50, clientY: 20 }))
+      })
+      await act(async () => {
+        window.dispatchEvent(pointer('pointerup', { clientX: next * 100 + 50, clientY: 20 }))
+      })
+      await vi.waitFor(() => {
+        const moved = storedTask('Move me').schedule as { start: number }
+        expect(Math.round(Math.abs(moved.start - (start as { start: number }).start) / 86_400_000)).toBe(1)
+      })
+      await wait(100)
+    })
+  })
+
+  it('adds a calendar task from a sheet that Android back closes', async () => {
+    await drawerProject('Calendar')
+    await act(async () =>
+      document.querySelector<HTMLElement>('button[aria-label^="Add all-day task on"]')!.click(),
+    )
+    expect(sheet()?.textContent).toContain('New calendar task')
+    await androidBack()
+    expect(sheet()).toBeNull()
+    expect(document.querySelector('.calendar-view-trigger')).toBeTruthy()
+
+    await act(async () =>
+      document.querySelector<HTMLElement>('button[aria-label^="Add all-day task on"]')!.click(),
+    )
+    await setText(document.querySelector<HTMLInputElement>('input[aria-label="Calendar task title"]')!, 'Sheet task')
+    await act(async () => sheet()!.querySelector<HTMLFormElement>('form')!.requestSubmit())
+    await vi.waitFor(() => expect(storedTask('Sheet task').schedule?.kind).toBe('allDay'))
+    expect(sheet()).toBeNull()
+  })
 })
