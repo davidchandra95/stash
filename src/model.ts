@@ -312,6 +312,34 @@ function containsTask(node: JSONContent): boolean {
   knownContentTasks.set(node, found)
   return found
 }
+export interface TaskProgress {
+  done: number
+  total: number
+}
+const noTasks: TaskProgress = { done: 0, total: 0 }
+const taskCounts = new WeakMap<JSONContent, TaskProgress>()
+/**
+ * Checked and total checkboxes in a document: inline checkboxes and checklist items. Counts are
+ * cached per node, so an edit re-reads only the nodes it replaced.
+ */
+export function taskProgress(node: JSONContent): TaskProgress {
+  const known = taskCounts.get(node)
+  if (known) return known
+  let done = 0
+  let total = 0
+  if (node.type === 'inlineCheckbox' || (node.type === 'mixedListItem' && node.attrs?.kind === 'task')) {
+    total = 1
+    done = node.attrs?.checked ? 1 : 0
+  }
+  for (const child of node.content ?? []) {
+    const counts = taskProgress(child)
+    done += counts.done
+    total += counts.total
+  }
+  const counts = total ? { done, total } : noTasks
+  taskCounts.set(node, counts)
+  return counts
+}
 export function hasTasks(note: Pick<Note, 'hasTasks'> & Partial<Pick<Note, 'content'>>): boolean {
   return note.hasTasks ?? (note.content ? containsTask(note.content) : false)
 }

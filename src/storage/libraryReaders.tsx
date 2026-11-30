@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } fro
 import { library, libraryActions, useLibrarySelector, shallowEqual } from './useLibrary'
 import { libraryProjection, localDay } from './librarySelectors'
 import type { LibraryState } from './library'
-import type { Note, View } from '../model'
+import { taskProgress, type Note, type View } from '../model'
 import {
   sameEditorNote,
   sameEditorNotes,
@@ -158,7 +158,7 @@ export function LiveNoteRow({
 }: {
   noteId: string
   preview: boolean
-  children: (row: { title: string; preview?: string; date: string }) => ReactNode
+  children: (row: { title: string; preview?: string; date: string; tasksDone: number; tasksTotal: number }) => ReactNode
 }) {
   // The row follows typing once it pauses; renames and other changes show at once. Changes
   // the row does not show, such as milliseconds within the displayed minute, skip rendering.
@@ -166,6 +166,9 @@ export function LiveNoteRow({
     title: note?.title ?? '',
     preview: preview && note ? notePreview(note.text) : undefined,
     date: note ? noteListDate(note.updated) : '',
+    // Flat numbers, so the settled comparison below sees a checkbox toggle and nothing else.
+    tasksDone: note ? taskProgress(note.content).done : 0,
+    tasksTotal: note ? taskProgress(note.content).total : 0,
   })
   const note = useSettledLibrary(
     (state) => libraryProjection.note(state, noteId),

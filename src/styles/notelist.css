@@ -125,6 +125,28 @@
   flex: none;
   font-variant-numeric: tabular-nums;
 }
+.note-row-tasks {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+}
+.note-row-tasks-bar {
+  width: 28px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--fill-3);
+}
+.note-row-tasks-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.note-row-tasks[data-complete] .note-row-tasks-bar > span {
+  background: var(--success);
+}
 .note-list-notebook {
   display: flex;
   gap: 3px;
@@ -155,7 +177,7 @@
 }
 .window[data-active-pane='list']:not(.is-inactive)
   .note-row.is-selected
-  :is(.note-row-meta, .note-row-preview, .note-row-pin, .note-row-status) {
+  :is(.note-row-meta, .note-row-preview, .note-row-pin, .note-row-status, .note-row-tasks) {
   color: var(--text-3);
 }
 /* A row whose context menu is open gets the macOS accent outline. */

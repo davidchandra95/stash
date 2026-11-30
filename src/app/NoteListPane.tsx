@@ -29,6 +29,25 @@ function StatusIcon({ status }: { status: NoteStatus }) {
   )
 }
 
+/** Checkbox progress: a thin bar and "done of total". */
+function NoteTaskProgress({ done, total }: { done: number; total: number }) {
+  return (
+    <span
+      className="note-row-tasks"
+      data-complete={done === total || undefined}
+      role="img"
+      aria-label={`${done} of ${total} tasks done`}
+    >
+      <span className="note-row-tasks-bar" aria-hidden="true">
+        <span style={{ width: `${(done / total) * 100}%` }} />
+      </span>
+      <span aria-hidden="true">
+        {done} of {total}
+      </span>
+    </span>
+  )
+}
+
 /** Projects that link to the notebook in view. */
 function LinkedProjects() {
   const app = useApp()
@@ -196,6 +215,9 @@ const NoteRow = memo(function NoteRow({
             </span>
             <span className="note-row-meta">
               <span className="note-row-date">{row.date}</span>
+              {row.tasksTotal > 0 && (
+                <NoteTaskProgress done={row.tasksDone} total={row.tasksTotal} />
+              )}
               {context && <NoteListNotebook context={context} />}
             </span>
             {preview && (

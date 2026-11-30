@@ -327,6 +327,9 @@ Use the shared classes before writing new CSS:
 - Note list rows show a 12px toned status glyph before the title (after the pin), muted in the
   selected row of the active list. Android adds a Status drawer section with the four views and a
   Status row in the note actions sheet that opens radio rows.
+- Note list rows with checkboxes (checklist items and inline checkboxes) show task progress in
+  the meta line after the date: a 28×4px `--fill-3` bar filled with `--accent` (`--success` once
+  all are done) and "done of total". It follows typing once it pauses. Desktop only for now.
 
 ## Projects and tasks
 
