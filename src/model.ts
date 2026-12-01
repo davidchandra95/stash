@@ -67,31 +67,11 @@ export interface Notebook {
   rootId?: string | null
   relativePath?: string | null
 }
-export type NotebookIcon =
-  | 'notebook'
-  | 'book'
-  | 'folder'
-  | 'briefcase'
-  | 'graduationCap'
-  | 'home'
-  | 'heart'
-  | 'star'
-  | 'lightbulb'
-  | 'target'
-  | 'plane'
-  | 'archive'
-  | 'calendar'
-  | 'camera'
-  | 'coffee'
-  | 'dumbbell'
-  | 'flag'
-  | 'gamepad'
-  | 'globe'
-  | 'mapPin'
-  | 'music'
-  | 'palette'
-  | 'penLine'
-  | 'shoppingBag'
+/**
+ * Either one of the original 24 ids (such as `graduationCap`) or a Lucide icon name in kebab
+ * case (such as `graduation-cap`). Unknown names render as the default notebook glyph.
+ */
+export type NotebookIcon = string
 export type View =
   | 'all'
   | 'today'

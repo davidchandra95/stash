@@ -24,7 +24,7 @@ Stash rescans at startup, on entering a linked notebook, and through **Refresh f
 
 Every file-changing save checks the expected content fingerprint. A mismatch retains both versions and offers **Load disk version**, **Save my edits as a copy**, and **Overwrite disk version**. Resolution checks the file again. A failed resolution retains the draft and retries the same operation. Conflicting notes do not block unrelated saves, but they do block normal quit until resolved.
 
-A missing or inaccessible file keeps its cached document read-only, with Retry and root-folder reselection. Stash does not silently recreate it. Editing a linked notebook's name changes only its Stash label and does not rename the disk folder. The filesystem journal and source cache are stored in SQLite schema 4; notebook icons are stored in schema 5. See [local storage](LOCAL_STORAGE.md) for migration and durability details.
+A missing or inaccessible file keeps its cached document read-only, with Retry and root-folder reselection. Stash does not silently recreate it. Editing a linked notebook's name changes only its Stash label and does not rename the disk folder. The filesystem journal and source cache are stored in SQLite schema 4; notebook icons are stored in schema 5 as an original id or a Lucide icon name. See [local storage](LOCAL_STORAGE.md) for migration and durability details.
 
 ## Boundaries
 

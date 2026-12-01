@@ -278,7 +278,7 @@ fn notebook_metadata_persists_across_restart() {
 }
 
 #[test]
-fn notebook_icon_validation_accepts_new_icons_and_rejects_unknown_icons() {
+fn notebook_icon_validation_accepts_lucide_names_and_rejects_malformed_icons() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path()).unwrap();
     let mut accepted = notebook("work", "Work", None);
@@ -286,17 +286,29 @@ fn notebook_icon_validation_accepts_new_icons_and_rejects_unknown_icons() {
     save_notebooks(&mut store, vec![accepted], "new-icon");
     assert_eq!(store.notebooks().unwrap()[0].icon, "shoppingBag");
 
-    let mut rejected = notebook("work", "Work", None);
-    rejected.icon = "not-an-icon".into();
-    let mut input = preferences();
-    input.notebooks = vec![rejected];
-    input.expected_revision = store.library().unwrap().preferences_revision;
-    input.operation_id = "invalid-icon".into();
-    assert_eq!(
-        store.save_preferences(&input).unwrap_err(),
-        "That notebook icon is not supported."
-    );
-    assert_eq!(store.notebooks().unwrap()[0].icon, "shoppingBag");
+    let mut lucide = notebook("work", "Work", None);
+    lucide.icon = "arrow-up-0-1".into();
+    save_notebooks(&mut store, vec![lucide], "lucide-icon");
+    assert_eq!(store.notebooks().unwrap()[0].icon, "arrow-up-0-1");
+
+    for (index, bad) in ["", "Not An Icon", "--x", "a--b", "-a", "a-", "A-b", "x_y", "../x"]
+        .into_iter()
+        .chain([&*"a".repeat(65)])
+        .enumerate()
+    {
+        let mut rejected = notebook("work", "Work", None);
+        rejected.icon = bad.into();
+        let mut input = preferences();
+        input.notebooks = vec![rejected];
+        input.expected_revision = store.library().unwrap().preferences_revision;
+        input.operation_id = format!("invalid-icon-{index}");
+        assert_eq!(
+            store.save_preferences(&input).unwrap_err(),
+            "That notebook icon is not supported.",
+            "{bad:?}"
+        );
+    }
+    assert_eq!(store.notebooks().unwrap()[0].icon, "arrow-up-0-1");
 }
 
 #[test]

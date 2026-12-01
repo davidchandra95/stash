@@ -83,6 +83,14 @@ when a token exists.
   light and a dark value at matched lightness and chroma. Notebooks store the preset's light
   hex; paint them with `notebookColorValue()` so presets follow the color mode, older hexes map
   to the nearest preset, and custom colors are pulled slightly toward `--text`.
+- **Notebook icons** are any Lucide icon. A notebook stores either one of the original 24 ids
+  (`graduationCap`, `mapPin`, …) or a Lucide name in kebab case (`rocket`); the Rust store and sync
+  server accept both and check only the spelling. The full set (`src/lucideIconNames.ts`, generated
+  by `scripts/generate-lucide-icon-names.mjs` after a lucide-react upgrade) loads lazily through
+  `src/lucideCatalog.ts`, so never import `lucide-react` wholesale outside it; always draw a
+  notebook icon with `NotebookIconGlyph`, which falls back to the Notebook glyph for unknown names.
+  The notebook dialog shows the 24 originals as favorites above a search field and a virtualized
+  grid of every icon (11 columns, 30px rows, one name hint line instead of per-icon tooltips).
 - **Interface theme** is `<html data-ui="native|workspace">`, set by `useDocumentTheme` from
   `appearance.interfaceTheme`. See [Themes](#themes).
 - **Color mode** is `<html data-theme="light|dark">`. Portaled menus and dialogs inherit it;

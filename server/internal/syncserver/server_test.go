@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -83,11 +84,19 @@ func TestNotebookIconValidation(t *testing.T) {
 		t.Fatalf("new icon was rejected: %v", err)
 	}
 
-	data["icon"] = "not-an-icon"
-	rejected := accepted
-	rejected.Data, _ = json.Marshal(data)
-	if err := validate(rejected); err == nil || err.Error() != "unsupported notebook icon" {
-		t.Fatalf("unexpected invalid-icon result: %v", err)
+	data["icon"] = "arrow-up-0-1"
+	accepted.Data, _ = json.Marshal(data)
+	if err := validate(accepted); err != nil {
+		t.Fatalf("lucide icon was rejected: %v", err)
+	}
+
+	for _, bad := range []string{"", "Not An Icon", "--x", "a--b", "-a", "a-", "A-b", "x_y", "../x", strings.Repeat("a", 65)} {
+		data["icon"] = bad
+		rejected := accepted
+		rejected.Data, _ = json.Marshal(data)
+		if err := validate(rejected); err == nil || err.Error() != "unsupported notebook icon" {
+			t.Fatalf("unexpected invalid-icon result for %q: %v", bad, err)
+		}
 	}
 }
 func TestNoteStatusValidation(t *testing.T) {

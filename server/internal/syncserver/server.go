@@ -282,9 +282,7 @@ func validate(op Operation) error {
 		if json.Unmarshal(d["name"], &name) != nil || strings.TrimSpace(name) == "" || json.Unmarshal(d["color"], &color) != nil || json.Unmarshal(d["icon"], &icon) != nil {
 			return errors.New("invalid notebook")
 		}
-		switch icon {
-		case "notebook", "book", "folder", "briefcase", "graduationCap", "home", "heart", "star", "lightbulb", "target", "plane", "archive", "calendar", "camera", "coffee", "dumbbell", "flag", "gamepad", "globe", "mapPin", "music", "palette", "penLine", "shoppingBag":
-		default:
+		if !validNotebookIcon(icon) {
 			return errors.New("unsupported notebook icon")
 		}
 		if v := d["rootId"]; len(v) > 0 && string(v) != "null" {
@@ -667,4 +665,27 @@ func (s *Server) pull(w http.ResponseWriter, r *http.Request, _ string) {
 		return
 	}
 	writeJSON(w, p)
+}
+
+// validNotebookIcon accepts the original ids and Lucide icon names in kebab case. Clients draw
+// the default glyph for a name they do not know.
+func validNotebookIcon(icon string) bool {
+	switch icon {
+	case "notebook", "book", "folder", "briefcase", "graduationCap", "home", "heart", "star", "lightbulb", "target", "plane", "archive", "calendar", "camera", "coffee", "dumbbell", "flag", "gamepad", "globe", "mapPin", "music", "palette", "penLine", "shoppingBag":
+		return true
+	}
+	if icon == "" || len(icon) > 64 {
+		return false
+	}
+	for _, part := range strings.Split(icon, "-") {
+		if part == "" {
+			return false
+		}
+		for _, r := range part {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+				return false
+			}
+		}
+	}
+	return true
 }

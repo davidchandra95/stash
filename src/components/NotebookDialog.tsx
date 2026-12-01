@@ -6,7 +6,8 @@ import { isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { library } from '../storage/useLibrary'
 import type { Notebook, NotebookIcon } from '../model'
-import { isNotebookIcon, notebookIconOptions } from '../notebookIcons'
+import { isNotebookIcon, NotebookIconGlyph } from '../notebookIcons'
+import NotebookIconPicker from './NotebookIconPicker'
 import {
   canonicalNotebookColor,
   defaultNotebookColor,
@@ -197,10 +198,7 @@ export default function NotebookDialog({
                   style={{ color: notebookColorValue(color) } as React.CSSProperties}
                   aria-hidden="true"
                 >
-                  {(() => {
-                    const Icon = notebookIconOptions.find((option) => option.id === icon)!.icon
-                    return <Icon />
-                  })()}
+                  <NotebookIconGlyph icon={icon} aria-hidden />
                 </span>
                 <input
                   ref={nameInput}
@@ -250,22 +248,7 @@ export default function NotebookDialog({
 
               <fieldset className="notebook-fieldset" disabled={busy}>
                 <legend className="field-label">Icon</legend>
-                <div className="notebook-icons">
-                  {notebookIconOptions.map(({ id, label, icon: Icon }) => (
-                    <AppTooltip instant label={label} disabled={busy} key={id}>
-                      <button
-                        type="button"
-                        className="icon-btn notebook-icon"
-                        aria-label={label}
-                        aria-pressed={icon === id}
-                        style={icon === id ? { color: notebookColorValue(color) } : undefined}
-                        onClick={() => setIcon(id)}
-                      >
-                        <Icon aria-hidden="true" />
-                      </button>
-                    </AppTooltip>
-                  ))}
-                </div>
+                <NotebookIconPicker value={icon} color={color} disabled={busy} onChange={setIcon} />
               </fieldset>
 
               {editing ? (

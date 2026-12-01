@@ -30,34 +30,44 @@ use confirmed_tags::{document_tags, markdown_tags};
 fn default_notebook_icon() -> String {
     "notebook".into()
 }
+/// Either one of the original ids or a Lucide icon name in kebab case. The name's spelling is
+/// checked here; the interface draws the default glyph for a name it does not know.
 fn valid_notebook_icon(icon: &str) -> bool {
-    matches!(
-        icon,
-        "notebook"
-            | "book"
-            | "folder"
-            | "briefcase"
-            | "graduationCap"
-            | "home"
-            | "heart"
-            | "star"
-            | "lightbulb"
-            | "target"
-            | "plane"
-            | "archive"
-            | "calendar"
-            | "camera"
-            | "coffee"
-            | "dumbbell"
-            | "flag"
-            | "gamepad"
-            | "globe"
-            | "mapPin"
-            | "music"
-            | "palette"
-            | "penLine"
-            | "shoppingBag"
-    )
+    const ORIGINAL: [&str; 24] = [
+        "notebook",
+        "book",
+        "folder",
+        "briefcase",
+        "graduationCap",
+        "home",
+        "heart",
+        "star",
+        "lightbulb",
+        "target",
+        "plane",
+        "archive",
+        "calendar",
+        "camera",
+        "coffee",
+        "dumbbell",
+        "flag",
+        "gamepad",
+        "globe",
+        "mapPin",
+        "music",
+        "palette",
+        "penLine",
+        "shoppingBag",
+    ];
+    ORIGINAL.contains(&icon)
+        || (!icon.is_empty()
+            && icon.len() <= 64
+            && icon.split('-').all(|part| {
+                !part.is_empty()
+                    && part
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            }))
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

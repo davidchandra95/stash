@@ -16,6 +16,9 @@ function icon(Glyph: IconComponent): IconComponent {
   }) as IconComponent
 }
 
+/** Wraps a Lucide glyph that is not listed below, such as one from the notebook icon catalog. */
+export const appIcon = icon
+
 export const AlertTriangle = icon(Lucide.AlertTriangle)
 export const AlignLeft = icon(Lucide.AlignLeft)
 export const AlignCenter = icon(Lucide.AlignCenter)

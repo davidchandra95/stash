@@ -27,6 +27,7 @@ import {
 } from './icons'
 import type { NotebookIcon } from './model'
 import { notebookColorValue } from './notebookColors'
+import { lucideNamePattern, useLucideCatalog } from './lucideCatalog'
 
 export const notebookIconOptions: { id: NotebookIcon; label: string; icon: IconComponent }[] = [
   { id: 'notebook', label: 'Notebook', icon: Notebook },
@@ -55,10 +56,33 @@ export const notebookIconOptions: { id: NotebookIcon; label: string; icon: IconC
   { id: 'shoppingBag', label: 'Shopping bag', icon: ShoppingBag },
 ]
 
-const iconMap = new Map(notebookIconOptions.map((option) => [option.id, option.icon]))
+const iconMap = new Map<string, IconComponent>(
+  notebookIconOptions.map((option) => [option.id, option.icon]),
+)
 
+/** The original ids predate the Lucide catalog; this maps each to its Lucide name. */
+const legacyLucideNames: Record<string, string> = {
+  graduationCap: 'graduation-cap',
+  home: 'house',
+  gamepad: 'gamepad-2',
+  mapPin: 'map-pin',
+  penLine: 'pen-line',
+  shoppingBag: 'shopping-bag',
+}
+
+export const maxNotebookIconLength = 64
+
+/** Syntax only: a name Lucide drops later still saves, and draws as the default glyph. */
 export function isNotebookIcon(value: unknown): value is NotebookIcon {
-  return typeof value === 'string' && iconMap.has(value as NotebookIcon)
+  return (
+    typeof value === 'string' &&
+    (iconMap.has(value) || (value.length <= maxNotebookIconLength && lucideNamePattern.test(value)))
+  )
+}
+
+/** The Lucide name an icon id stands for, so the catalog can mark the current choice. */
+export function lucideNameForNotebookIcon(icon: string) {
+  return legacyLucideNames[icon] ?? icon
 }
 
 export function NotebookIconGlyph({
@@ -67,13 +91,15 @@ export function NotebookIconGlyph({
   size = 17,
   ...props
 }: {
-  icon?: NotebookIcon | string | null
+  icon?: NotebookIcon | null
   color?: string
   size?: number
   className?: string
   'aria-hidden'?: boolean
 }) {
-  const Icon = iconMap.get(icon as NotebookIcon) ?? Notebook
+  const legacy = icon ? iconMap.get(icon) : undefined
+  const catalog = useLucideCatalog(!legacy && !!icon && icon !== 'notebook' && isNotebookIcon(icon))
+  const Icon = legacy ?? (icon ? catalog?.get(icon) : undefined) ?? Notebook
   const value = notebookColorValue(color)
   return <Icon size={size} style={value ? { color: value } : undefined} {...props} />
 }
