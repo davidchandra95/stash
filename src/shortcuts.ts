@@ -69,6 +69,12 @@ export const shortcutCommands: ShortcutCommand[] = [
     ['trash', 'Move note to Trash', 'Move the active note to Trash.', null],
     ['move', 'Move note to notebook', 'Choose a notebook for the active note.', null],
     ['copy-link', 'Copy internal note link', 'Copy a link to the active note.', null],
+    [
+      'open-window',
+      'Open note in new window',
+      'Edit the active note in a window of its own.',
+      'Mod+Shift+o',
+    ],
   ]),
   ...group('Writing', [
     ['bold', 'Bold', 'Toggle bold text.', 'Mod+b'],

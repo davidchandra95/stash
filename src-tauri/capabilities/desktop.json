@@ -2,7 +2,8 @@
   "identifier": "desktop",
   "description": "Desktop window controls",
   "windows": [
-    "main"
+    "main",
+    "note-*"
   ],
   "platforms": [
     "macOS",

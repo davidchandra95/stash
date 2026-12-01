@@ -183,8 +183,37 @@ fn retry_is_idempotent_and_stale_save_does_not_overwrite() {
     assert_eq!(s.save_note(&edit).unwrap().revision, 2);
     let mut stale = n;
     stale.operation_id = "stale".into();
-    assert!(s.save_note(&stale).unwrap_err().contains("conflict"));
+    assert!(s
+        .save_note(&stale)
+        .unwrap_err()
+        .starts_with("REVISION_CONFLICT:"));
     assert_eq!(s.note("a", true).unwrap().title, "New");
+}
+#[test]
+fn two_windows_saving_from_one_revision_keep_the_first_save() {
+    // Each window holds its own revision. Whichever saves second must be refused with a
+    // marker the frontend turns into a conflict, never applied over the first save.
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Store::open(dir.path()).unwrap();
+    let base = note("a");
+    let opened = s.save_note(&base).unwrap().revision;
+    let mut first = base.clone();
+    first.operation_id = "window-one".into();
+    first.title = "From window one".into();
+    first.expected_revision = opened;
+    let mut second = base;
+    second.operation_id = "window-two".into();
+    second.title = "From window two".into();
+    second.expected_revision = opened;
+    assert_eq!(s.save_note(&first).unwrap().revision, opened + 1);
+    let error = s.save_note(&second).unwrap_err();
+    assert!(error.starts_with("REVISION_CONFLICT:"), "{error}");
+    assert_eq!(s.note("a", false).unwrap().title, "From window one");
+    // After adopting the newer revision, window two may save again.
+    second.operation_id = "window-two-again".into();
+    second.expected_revision = opened + 1;
+    assert_eq!(s.save_note(&second).unwrap().revision, opened + 2);
+    assert_eq!(s.note("a", false).unwrap().title, "From window two");
 }
 #[test]
 fn failed_transaction_preserves_existing_content() {

@@ -52,6 +52,8 @@ export default function FileConflictDialog({
       setBusy(false)
     }
   }
+  // A note saved from two windows has no file; the same three choices apply to its saved copy.
+  const windows = error.startsWith('REVISION_CONFLICT:')
   return (
     <Dialog.Root
       open={!!note}
@@ -63,31 +65,35 @@ export default function FileConflictDialog({
         <Dialog.Overlay className="dialog-overlay" />
         <Dialog.Content className="dialog conflict-dialog">
           <div className="dialog-header">
-            <Dialog.Title className="dialog-title">Resolve file changes</Dialog.Title>
+            <Dialog.Title className="dialog-title">
+              {windows ? 'Resolve changes from another window' : 'Resolve file changes'}
+            </Dialog.Title>
             <Dialog.Description className="dialog-description">
-              {error.replace(/^(FILE_CONFLICT|NAME_COLLISION):\s*/, '')}
+              {error.replace(/^(FILE_CONFLICT|NAME_COLLISION|REVISION_CONFLICT):\s*/, '')}
             </Dialog.Description>
           </div>
           <div className="dialog-body">
             <div className="conflict-versions">
               <section>
-                <h3 className="field-label">Your edits in Stash</h3>
+                <h3 className="field-label">
+                  {windows ? 'Your edits in this window' : 'Your edits in Stash'}
+                </h3>
                 <pre className="selectable">{note?.text}</pre>
               </section>
               <section>
-                <h3 className="field-label">File on disk</h3>
+                <h3 className="field-label">{windows ? 'Latest saved version' : 'File on disk'}</h3>
                 <pre className="selectable">
                   {disk?.source?.markdown ??
                     disk?.text ??
-                    (loaded ? 'No saved file exists yet.' : 'Loading…')}
+                    (loaded ? 'No saved version exists yet.' : 'Loading…')}
                 </pre>
               </section>
             </div>
             <label className="field-label">
-              Filename
+              {windows ? 'Title of the copy' : 'Filename'}
               <input
                 className="field"
-                aria-label="Conflict filename"
+                aria-label={windows ? 'Conflict copy title' : 'Conflict filename'}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 disabled={busy}
@@ -109,10 +115,10 @@ export default function FileConflictDialog({
               disabled={busy || !disk}
               onClick={() => void resolve('overwrite')}
             >
-              Overwrite file
+              {windows ? 'Keep my version' : 'Overwrite file'}
             </button>
             <button className="btn" disabled={busy || !loaded} onClick={() => void resolve('disk')}>
-              Use file version
+              {windows ? 'Use latest version' : 'Use file version'}
             </button>
             <button
               className="btn btn-primary"

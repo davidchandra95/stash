@@ -216,7 +216,7 @@ export function SaveStatus({ empty = false }: { empty?: boolean }) {
   const label = state.preview
     ? 'Browser preview · session only'
     : !empty && Object.keys(state.conflicts).length
-      ? 'File changes need attention'
+      ? 'Changes need attention'
       : state.failed
         ? 'Couldn’t save'
         : null
