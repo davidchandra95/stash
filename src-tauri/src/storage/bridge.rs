@@ -3,6 +3,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
+use crate::windows::{self, LibraryChange};
 use tauri::{Emitter, Manager};
 
 pub struct Service {
@@ -83,6 +84,12 @@ pub async fn open_library(service: tauri::State<'_, Arc<Service>>) -> Result<Lib
     service.inner().start_search_indexing();
     Ok(library)
 }
+/// What a note window shows of the library. Recovering interrupted file operations and
+/// refreshing linked folders belong to the main window's startup, not to every window.
+#[tauri::command]
+pub async fn window_library(service: tauri::State<'_, Arc<Service>>) -> Result<Library> {
+    work(service.inner().clone(), |s| s.library()).await
+}
 #[tauri::command]
 pub async fn load_note(id: String, service: tauri::State<'_, Arc<Service>>) -> Result<Note> {
     work(service.inner().clone(), move |s| s.load_note(&id)).await
@@ -114,10 +121,13 @@ pub async fn note_activity(
 }
 #[tauri::command]
 pub async fn save_note(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     input: SaveNote,
     service: tauri::State<'_, Arc<Service>>,
 ) -> Result<SaveResponse> {
-    work(service.inner().clone(), move |s| {
+    let id = input.id.clone();
+    let saved = work(service.inner().clone(), move |s| {
         match s.save_note(&input) {
             Ok(saved) => {
                 // Native notes do not need their multi-MB body echoed back across IPC;
@@ -136,7 +146,10 @@ pub async fn save_note(
                 })
             }
             Err(error) => {
-                if error.starts_with("FILE_CONFLICT:") || error.starts_with("NAME_COLLISION:") {
+                if error.starts_with("FILE_CONFLICT:")
+                    || error.starts_with("NAME_COLLISION:")
+                    || error.starts_with("REVISION_CONFLICT:")
+                {
                     s.conn
                         .execute(
                             "INSERT INTO file_conflicts VALUES(?,?,?) ON CONFLICT(note_id) DO UPDATE SET draft=excluded.draft,error=excluded.error",
@@ -148,34 +161,121 @@ pub async fn save_note(
             }
         }
     })
-    .await
+    .await?;
+    // Other windows hold their own copy of this note and its revision.
+    windows::announce(
+        &app,
+        &LibraryChange::Note {
+            id,
+            revision: saved.revision,
+            origin: window.label().to_string(),
+        },
+    );
+    Ok(saved)
 }
 #[tauri::command]
 pub async fn save_preferences(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     input: SavePreferences,
     service: tauri::State<'_, Arc<Service>>,
 ) -> Result<Saved> {
-    work(service.inner().clone(), move |s| s.save_preferences(&input)).await
+    let appearance = input.appearance.clone();
+    let notebooks = serde_json::to_value(&input.notebooks).map_err(db_err)?;
+    let saved = work(service.inner().clone(), move |s| s.save_preferences(&input)).await?;
+    windows::announce(
+        &app,
+        &LibraryChange::Preferences {
+            revision: saved.revision,
+            appearance,
+            notebooks,
+            origin: window.label().to_string(),
+        },
+    );
+    Ok(saved)
 }
 #[tauri::command]
 pub async fn delete_notebook(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     input: DeleteNotebookRequest,
     service: tauri::State<'_, Arc<Service>>,
 ) -> Result<Library> {
-    work(service.inner().clone(), move |s| s.delete_notebook(&input)).await
+    let library = work(service.inner().clone(), move |s| s.delete_notebook(&input)).await?;
+    announce_library(&app, &window);
+    Ok(library)
+}
+/// Sync, conversion and notebook deletion can change any note's saved revision.
+fn announce_library(app: &tauri::AppHandle, window: &tauri::WebviewWindow) {
+    windows::announce(app, &LibraryChange::Library { origin: window.label().to_string() });
+}
+/// A note window edits one native note. It must exist and live in the library database.
+pub async fn check_note_window(service: Arc<Service>, id: String) -> Result<()> {
+    work(service, move |s| {
+        let note = s.note(&id, false)?;
+        if note.source.is_some() {
+            return Err("Notes in linked folders cannot open in their own window yet.".into());
+        }
+        if note.trashed {
+            return Err("Restore this note from Trash before opening it in a window.".into());
+        }
+        let conflicted: bool = s
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM file_conflicts WHERE note_id=?)",
+                [&id],
+                |row| row.get(0),
+            )
+            .map_err(db_err)?;
+        if conflicted {
+            return Err("Resolve this note's conflicting changes before opening it in a window.".into());
+        }
+        Ok(())
+    })
+    .await
 }
 #[tauri::command]
-pub fn frontend_ready(_service: tauri::State<'_, Arc<Service>>) {
-    #[cfg(desktop)]
-    _service.ready.store(true, Ordering::SeqCst);
-}
-#[tauri::command]
-pub fn finish_quit(_app: tauri::AppHandle, _service: tauri::State<'_, Arc<Service>>) {
+pub fn frontend_ready(
+    _window: tauri::WebviewWindow,
+    _service: tauri::State<'_, Arc<Service>>,
+    _registry: tauri::State<'_, windows::WindowRegistry>,
+) {
     #[cfg(desktop)]
     {
-        _service.exiting.store(true, Ordering::SeqCst);
-        _app.exit(0);
+        if _window.label() == windows::MAIN {
+            _service.ready.store(true, Ordering::SeqCst);
+        }
+        _registry.register(_window.label());
     }
+}
+/// A window has saved everything. The app exits once every window has.
+#[tauri::command]
+pub fn finish_quit(
+    _app: tauri::AppHandle,
+    _window: tauri::WebviewWindow,
+    _service: tauri::State<'_, Arc<Service>>,
+    _registry: tauri::State<'_, windows::WindowRegistry>,
+) {
+    #[cfg(desktop)]
+    {
+        if !_registry.quit_active() {
+            // The quit started in this window (for example "Retry and quit").
+            let others: Vec<_> = _registry
+                .begin_quit()
+                .into_iter()
+                .filter(|label| label != _window.label())
+                .collect();
+            windows::ask_to_save(&_app, &others);
+        }
+        if _registry.finish_quit(_window.label()) {
+            exit_app(&_app);
+        }
+    }
+}
+#[cfg(desktop)]
+pub fn exit_app(app: &tauri::AppHandle) {
+    app.state::<Arc<Service>>().exiting.store(true, Ordering::SeqCst);
+    app.exit(0);
 }
 #[cfg(desktop)]
 pub fn request_quit(app: &tauri::AppHandle) -> bool {
@@ -183,11 +283,12 @@ pub fn request_quit(app: &tauri::AppHandle) -> bool {
     if service.exiting.load(Ordering::SeqCst) || !service.ready.load(Ordering::SeqCst) {
         return false;
     }
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = app.get_webview_window(windows::MAIN) {
         let _ = window.show();
         let _ = window.set_focus();
     }
-    let _ = app.emit("save-before-quit", ());
+    let waiting = app.state::<windows::WindowRegistry>().begin_quit();
+    windows::ask_to_save(app, &waiting);
     true
 }
 
@@ -361,10 +462,13 @@ pub async fn configure_sync(
 #[tauri::command]
 pub async fn sync_library(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     service: tauri::State<'_, Arc<Service>>,
 ) -> Result<sync::Outcome> {
     let service = service.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let progress = app.clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let app = progress;
         if service
             .syncing
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -413,7 +517,9 @@ pub async fn sync_library(
         })
     })
     .await
-    .map_err(db_err)?
+    .map_err(db_err)??;
+    announce_library(&app, &window);
+    Ok(outcome)
 }
 
 #[tauri::command]
@@ -437,14 +543,18 @@ pub async fn read_conversion_image(
 }
 #[tauri::command]
 pub async fn commit_notebook_conversion(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     token: String,
     documents: Vec<conversion::Document>,
     service: tauri::State<'_, Arc<Service>>,
 ) -> Result<Library> {
-    work(service.inner().clone(), move |s| {
+    let library = work(service.inner().clone(), move |s| {
         s.commit_conversion(&token, documents)
     })
-    .await
+    .await?;
+    announce_library(&app, &window);
+    Ok(library)
 }
 
 #[tauri::command]

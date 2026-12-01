@@ -809,7 +809,7 @@ impl Store {
                 return Err(if note.source.is_some() {
                     "FILE_CONFLICT: This note changed since it was opened."
                 } else {
-                    "Save conflict: this note has a newer saved version."
+                    "REVISION_CONFLICT: This note was changed in another window or by a sync."
                 }
                 .into());
             }

@@ -133,7 +133,24 @@ export interface Transport {
   savePreferences(input: Record<string, unknown>): Promise<Receipt>
   command?<T>(name: string, args: Record<string, unknown>): Promise<T>
   quit(): Promise<void>
+  /** Tells the app this window could not save, so the quit it is waiting on must stop. */
+  cancelQuit?(): Promise<void>
+  /** Closes this window once everything in it is saved. */
+  closeWindow?(): Promise<void>
 }
+/** What another window changed. The window that made the change ignores its own. */
+export type LibraryChange =
+  | { kind: 'note'; id: string; revision: number; origin: string }
+  | {
+      kind: 'preferences'
+      revision: number
+      appearance: Partial<Appearance> | null
+      notebooks: Notebook[]
+      origin: string
+    }
+  | { kind: 'library'; origin: string }
+export const revisionConflictPrefix = 'REVISION_CONFLICT:'
+const emptyDocument = (): JSONContent => ({ type: 'doc', content: [{ type: 'paragraph' }] })
 export type SyncStatus = {
   url: string
   configured: boolean
@@ -179,6 +196,8 @@ export class LibraryStore {
   private listeners = new Set<() => void>()
   private revisions = new Map<string, number>()
   private preferencesRevision = 0
+  private remoteWork: Promise<void> = Promise.resolve()
+  private followsPreferences = false
   private loading = new Map<string, Promise<void>>()
   private searchNoteMaps = new WeakMap<Note[], ReadonlyMap<string, Note>>()
   private opening: Promise<void> | undefined
@@ -512,6 +531,10 @@ export class LibraryStore {
           )
         documentSchema(!!note.source).nodeFromJSON(content).check()
         if (this.pendingNotes.has(id) || this.state.conflicts[id]) return
+        // The body just read is this revision. Another window may have saved since the list
+        // was opened, and saving against the older revision would be a false conflict.
+        // Revisions only move forward, so a read that was already stale cannot undo a save.
+        if (!note.source) this.revisions.set(id, Math.max(this.revisions.get(id) ?? 0, note.revision))
         if (note.source) {
           const changed =
             !existing?.source || existing.source.fingerprint !== note.source.fingerprint
@@ -682,6 +705,102 @@ export class LibraryStore {
     this.preferencesRevision = data.preferencesRevision
     this.publish({ notes, notebooks: data.notebooks, roots: data.roots ?? [], loaded })
     this.reconcileBodyCache()
+  }
+  /** This window shows another window's appearance but never saves its own copy. */
+  followPreferences = () => {
+    this.followsPreferences = true
+  }
+  /**
+   * Another window saved. A note this window has no unsaved edits for is replaced by the
+   * saved one; a note with unsaved edits becomes a conflict, because both sides changed it.
+   * Changes are applied one at a time, in the order they arrived.
+   */
+  applyChange = (change: LibraryChange): Promise<void> => {
+    const work = this.remoteWork.then(() => this.applyChangeNow(change))
+    this.remoteWork = work.catch(() => {})
+    return work
+  }
+  private async applyChangeNow(change: LibraryChange) {
+    if (!this.transport) return
+    // A change made while the first open was still reading is judged against that result.
+    await this.open()
+    if (!this.state.ready) return
+    if (change.kind === 'preferences') {
+      if (change.revision <= this.preferencesRevision) return
+      this.preferencesRevision = change.revision
+      this.publish({
+        notebooks: change.notebooks,
+        appearance: {
+          ...normalizeAppearance(change.appearance, defaultAppearance),
+          titleFont:
+            change.appearance?.titleFont ??
+            change.appearance?.noteFont ??
+            defaultAppearance.titleFont,
+          headingStyles: normalizeHeadingStyles(change.appearance?.headingStyles),
+          ...(change.appearance?.shortcuts
+            ? { shortcuts: normalizeOverrides(change.appearance.shortcuts) }
+            : {}),
+        },
+      })
+      return
+    }
+    if (change.kind === 'note') return this.adoptNote(change.id, change.revision)
+    // Sync or a conversion can rewrite any note, so check each one this window has open.
+    for (const id of [...this.state.loaded]) await this.adoptNote(id, 0)
+  }
+  private async adoptNote(id: string, atLeast: number) {
+    const known = this.revisions.get(id)
+    if (atLeast > 0 && known !== undefined && known >= atLeast) return
+    let saved: SavedNote
+    try {
+      saved = await this.transport!.load(id)
+    } catch (error) {
+      // Keep this window's copy; the note may be gone, or this window may be closing.
+      if (this.state.loaded.has(id))
+        this.publish({ noteErrors: { ...this.state.noteErrors, [id]: String(error) } })
+      return
+    }
+    // Linked files are refreshed from disk by their own flow.
+    if (saved.source || saved.documentVersion !== 1 || !saved.content) return
+    // This window's own save, or an earlier change, already brought it this far.
+    if ((this.revisions.get(id) ?? -1) >= saved.revision) return
+    const local = this.state.notes.find((n) => n.id === id)
+    if (!local) {
+      this.revisions.set(id, saved.revision)
+      this.publish({ notes: [...this.state.notes, { ...saved, content: emptyDocument() }] })
+      return
+    }
+    if (this.pendingNotes.has(id) || this.state.conflicts[id]) {
+      // Both windows changed this note. Keep the unsaved edits and let the user choose.
+      if (!this.state.conflicts[id])
+        this.publish({
+          conflicts: {
+            ...this.state.conflicts,
+            [id]: `${revisionConflictPrefix} This note was changed in another window while you were editing it.`,
+          },
+        })
+      return
+    }
+    const loaded = this.state.loaded.has(id)
+    try {
+      if (loaded) documentSchema(false).nodeFromJSON(saved.content).check()
+    } catch (error) {
+      this.publish({ noteErrors: { ...this.state.noteErrors, [id]: String(error) } })
+      return
+    }
+    if (loaded) resetSession(id)
+    this.revisions.set(id, saved.revision)
+    const errors = { ...this.state.noteErrors }
+    delete errors[id]
+    this.publish({
+      notes: this.state.notes.map((n) =>
+        n.id === id
+          ? withBodyTags(loaded ? { ...saved, content: saved.content! } : { ...saved, content: n.content })
+          : n,
+      ),
+      noteErrors: errors,
+    })
+    if (loaded) this.rememberBody({ ...saved, content: saved.content })
   }
   command = async <T>(name: string, args: Record<string, unknown>): Promise<T> => {
     if (!this.transport?.command) throw Error('This operation requires the Stash desktop app.')
@@ -918,10 +1037,13 @@ export class LibraryStore {
           trashed: copy ? false : local.trashed,
           content: local.content,
           text: local.text,
-          markdown: serializeMarkdown(
-            fileReferences(local.content, local, this.state.notes, this.state.roots),
-            disk?.source?.markdown,
-          ),
+          // Native notes keep their document; only files are written as Markdown.
+          markdown: local.source
+            ? serializeMarkdown(
+                fileReferences(local.content, local, this.state.notes, this.state.roots),
+                disk?.source?.markdown,
+              )
+            : undefined,
           expectedFingerprint: copy ? undefined : disk?.source?.fingerprint,
           expectedRevision: copy ? 0 : disk!.revision,
           operationId: crypto.randomUUID(),
@@ -933,7 +1055,8 @@ export class LibraryStore {
         const receipt = await this.transport!.saveNote(attempt.input)
         saved = receipt.note ?? (await this.transport!.load(String(attempt.input.id)))
       } catch (error) {
-        if (/FILE_CONFLICT:|NAME_COLLISION:/.test(String(error))) this.resolutions.delete(id)
+        if (/FILE_CONFLICT:|NAME_COLLISION:|REVISION_CONFLICT:/.test(String(error)))
+          this.resolutions.delete(id)
         throw error
       }
     }
@@ -1240,7 +1363,11 @@ export class LibraryStore {
           this.rememberBody(this.state.notes.find((n) => n.id === note.id)!)
       } catch (error) {
         const message = String(error)
-        if (message.includes('FILE_CONFLICT:') || message.includes('NAME_COLLISION:')) {
+        if (
+          message.includes('FILE_CONFLICT:') ||
+          message.includes('NAME_COLLISION:') ||
+          message.includes(revisionConflictPrefix)
+        ) {
           this.publish({ conflicts: { ...this.state.conflicts, [note.id]: message } })
           return
         }
@@ -1249,7 +1376,8 @@ export class LibraryStore {
     })
   }
   private savePreferences() {
-    if (!this.transport) return
+    // A window that only follows must never write its older copy over the main window's.
+    if (!this.transport || this.followsPreferences) return
     const snapshot = {
         appearance: this.state.appearance,
         notebooks: this.state.notebooks,
@@ -1402,6 +1530,12 @@ export class LibraryStore {
     if (Object.keys(this.state.conflicts).length)
       throw Error('Resolve the conflicting notes before quitting.')
   }
+  /** Saves this note's edits so another window can read them. */
+  flushNote = async (id: string) => {
+    await this.queue.flush()
+    if (this.state.conflicts[id])
+      throw Error('Resolve this note’s conflicting changes before opening it in a window.')
+  }
   requestQuit = async () => {
     if (this.state.converting) {
       this.quitAfterConversion = true
@@ -1411,10 +1545,27 @@ export class LibraryStore {
     this.publish({ quitting: true, quitFailed: false })
     try {
       await this.flush()
+      // Another window failed to save and cancelled this quit while this one was saving.
+      if (!this.state.quitting) return
       await this.transport?.quit()
     } catch {
       this.publish({ quitting: false, quitFailed: true })
+      this.transport?.cancelQuit?.().catch((error) => console.error('Could not cancel the quit', error))
     }
+  }
+  /** Another window could not save, so the app is staying open. */
+  quitCancelled = () => {
+    if (this.state.quitting && !this.state.quitFailed) this.publish({ quitting: false })
+  }
+  /** A note window saves, then closes. A failed save keeps the window open and visible. */
+  closeWindow = async () => {
+    try {
+      await this.flush()
+    } catch (error) {
+      console.error('This window stays open because its note was not saved', error)
+      return
+    }
+    await this.transport?.closeWindow?.()
   }
   keepEditing = () => this.publish({ quitFailed: false })
 }

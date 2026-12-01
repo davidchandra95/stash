@@ -2,20 +2,27 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { platform } from '../platform'
 import { addPluginListener, invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { LibraryStore, type LibraryState } from './library'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { noteWindowId } from '../noteWindow'
+import { LibraryStore, type LibraryChange, type LibraryState } from './library'
 const native = isTauri()
+// A note window reads the library without recovering or refreshing it, and never saves settings.
+const noteWindow = noteWindowId() !== null
 export const library = new LibraryStore(
   native
     ? {
         command: (name, args) => invoke(name, args),
-        open: () => invoke('open_library'),
+        open: () => invoke(noteWindow ? 'window_library' : 'open_library'),
         load: (id) => invoke('load_note', { id }),
         saveNote: (input) => invoke('save_note', { input }),
         savePreferences: (input) => invoke('save_preferences', { input }),
         quit: () => invoke('finish_quit'),
+        cancelQuit: () => invoke('cancel_quit'),
+        closeWindow: () => invoke('close_note_window'),
       }
     : null,
 )
+if (noteWindow) library.followPreferences()
 let started = false
 function start() {
   if (started) return
@@ -37,6 +44,16 @@ function start() {
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
           void library.requestQuit()
         })
+        // Every window hears every save; the one that made it already has the result.
+        const label = getCurrentWindow().label
+        await listen<LibraryChange>('library-changed', ({ payload }) => {
+          if (payload.origin !== label)
+            void library
+              .applyChange(payload)
+              .catch((error) => console.error('Could not apply a change from another window', error))
+        })
+        await listen('quit-cancelled', () => library.quitCancelled())
+        if (noteWindow) await listen('flush-before-close', () => void library.closeWindow())
         await invoke('frontend_ready')
       }
       await library.open()

@@ -297,7 +297,7 @@ export default trackApp(function Sidebar({
           ))}
         {Object.keys(app.library.conflicts).length > 0 && (
           <div className="side-hint is-warning" role="status">
-            File changes need attention
+            Changes need attention
             <span className="side-hint-actions">
               {Object.keys(app.library.conflicts).map((id) => (
                 <button key={id} className="btn-link" onClick={() => app.setConflictId(id)}>

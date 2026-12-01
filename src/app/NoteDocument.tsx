@@ -294,7 +294,11 @@ export default function NoteDocument({ group = 'main' }: { group?: EditorGroupId
         )}
         {library.conflicts[active.id] && (
           <div role="alert" className="note-file is-warning">
-            <span>This note has conflicting file changes.</span>
+            <span>
+              {library.conflicts[active.id]!.startsWith('REVISION_CONFLICT:')
+                ? 'This note was changed in another window.'
+                : 'This note has conflicting file changes.'}
+            </span>
             <button className="btn btn-plain btn-sm" onClick={() => app.setConflictId(active.id)}>
               Resolve changes
             </button>

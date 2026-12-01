@@ -6,6 +6,7 @@ import { installCrashHandlers } from './crashLog'
 import { initializePlatform, platform } from './platform'
 import { useDesktopWindowAppearance } from './useDesktopWindowAppearance'
 import { installSegmentedMotion } from './motion'
+import { noteWindowId } from './noteWindow'
 
 function StartupFailure() {
   const surface = React.useRef<HTMLDivElement>(null)
@@ -27,7 +28,15 @@ const loadStyles = async () => {
   if (platform.mobile) await import('./mobile/index.css')
   else await import('./styles/index.css')
 }
-const loadApp = () => (platform.mobile ? import('./mobile/MobileApp') : import('./App'))
+const windowNoteId = noteWindowId()
+const loadApp = () =>
+  platform.mobile
+    ? import('./mobile/MobileApp')
+    : windowNoteId
+      ? import('./app/NoteWindow').then((module) => ({
+          default: () => <module.default noteId={windowNoteId} />,
+        }))
+      : import('./App')
 
 installCrashHandlers()
 installSegmentedMotion()

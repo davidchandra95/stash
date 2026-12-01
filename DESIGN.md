@@ -40,6 +40,7 @@ lists what changes for touch. Shared components must keep working on both.
 | Sidebar                  | `src/app/Sidebar.tsx`, `components/NotebookTree.tsx`                     | `src/styles/sidebar.css`                            |
 | Notes list               | `src/app/NoteListPane.tsx`, `components/VirtualNoteRows`                 | `src/styles/notelist.css`                           |
 | Editor chrome            | `src/app/EditorPane.tsx`, `NoteDocument.tsx`                             | `src/styles/editor.css`                             |
+| Note windows             | `src/app/NoteWindow.tsx`, `src/noteWindow.ts`, `src-tauri/src/windows.rs` | `src/styles/note-window.css`                        |
 | Note content             | `src/editor/*`, `components/NoteEditor.tsx`                              | `src/styles/document.css`                           |
 | Writing tools and menus  | `components/DesktopWritingToolbar.tsx`, editor menus                     | `src/styles/writing.css`                            |
 | Command palette          | `components/CommandPalette.tsx`                                          | `src/styles/palette.css`                            |
@@ -290,6 +291,49 @@ Use the shared classes before writing new CSS:
   edits appear on the other side as they are typed. Undo only reverses that side's own edits.
 - PDFs stay in the main group and can't be split, because they already pair with a note. The split
   hides while a PDF is showing and returns with the next note tab. Android has no split.
+
+## Note windows
+
+A native note can open in a window of its own beside the main window (desktop only; macOS
+first). Entry points: "Open in new window" in the note context menu (also the native macOS menu,
+which is built from the same action list), "Open note in new window" in the command palette,
+and ⌘⇧O (`open-window`). A note already open in a window is brought to the front, never opened
+twice. Notes in linked folders, notes in Trash and notes with an unresolved conflict don't offer
+it: their saves go through files and fingerprints that each window would race on.
+
+- **Window.** Labelled `note-<id>` (`src-tauri/src/windows.rs`; the id is checked to be label-safe),
+  780×720, minimum 480×360, cascaded 28px from the window that opened it. It has the same overlay
+  title bar, traffic lights, transparent background and hidden drag-drop handler as `main`, and
+  is revealed by `show_startup_window` once its theme has painted. Capabilities for
+  `core` and window controls list `main` and `note-*`. The native title is the note's title.
+- **Shell.** The page is `index.html?note=<id>` and renders `app/NoteWindow.tsx`: a 34px
+  `.app-bar` (traffic-light clearance, the note title centered, drag region) over the usual
+  `.note-scroll` article: date and word count, save status, title field, editor. It reuses
+  `.editor-pane`, `.note-scroll`, `.note-article`, `.note-title`, notices and the conflict
+  dialog, and takes the typography variables from `appearanceVariables()`. It has no sidebar,
+  list, tabs or tools, and its vibrancy is off; the surface is `--bg-content`. Appearance
+  follows the main window and is never saved from a note window (`followPreferences`).
+- **Consistency.** All windows share one SQLite store; each has its own `Library` and revisions.
+  After `save_note`, `save_preferences`, sync, conversion and notebook deletion the backend emits
+  `library-changed` (`kind`: `note`, `preferences`, `library`, plus the `origin` window label).
+  Other windows react in `Library.applyChange`, one change at a time:
+  - no unsaved edits to that note here: reload it, reset its editor session, take the new
+    revision (an unopened note only has its list row updated);
+  - unsaved edits here too: keep them, raise a `REVISION_CONFLICT:` conflict. The note turns
+    read-only and the usual conflict banner and dialog offer Keep my version, Use latest
+    version or Save edits as copy. Edits are kept in `file_conflicts`, so they survive a restart.
+  - A save that still reaches the store with a stale revision is refused with the same
+    `REVISION_CONFLICT:` error and handled the same way. Nothing overwrites silently.
+- **Quit and close.** Quit asks every window that registered itself (`frontend_ready`) to flush;
+  the app exits when each has called `finish_quit`. A window that cannot save (a conflict, a
+  save error) calls `cancel_quit`: the app stays open, windows that had already saved unlock,
+  and the failing window comes to the front. Closing a note window flushes it first and stays
+  open if that fails; closing `main` still quits the app.
+- **Opening a note elsewhere.** A note link clicked in a note window opens that note in its own
+  window. Tags aren't navigable there.
+
+When changing the note editor surface, check it in both the main window and a note window, with
+the same note open in both.
 
 ## Activity rail
 

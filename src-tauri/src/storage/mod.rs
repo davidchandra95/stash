@@ -856,7 +856,7 @@ impl Store {
         }
         let revision = current.as_ref().map(|x| x.0).unwrap_or(0);
         if input.expected_revision != revision {
-            return Err("Save conflict: this note has a newer saved version. Your pending edits are still in memory; do not reload.".into());
+            return Err("REVISION_CONFLICT: This note was changed in another window or by a sync. Your edits are kept here until you resolve it.".into());
         }
         if current.is_none() && input.content.is_none() {
             return Err("A new note requires content.".into());

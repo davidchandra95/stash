@@ -1,0 +1,31 @@
+/* A note in its own window: the title bar and the editor, nothing else. */
+
+.note-window {
+  --window-controls: 70px;
+  position: relative;
+  display: grid;
+  grid-template-rows: var(--app-bar) minmax(0, 1fr);
+  height: 100%;
+  background: var(--bg-content);
+}
+.note-window-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  background: var(--bg-content);
+}
+/* The name sits centered between the traffic lights and the window's right edge. */
+.note-window-name {
+  flex: 1;
+  min-width: 0;
+  padding-right: var(--window-controls);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+.note-window-pane {
+  grid-row: 2;
+}
+.note-window-startup {
+  gap: var(--space-4);
+}

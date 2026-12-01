@@ -74,6 +74,7 @@ import {
   Pin,
   PinOff,
   Trash2,
+  AppWindow,
   ExternalLink,
   Star,
   StarOff,
@@ -122,8 +123,8 @@ import {
   type View,
 } from '../model'
 import { useLibrarySelector, library as libraryStore } from '../storage/useLibrary'
-import { fontFamily } from '../fonts'
-import { headingStyleVariables } from '../headingStyles'
+import { canOpenNoteWindow, openNoteWindow } from '../noteWindow'
+import { appearanceVariables } from '../appearanceVariables'
 
 // Shared so views that read pdfPreferences without a PDF open see a stable value.
 const noPdfNotes = Object.freeze(defaultPdfNotes())
@@ -1108,6 +1109,24 @@ export function useAppController() {
       icon: ExternalLink,
       run: () => workspace.open(note.id, true),
     }
+    // Notes in linked folders save through their files, which each window would race on.
+    const inWindow: NoteAction[] =
+      canOpenNoteWindow() && !note.source
+        ? [
+            {
+              label: 'Open in new window',
+              icon: AppWindow,
+              shortcutId: 'open-window',
+              disabled: busyNote !== null,
+              run: () =>
+                perform(note.id, async () => {
+                  // The new window reads the saved note, so save this window's edits first.
+                  await libraryStore.flushNote(note.id)
+                  await openNoteWindow(note.id)
+                }),
+            },
+          ]
+        : []
     const information = {
       label: 'Note information',
       icon: Info,
@@ -1135,6 +1154,7 @@ export function useAppController() {
       ]
     return [
       open,
+      ...inWindow,
       {
         label: note.pinned ? 'Unpin' : 'Pin to top',
         icon: note.pinned ? PinOff : Pin,
@@ -1328,6 +1348,18 @@ export function useAppController() {
           },
         ]
       : []),
+    ...(active && !active.trashed && !active.source && canOpenNoteWindow()
+      ? [
+          {
+            id: 'open-window',
+            label: 'Open note in new window',
+            keywords: 'separate detach pop out',
+            shortcut: shortcutFor('open-window'),
+            icon: AppWindow,
+            run: () => runNoteAction('open-window'),
+          },
+        ]
+      : []),
     ...(active || activePdf
       ? [
           {
@@ -1436,23 +1468,17 @@ export function useAppController() {
       'copy-link': () => {
         if (!activePdf || focusedPane === 'note') runNoteAction('copy-link')
       },
+      'open-window': () => {
+        if (!activePdf || focusedPane === 'note') runNoteAction('open-window')
+      },
     },
     !library.ready || library.quitting || library.syncing || library.converting,
     appearance.shortcuts ?? {},
   )
   const variables = {
-    '--title-font': fontFamily(appearance.titleFont),
-    '--note-font': fontFamily(appearance.noteFont),
-    '--code-font': fontFamily(appearance.codeFont),
-    '--note-size': `${appearance.size}px`,
-    '--writing-width': `${appearance.width}%`,
-    '--line-spacing': appearance.lineSpacing,
-    '--paragraph-spacing': `${appearance.paragraphSpacing}px`,
-    '--list-item-spacing': `${appearance.listItemSpacing}px`,
-    '--editor-bottom-space': `${appearance.editorBottomSpace}px`,
+    ...appearanceVariables(appearance),
     ...paneResize.cssVariables,
     ...contentsResize.cssVariables,
-    ...headingStyleVariables(appearance.headingStyles, appearance.noteFont),
   } as CSSProperties
   return {
     ...dictation,

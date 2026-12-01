@@ -8,22 +8,18 @@ mod native_menu;
 mod provision;
 mod reminders;
 mod storage;
-use std::sync::atomic::{AtomicBool, Ordering};
+mod windows;
 use std::sync::Arc;
 use tauri::Manager;
-
-#[derive(Default)]
-struct StartupWindowReady(AtomicBool);
 
 #[tauri::command]
 fn show_startup_window(
     window: tauri::WebviewWindow,
-    ready: tauri::State<'_, StartupWindowReady>,
+    windows: tauri::State<'_, windows::WindowRegistry>,
 ) -> Result<(), String> {
     // Later theme changes must not reopen a window the user has hidden.
-    if !ready.inner().0.load(Ordering::SeqCst) {
+    if windows.mark_shown(window.label()) {
         window.show().map_err(|error| error.to_string())?;
-        ready.inner().0.store(true, Ordering::SeqCst);
         window.set_focus().map_err(|error| error.to_string())?;
     }
     Ok(())
@@ -168,25 +164,20 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_stash_platform::init())
         .setup(|app| {
-            app.manage(StartupWindowReady::default());
+            app.manage(windows::WindowRegistry::default());
             app.manage(dictation::Service::default());
             // Mobile keeps its normal startup visibility.
             #[cfg(mobile)]
-            if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = app.get_webview_window(windows::MAIN) {
                 window.show()?;
             }
             #[cfg(desktop)]
             app.handle()
                 .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-                    if !app
-                        .state::<StartupWindowReady>()
-                        .inner()
-                        .0
-                        .load(Ordering::SeqCst)
-                    {
+                    if !app.state::<windows::WindowRegistry>().is_shown(windows::MAIN) {
                         return;
                     }
-                    if let Some(window) = app.get_webview_window("main") {
+                    if let Some(window) = app.get_webview_window(windows::MAIN) {
                         let _ = window.show();
                         let _ = window.set_focus();
                     }
@@ -238,6 +229,7 @@ pub fn run() {
             storage::bridge::configure_sync,
             storage::bridge::sync_library,
             storage::bridge::open_library,
+            storage::bridge::window_library,
             storage::bridge::load_note,
             storage::bridge::note_backlink_candidates,
             storage::bridge::search_note_ids,
@@ -276,7 +268,11 @@ pub fn run() {
             storage::bridge::import_pdf,
             storage::bridge::read_pdf_range,
             storage::bridge::save_pdf_reading,
-            storage::bridge::finish_quit
+            storage::bridge::finish_quit,
+            windows::cancel_quit,
+            windows::open_note_window,
+            windows::close_note_window,
+            windows::set_window_title
         ])
         .build(tauri::generate_context!())
         .expect("Could not start Stash")
@@ -290,12 +286,44 @@ pub fn run() {
             }
             #[cfg(desktop)]
             tauri::RunEvent::WindowEvent {
+                label,
                 event: tauri::WindowEvent::CloseRequested { api, .. },
                 ..
             } => {
-                dictation::cancel_all(&_app.state::<dictation::Service>());
-                if storage::bridge::request_quit(_app) {
-                    api.prevent_close();
+                let registry = _app.state::<windows::WindowRegistry>();
+                if windows::is_note_window(&label) {
+                    // Closing a note window saves it first; closing main still quits.
+                    let exiting = _app
+                        .state::<Arc<storage::bridge::Service>>()
+                        .exiting
+                        .load(std::sync::atomic::Ordering::SeqCst);
+                    if registry.is_ready(&label) && !exiting {
+                        api.prevent_close();
+                        if let Err(error) = tauri::Emitter::emit_to(
+                            _app,
+                            label.as_str(),
+                            windows::FLUSH_BEFORE_CLOSE,
+                            (),
+                        ) {
+                            eprintln!("Could not ask {label} to save before closing: {error}");
+                        }
+                    }
+                } else {
+                    dictation::cancel_all(&_app.state::<dictation::Service>());
+                    if storage::bridge::request_quit(_app) {
+                        api.prevent_close();
+                    }
+                }
+            }
+            #[cfg(desktop)]
+            tauri::RunEvent::WindowEvent {
+                label,
+                event: tauri::WindowEvent::Destroyed,
+                ..
+            } => {
+                // A window closing during a quit must not leave the quit waiting for it.
+                if _app.state::<windows::WindowRegistry>().forget(&label) {
+                    storage::bridge::exit_app(_app);
                 }
             }
             _ => {}
