@@ -1,4 +1,5 @@
 import { documentLinksTo } from '../editor/fileNavigation'
+import type { QueryTerm } from '../search/query'
 import { normalizeAppearance } from '../appearance'
 import { normalizeNoteListMode, type NoteListMode } from '../noteListPresentation'
 import { pdfCitationHref } from '../pdf/citations'
@@ -597,6 +598,32 @@ export class LibraryStore {
     )
       throw Error('This note changed while searching. Search again.')
     return { ...latest, content, source: saved.source ?? latest.source }
+  }
+  /**
+   * Ids of the notes that can contain every term, or null when the index cannot narrow the
+   * search (no native library, only short terms, or a failure) and every note must be read.
+   * The index covers saved text, so notes this window may know better are always included:
+   * open or unsaved edits, conflicts, and linked files, which can change on disk.
+   */
+  searchCandidates = async (terms: QueryTerm[]): Promise<Set<string> | null> => {
+    if (!this.transport?.command || !terms.length) return null
+    let result: { indexed: boolean; ids: string[] }
+    try {
+      result = await this.transport.command<{ indexed: boolean; ids: string[] }>(
+        'search_note_ids',
+        { input: { terms } },
+      )
+    } catch (error) {
+      console.warn('Note search index unavailable; reading every note.', error)
+      return null
+    }
+    if (!result.indexed) return null
+    const ids = new Set(result.ids)
+    const { notes, loaded, conflicts } = this.state
+    for (const note of notes)
+      if (note.source || loaded.has(note.id) || this.pendingNotes.has(note.id) || conflicts[note.id])
+        ids.add(note.id)
+    return ids
   }
   /** Notes that link to a note, newest first, and how many could not be read to check. */
   backlinks = async (id: string): Promise<{ ids: string[]; unreadable: number }> => {

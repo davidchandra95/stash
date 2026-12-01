@@ -9,7 +9,9 @@ import { useMotionEnabled } from '../motion'
 import { ShortcutContext } from '../useShortcuts'
 import { bindingFor, matchesBinding } from '../shortcuts'
 import { useContentSearch } from '../useContentSearch'
+import { useSearchCandidates, type SearchCandidates } from '../useSearchCandidates'
 import { useContentMatches } from '../useContentMatches'
+import { compileQuery, parseQuery } from '../search/query'
 import ContentSearchResults, { resultId } from './ContentSearchResults'
 import {
   ContentResultIndex,
@@ -44,6 +46,7 @@ export type PaletteCommand = {
 export type PaletteScope = 'titles' | 'bodies'
 
 const COMMAND_PREFIX = '>'
+const noCandidates: SearchCandidates = async () => null
 
 function Highlighted({ text, ranges }: { text: string; ranges: TitleRange[] }) {
   return quickTitleParts(text, ranges).map((part, i) =>
@@ -70,6 +73,7 @@ export default function CommandPalette({
   recentNoteIds,
   commands,
   readNote,
+  searchCandidates,
   onSelect,
   onSelectProject,
   onSelectTask,
@@ -87,6 +91,8 @@ export default function CommandPalette({
   recentNoteIds: string[]
   commands: PaletteCommand[]
   readNote: ReadSearchNote
+  /** Narrows note text search with the full-text index; omitted means read every note. */
+  searchCandidates?: SearchCandidates
   onSelect: (id: string, newTab?: boolean) => void
   onSelectProject: (id: string) => void
   onSelectTask: (id: string) => void
@@ -111,18 +117,59 @@ export default function CommandPalette({
 
   const titleMatches = useMemo(
     () =>
-      open && mode === 'titles' ? quickResults(notes, projects, tasks, query, recentNoteIds) : [],
-    [open, mode, notes, projects, tasks, query, recentNoteIds],
+      open && mode === 'titles'
+        ? quickResults(notes, projects, tasks, query, recentNoteIds, notebooks)
+        : [],
+    [open, mode, notes, projects, tasks, query, recentNoteIds, notebooks],
   )
   const commandMatches = useMemo(
     () => (open && mode === 'commands' ? commandResults(commands, query) : []),
     [open, mode, commands, query],
   )
   const bodies = open && mode === 'bodies'
-  const { documents, loading, failures, read, total } = useContentSearch(bodies, notes, readNote)
-  const { groups, searching, failure } = useContentMatches(bodies, documents, query, notes)
+  const parsed = useMemo(() => parseQuery(query), [query])
+  const compiled = useMemo(() => compileQuery(parsed, notebooks), [parsed, notebooks])
+  // Book, tag and status clauses narrow the notes before matching. Typing more words must
+  // not hand the matcher a new document list, so key this on the clauses themselves.
+  const metadataKey = JSON.stringify(parsed.clauses.filter((clause) => clause.kind !== 'text'))
+  const metadata = useMemo(
+    () =>
+      metadataKey === '[]'
+        ? null
+        : compileQuery({ clauses: JSON.parse(metadataKey) }, notebooks),
+    [metadataKey, notebooks],
+  )
+  const { scope: readable, pending } = useSearchCandidates(
+    bodies,
+    compiled.indexTerms,
+    notes,
+    searchCandidates ?? noCandidates,
+  )
+  const { documents: allDocuments, loading, failures, read, total } = useContentSearch(
+    bodies,
+    notes,
+    readNote,
+    readable,
+  )
+  const documents = useMemo(
+    () =>
+      metadata ? allDocuments.filter(({ note }) => metadata.matchesMetadata(note)) : allDocuments,
+    [allDocuments, metadata],
+  )
+  const { groups: matched, searching, failure } = useContentMatches(
+    bodies,
+    documents,
+    compiled.highlight,
+    notes,
+  )
+  // The matcher marks any word; a note must still satisfy every word and exclusion.
+  const groups = useMemo(
+    () => matched.filter(({ note }) => compiled.matches(note)),
+    [matched, compiled],
+  )
   const contentIndex = useMemo(() => new ContentResultIndex(groups), [groups])
-  const busy = loading || searching
+  const hasTerms = !!compiled.highlight
+  const busy = loading || searching || pending
 
   const listLength = mode === 'titles' ? titleMatches.length : commandMatches.length
   const selectedIndex = Math.min(index, Math.max(0, listLength - 1))
@@ -201,8 +248,14 @@ export default function CommandPalette({
   const chooseMatch = (row: ResultRow, newTab = false) => {
     if (disabled || !row.match) return
     close(false)
+    // The editor's find bar shows one string: the typed word, or the word that matched.
+    const { match } = row
+    const found =
+      compiled.highlightTerms.length === 1
+        ? compiled.highlightTerms[0]
+        : match.segment.text.slice(match.offset, match.endOffset)
     onSelectMatch(
-      { noteId: row.group.note.id, query: query.trim(), doc: row.group.doc, match: row.match },
+      { noteId: row.group.note.id, query: found, doc: row.group.doc, match },
       newTab,
     )
   }
@@ -279,8 +332,8 @@ export default function CommandPalette({
             <Dialog.Title className="sr-only">Search and commands</Dialog.Title>
             <Dialog.Description className="sr-only" id={`${listId}-description`}>
               Type to find notes, projects and tasks. Press Tab for note text, or type &gt; to run
-              a command.
-              Excludes Trash.
+              a command. Narrow with tag:, book:, status:, title: or body:, quote a phrase, or
+              put - before a word to exclude it. Excludes Trash.
             </Dialog.Description>
             <div className="palette-input">
               <Search aria-hidden="true" />
@@ -431,11 +484,13 @@ export default function CommandPalette({
               {mode === 'bodies' && (
                 <>
                   <p className="palette-heading" role="status">
-                    {query.trim()
+                    {hasTerms
                       ? `${contentIndex.matches} ${contentIndex.matches === 1 ? 'match' : 'matches'} in ${groups.length} ${groups.length === 1 ? 'note' : 'notes'}${busy ? ` · Searching… (${read} of ${total} notes read)` : ''}`
                       : loading
                         ? `Reading notes… (${read} of ${total})`
-                        : 'Type to search the text of every note.'}
+                        : query.trim()
+                          ? 'Add a word to search note text. Titles lists notes by filter alone.'
+                          : 'Type to search the text of every note. Try tag:, book:, status:, "a phrase" or -word.'}
                   </p>
                   {(!!failures.length || !!failure) && (
                     <div className="palette-errors" role="status">
@@ -454,16 +509,16 @@ export default function CommandPalette({
                     </div>
                   )}
                   <ContentSearchResults
-                    key={query.trim()}
+                    key={compiled.highlight}
                     index={contentIndex}
                     selectedIndex={contentSelected}
                     listId={listId}
-                    query={query.trim()}
+                    query={compiled.highlight}
                     notebooks={notebooks}
                     busy={busy}
                     onChoose={chooseMatch}
                   />
-                  {!busy && !failure && !!query.trim() && !contentIndex.matches && (
+                  {!busy && !failure && hasTerms && !contentIndex.matches && (
                     <p className="palette-empty">No matches found.</p>
                   )}
                 </>

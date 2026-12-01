@@ -181,6 +181,7 @@ export default function App() {
                   recentNoteIds={library.workspace?.recentNoteIds ?? []}
                   commands={app.paletteCommands}
                   readNote={libraryStore.readSearchNote}
+                  searchCandidates={libraryStore.searchCandidates}
                   onSelect={(id, newTab) => {
                     if (!app.notes.some((note) => note.id === id && !note.trashed)) return
                     if (newTab) workspace.open(id, true)

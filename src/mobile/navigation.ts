@@ -11,6 +11,7 @@ export type MobileRoute =
   | { kind: 'calendar' }
   | { kind: 'reminders' }
   | { kind: 'habits'; scroll: number }
+  | { kind: 'activity' }
   | { kind: 'habit'; id: string; scroll: number }
   | { kind: 'projects'; scroll: number }
   /** `id` is a project ID, or 'inbox'. */

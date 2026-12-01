@@ -46,7 +46,7 @@ lists what changes for touch. Shared components must keep working on both.
 | Settings                 | `src/app/Settings.tsx`                                                   | `src/styles/settings.css`                           |
 | Android                  | `src/mobile/*`                                                           | `src/mobile/index.css`, `src/mobile/mobile.css`     |
 | PDF reader, drawings     | `src/pdf/*`, `src/drawing/*`                                             | `src/pdf/pdf.css`, `src/drawing/drawing.css`        |
-| Projects and tasks       | `src/projects/*`                                                         | `src/styles/projects.css`                           |
+| Projects and tasks       | `src/projects/*`, `src/activity/*`                                       | `src/styles/projects.css`, `activity.css`           |
 
 All workspace state and behavior lives in `src/app/useAppController.ts`. Views read it through
 `useApp()` and render; they don't own workspace logic. Panes are wrapped in `trackApp()`
@@ -334,7 +334,7 @@ Use the shared classes before writing new CSS:
 ## Projects and tasks
 
 - The Projects sidebar follows TickTick's order: Today (with its Overdue section), Next 7 Days,
-  Inbox, Summary, Calendar and Habits, then All projects, the Projects section, Filters, Tags, then Completed and Trash.
+  Inbox, Summary, Calendar, Habits and Activity, then All projects, the Projects section, Filters, Tags, then Completed and Trash.
   The Android drawer keeps that order around its own rows. Next 7 Days runs through the sixth day
   ahead and repeats Overdue; later tasks stay in their project and in Calendar. Summary is read-only
   over the last 7 or 30 days. Trash rows only offer Restore, and the rail's Trash stays the notes one.
@@ -360,6 +360,25 @@ Use the shared classes before writing new CSS:
   The inspector shares the task inspector's resizable slot and saved width, and in a pane under
   520px the grid tightens to 30px days and drops the streak column. Android shows one `--fill-1`
   card per habit with 36px days, and the habit page reuses the inspector body.
+- Activity (`src/activity/*`, `src/styles/activity.css`) is a Projects page after Habits, also a drawer
+  page on Android, that shows streaks and a year of work. A `.segmented` picks All, Notes, Tasks or
+  Habits; four `--fill-1` stat tiles show the current streak (a Flame in `--warning` while active,
+  `--text-4` at zero), the longest streak, active days and the busiest day; below them is a 53-week grid,
+  Monday first and ending with this week, with Mon/Wed/Fri and month labels and a Less-to-More legend.
+  Days are the device's own calendar days. Cells are 9–14px, sized by the pane (narrower panes scroll
+  sideways from the newest week, the weekday labels stay put) and are tints of `--success` at
+  five levels, 0 being `--fill-2`: levels split the active days into quarters, and the busiest day is
+  always the darkest. Today has a `--text-2` inset ring and the day being read an `--accent` outline.
+  Cells are not buttons or tab stops: hovering (mouse), tapping, or arrow keys on the focused grid
+  (←/→ a week, ↑/↓ a day, stopping at today) read a day out under the grid ("Nov 4 · 3 notes edited, 2
+  tasks completed"), and that line is the only hint, so there are no per-cell tooltips and no 48px
+  targets on Android. A streak counts consecutive active days; today extends it once something is done
+  and never breaks it while the day is open. Sources: a note is active when its title or text changes
+  (pinning, moving and trashing are not edits), a task when completed, a habit when checked off. Notes
+  come from a native log (`note_activity`, one row per note per 15-minute slot, filled from created and
+  updated times and kept versions when first created, kept after a note is deleted so streaks survive).
+  It is per device like version history (an edit synced from another device is not replayed), and the
+  browser preview falls back to each note's last update. The page reads the log when it opens and again after typing pauses.
 - Filters are saved smart lists (desktop only, stored per device in `Appearance.taskFilters`). Rows
   use the `ListFilter` icon and an open-task count; their context menu edits, duplicates and
   deletes (with Undo). The dialog uses the project form grid with toggle chips (`.filter-option`,
@@ -547,6 +566,17 @@ Use the shared classes before writing new CSS:
 - Command palette: Cmd/Ctrl+P finds notes, projects and tasks (titles first, then task and project
   descriptions), Tab toggles note text, `>` for commands, Cmd/Ctrl+Enter opens a note in a new
   tab. Trash and deleted work are excluded.
+- Search syntax (`search/query.ts`) is shared by the palette, the note-list filter and Android
+  search: words are ANDed; `"a phrase"`, `-word`, `title:`, `body:`, `book:` (includes
+  sub-notebooks), `tag:` and `status:` (`none`, or a prefix such as `on`) narrow the notes. An
+  unknown `word:` is plain text and a qualifier with no value yet is ignored. Qualifiers other
+  than `title:` apply to notes only, so they hide projects and tasks. Note text needs a word to
+  mark; a filter-only query lists notes under Titles. The hint lives in the empty note-text state.
+- Note text search in the desktop and Android apps first asks the native trigram index
+  (`search_note_ids`, via `useSearchCandidates`) which notes can match, then reads, parses and
+  verifies only those. Notes with unsaved edits, conflicts or a linked file are always read, and
+  the scan falls back to every note without the index, for words under 3 characters, or on error.
+  Nothing is read until the first index answer, so a search never begins with a full scan.
 - Reduced motion and the Animations setting disable transitions (`:root[data-motion='off']`).
 - Pin and unpin use a brief list reorder only when the note's old and new rows are fully
   visible and at most 240px apart. Offscreen moves and removal from Pinned notes are immediate;

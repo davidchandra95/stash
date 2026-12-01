@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
 import { LibraryProjection } from './librarySelectors'
-import { LibraryStore } from './library'
+import { LibraryStore, type LibraryState } from './library'
 import { hasTasks, matchesView, type Note, type View } from '../model'
 import { sortNotes, type NoteListPreferences } from '../noteOrder'
 
@@ -186,4 +186,29 @@ it('matches status views, keeps trashed notes out, and updates their counts', ()
   expect(projection.count(store.getSnapshot(), 'status:onHold')).toBe(0)
   const list = projection.list('status:completed', '', undefined)
   expect(list(store.getSnapshot())).toEqual(['b'])
+})
+
+it('filters the list with qualifiers and follows notebook renames', () => {
+  const projection = new LibraryProjection()
+  const book = (name: string) => ({ id: 'book', name, color: 'blue', icon: 'notebook' as const })
+  const notes: Note[] = [
+    { ...note('a', 3), title: 'Roadmap', text: 'ship search', tags: ['q4'], status: 'active' },
+    { ...note('b', 2), title: 'Notes', text: 'ship drafts', notebookIds: [] },
+    { ...note('c', 1), title: 'Old', text: 'ship search', tags: ['q4'], status: 'dropped' },
+  ]
+  // The store would derive tags from note bodies, so read the projection from plain state.
+  const state = (name: string) => ({ notes, notebooks: [book(name)] }) as unknown as LibraryState
+  const ids = (query: string) => projection.list('all', query)(state('Work'))
+  expect(ids('ship')).toEqual(['a', 'b', 'c'])
+  expect(ids('ship -drafts')).toEqual(['a', 'c'])
+  expect(ids('"ship search" tag:q4')).toEqual(['a', 'c'])
+  expect(ids('tag:q4 status:active')).toEqual(['a'])
+  expect(ids('title:old')).toEqual(['c'])
+  expect(ids('body:roadmap')).toEqual([])
+  expect(ids('   ')).toEqual(['a', 'b', 'c'])
+
+  const read = projection.list('all', 'book:work')
+  expect(read(state('Work'))).toEqual(['a', 'c'])
+  expect(read(state('Home'))).toEqual([])
+  expect(read(state('Work'))).toEqual(['a', 'c'])
 })

@@ -2401,3 +2401,9 @@ button.chip.filter-option {
   min-height: 44px;
   gap: var(--space-3);
 }
+
+/* Activity: the shared grid keeps its sizes and scrolls sideways; the page padding follows the
+   other mobile pages. Days are read by tapping them, which is not an action, so no 48px targets. */
+.mobile-activity .activity {
+  padding: var(--space-5) var(--space-5) var(--space-8);
+}

@@ -1,0 +1,189 @@
+/* Activity: streaks and the 52-week grid of notes edited, tasks completed and habits checked off.
+   Levels are tints of `--success` over the page, so they follow the color mode. */
+
+.activity {
+  --activity-gap: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-5);
+  max-width: 980px;
+  padding: var(--space-5) 28px 40px;
+}
+.activity > * {
+  max-width: 100%;
+}
+.activity > .field-error {
+  margin: 0;
+}
+
+.activity-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: var(--space-4);
+  width: 100%;
+  margin: 0;
+}
+.activity-stat {
+  min-width: 0;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--fill-1);
+}
+.activity-stat dt {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+.activity-stat dd {
+  margin: var(--space-1) 0 0;
+  overflow: hidden;
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.activity-aside,
+.activity-none {
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  font-weight: normal;
+}
+.activity-streak {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.activity-streak .ui-icon {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--text-4);
+}
+.activity-streak.is-active .ui-icon {
+  color: var(--warning);
+}
+
+/* The cell size follows the pane, between 9px and 14px; narrower panes scroll sideways. */
+.activity-scroller {
+  container-type: inline-size;
+  width: 100%;
+  overflow-x: auto;
+  padding-bottom: var(--space-2);
+}
+.activity-map {
+  --cell: clamp(9px, calc((100cqw - 34px - 52 * var(--activity-gap)) / 53), 14px);
+  display: grid;
+  grid-template-columns: 28px max-content;
+  grid-template-rows: 16px auto;
+  column-gap: 6px;
+  width: max-content;
+  border-radius: var(--radius-sm);
+}
+.activity-months,
+.activity-grid {
+  grid-column: 2;
+}
+/* Covers the month names that scroll under the weekday labels. */
+.activity-corner {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  grid-column: 1;
+  grid-row: 1;
+  background: var(--bg-content);
+}
+.activity-months {
+  display: grid;
+  grid-template-columns: repeat(53, var(--cell));
+  column-gap: var(--activity-gap);
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  line-height: 16px;
+  white-space: nowrap;
+}
+.activity-rows {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: grid;
+  grid-column: 1;
+  grid-row: 2;
+  background: var(--bg-content);
+  grid-template-rows: repeat(7, var(--cell));
+  row-gap: var(--activity-gap);
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  line-height: var(--cell);
+}
+.activity-grid {
+  display: grid;
+  grid-row: 2;
+  grid-auto-flow: column;
+  grid-auto-columns: var(--cell);
+  grid-template-rows: repeat(7, var(--cell));
+  gap: var(--activity-gap);
+}
+.activity-cell {
+  width: var(--cell);
+  height: var(--cell);
+  border-radius: 2px;
+  background: var(--fill-2);
+}
+.activity-legend .activity-cell {
+  width: 11px;
+  height: 11px;
+}
+.activity-cell[data-level='1'] {
+  background: color-mix(in srgb, var(--success) 30%, var(--bg-content));
+}
+.activity-cell[data-level='2'] {
+  background: color-mix(in srgb, var(--success) 52%, var(--bg-content));
+}
+.activity-cell[data-level='3'] {
+  background: color-mix(in srgb, var(--success) 76%, var(--bg-content));
+}
+.activity-cell[data-level='4'] {
+  background: var(--success);
+}
+.activity-cell[data-future] {
+  visibility: hidden;
+}
+.activity-cell.is-today {
+  box-shadow: inset 0 0 0 1.5px var(--text-2);
+}
+.activity-cell.is-picked {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.activity-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  width: 100%;
+  min-height: var(--control-sm);
+}
+.activity-readout {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.activity-readout strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.activity-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+.activity-note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}

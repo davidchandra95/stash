@@ -1666,6 +1666,7 @@ const fixedProjectPages = [
   'tasks:trash',
   'tasks:calendar',
   'habits',
+  'activity',
 ]
 /** Where the app is right now, as a stop on the Back/Forward timeline. */
 function currentPlace(

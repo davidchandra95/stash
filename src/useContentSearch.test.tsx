@@ -260,3 +260,25 @@ it('rechecks clean linked documents after reopen even if their summary fingerpri
     vi.useRealTimers()
   }
 })
+
+it('reads only the notes in scope and keeps their documents when the scope changes', async () => {
+  const host = document.createElement('div'),
+    root = createRoot(host)
+  document.body.append(host)
+  const readNote: ReadSearchNote = vi.fn(async (id: string) => notes.find((note) => note.id === id)!)
+  function Harness({ scope }: { scope: ReadonlySet<string> | null }) {
+    const result = useContentSearch(true, notes, readNote, scope)
+    return <output>{JSON.stringify({ ids: result.documents.map(({ note }) => note.id).sort(), total: result.total })}</output>
+  }
+  const render = async (scope: ReadonlySet<string> | null) => {
+    await act(async () => root.render(<Harness scope={scope} />))
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)))
+    return JSON.parse(host.textContent!)
+  }
+  expect(await render(new Set(['1', '3']))).toEqual({ ids: ['1', '3'], total: 2 })
+  expect(readNote).toHaveBeenCalledTimes(2)
+  expect(await render(new Set(['3', '4']))).toEqual({ ids: ['3', '4'], total: 2 })
+  expect(readNote).toHaveBeenCalledTimes(3)
+  expect(await render(null)).toMatchObject({ total: 7 })
+  await act(async () => root.unmount())
+})

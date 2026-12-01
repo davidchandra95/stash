@@ -2,6 +2,7 @@ import type { Node } from '@tiptap/pm/model'
 import type { Note, Notebook } from './model'
 import type { Project, Task } from './projects/model'
 import { documentSchema } from './editor/documentSchema'
+import { compileQuery, parseQuery, type CompiledQuery } from './search/query'
 import {
   documentText,
   literalMatches,
@@ -71,25 +72,46 @@ function titleMatch(title: string, query: string): { rank: number[]; ranges: Tit
   return { rank, ranges }
 }
 
-export function quickOpenResults(
+type RankedTitle = { rank: number[]; ranges: TitleRange[] }
+
+function mergeRanges(ranges: TitleRange[]): TitleRange[] {
+  const merged: TitleRange[] = []
+  for (const range of [...ranges].sort((a, b) => a.from - b.from)) {
+    const last = merged.at(-1)
+    if (last && range.from <= last.to) last.to = Math.max(last.to, range.to)
+    else merged.push({ ...range })
+  }
+  return merged
+}
+
+/** Every term must match; the first sets the rank. With no terms, only filters apply. */
+function matchAll(terms: string[], match: (term: string) => RankedTitle | null): RankedTitle | null {
+  if (!terms.length) return { rank: [5, 0], ranges: [] }
+  const matches: RankedTitle[] = []
+  for (const term of terms) {
+    const found = match(term)
+    if (!found) return null
+    matches.push(found)
+  }
+  return { rank: matches[0].rank, ranges: mergeRanges(matches.flatMap((found) => found.ranges)) }
+}
+
+function rankedNotes(
   notes: Note[],
-  query: string,
   recentIds: string[],
-): QuickOpenResult[] {
+  compiled: CompiledQuery,
+): (QuickOpenResult & { rank: number[] })[] {
   const available = notes.filter((note) => !note.trashed)
-  const term = query.trim()
-  if (!term)
-    return recentIds.flatMap((id) => {
-      const note = available.find((note) => note.id === id)
-      return note ? [{ note, ranges: [] }] : []
-    })
   const recent = (id: string) => {
     const index = recentIds.indexOf(id)
     return index < 0 ? Infinity : index
   }
   return available
     .flatMap((note) => {
-      const match = titleMatch(note.title || 'Untitled note', term)
+      if (!compiled.matchesBesidesTitleTerms(note)) return []
+      const match = matchAll(compiled.titleTerms, (term) =>
+        titleMatch(note.title || 'Untitled note', term),
+      )
       return match ? [{ note, ...match }] : []
     })
     .sort(
@@ -104,7 +126,27 @@ export function quickOpenResults(
         b.note.updated - a.note.updated ||
         a.note.id.localeCompare(b.note.id),
     )
-    .map(({ note, ranges }) => ({ note, ranges }))
+}
+
+function recentNotes(notes: Note[], recentIds: string[]): QuickOpenResult[] {
+  const available = notes.filter((note) => !note.trashed)
+  return recentIds.flatMap((id) => {
+    const note = available.find((note) => note.id === id)
+    return note ? [{ note, ranges: [] }] : []
+  })
+}
+
+export function quickOpenResults(
+  notes: Note[],
+  query: string,
+  recentIds: string[],
+  notebooks: readonly Notebook[] = [],
+): QuickOpenResult[] {
+  const term = query.trim()
+  if (!term) return recentNotes(notes, recentIds)
+  return rankedNotes(notes, recentIds, compileQuery(parseQuery(term), notebooks)).map(
+    ({ note, ranges }) => ({ note, ranges }),
+  )
 }
 
 export type QuickResult =
@@ -127,33 +169,39 @@ export function quickResults(
   tasks: Task[],
   query: string,
   recentIds: string[],
+  notebooks: readonly Notebook[] = [],
 ): QuickResult[] {
-  const noteResults = quickOpenResults(notes, query, recentIds)
   const term = query.trim()
-  if (!term) return noteResults.map((result) => ({ kind: 'note', ...result }))
+  if (!term) return recentNotes(notes, recentIds).map((result) => ({ kind: 'note', ...result }))
+  const compiled = compileQuery(parseQuery(term), notebooks)
   type Ranked = { result: QuickResult; rank: number[]; done: boolean }
-  const ranked: Ranked[] = noteResults.map(({ note, ranges }) => ({
-    result: { kind: 'note', note, ranges },
-    rank: titleMatch(note.title || 'Untitled note', term)!.rank,
-    done: false,
-  }))
-  for (const project of projects) {
-    const match = project.deletedAt === null && workMatch(project.name, project.description, term)
-    if (match)
-      ranked.push({
-        result: { kind: 'project', project, ranges: match.ranges },
-        rank: match.rank,
-        done: project.completedAt !== null,
-      })
-  }
-  for (const task of tasks) {
-    const match = task.deletedAt === null && workMatch(task.title, task.description, term)
-    if (match)
-      ranked.push({
-        result: { kind: 'task', task, ranges: match.ranges },
-        rank: match.rank,
-        done: task.completedAt !== null,
-      })
+  const ranked: Ranked[] = rankedNotes(notes, recentIds, compiled).map(
+    ({ note, ranges, rank }) => ({ result: { kind: 'note', note, ranges }, rank, done: false }),
+  )
+  // Projects and tasks have no notebook, tag or status to filter by.
+  if (!compiled.notesOnly) {
+    const work = (title: string, description: string) =>
+      compiled.rejectsText(title, description)
+        ? null
+        : matchAll(compiled.titleTerms, (word) => workMatch(title, description, word))
+    for (const project of projects) {
+      const match = project.deletedAt === null && work(project.name, project.description)
+      if (match)
+        ranked.push({
+          result: { kind: 'project', project, ranges: match.ranges },
+          rank: match.rank,
+          done: project.completedAt !== null,
+        })
+    }
+    for (const task of tasks) {
+      const match = task.deletedAt === null && work(task.title, task.description)
+      if (match)
+        ranked.push({
+          result: { kind: 'task', task, ranges: match.ranges },
+          rank: match.rank,
+          done: task.completedAt !== null,
+        })
+    }
   }
   return ranked
     .sort(
@@ -182,8 +230,13 @@ export function commandResults<T extends { label: string; keywords?: string }>(
     .map(({ command, ranges }) => ({ command, ranges }))
 }
 
-export function quickOpenNotes(notes: Note[], query: string, recentIds: string[]): Note[] {
-  return quickOpenResults(notes, query, recentIds).map(({ note }) => note)
+export function quickOpenNotes(
+  notes: Note[],
+  query: string,
+  recentIds: string[],
+  notebooks: readonly Notebook[] = [],
+): Note[] {
+  return quickOpenResults(notes, query, recentIds, notebooks).map(({ note }) => note)
 }
 
 export function quickTitleParts(

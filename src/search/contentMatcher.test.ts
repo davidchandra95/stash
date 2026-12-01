@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { segmentMatches } from '../editor/searchText'
+import { segmentMatches, TERM_SEPARATOR } from '../editor/searchText'
 import { ContentMatcher, type IndexedDocument, type MatchBatch } from './contentMatcher'
 
 afterEach(() => {
@@ -126,4 +126,16 @@ it('retries the whole current query after a failed matching pass', async () => {
     entries: [{ id: 'a', matches: [{ from: 1, to: 6 }] }],
   })
   matcher.dispose()
+})
+
+it('marks several words, the longest first, and keeps one word unchanged', () => {
+  const segments = [{ text: 'Ship shipping plans, ship it', from: 1, to: 30 }]
+  const marked = (query: string) =>
+    segmentMatches(segments, query).map(({ offset, endOffset }) =>
+      segments[0].text.slice(offset, endOffset),
+    )
+  expect(marked('ship')).toEqual(['Ship', 'ship', 'ship'])
+  expect(marked(`ship${TERM_SEPARATOR}shipping`)).toEqual(['Ship', 'shipping', 'ship'])
+  expect(marked(`plan${TERM_SEPARATOR}it`)).toEqual(['plan', 'it'])
+  expect(marked(TERM_SEPARATOR)).toEqual([])
 })

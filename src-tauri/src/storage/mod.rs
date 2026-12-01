@@ -308,7 +308,7 @@ impl Store {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(db_err)?;
-        if version > 22 {
+        if version > 23 {
             return Err(
                 "This library needs a newer version of Stash. Your files have not been changed."
                     .into(),
@@ -488,6 +488,18 @@ impl Store {
             tx.execute_batch(include_str!("note_status_schema.sql")).map_err(db_err)?;
             tx.commit().map_err(db_err)?;
         }
+        if version < 23 {
+            let tx = store.conn.transaction().map_err(db_err)?;
+            tx.execute_batch(include_str!("note_search_schema.sql")).map_err(db_err)?;
+            tx.commit().map_err(db_err)?;
+        }
+        if version >= 23 {
+            store.ensure_search_schema()?;
+            store.repair_search_index()?;
+        }
+        store.ensure_activity_schema()?;
+        // Small libraries finish here; larger ones continue in the background.
+        store.build_search_index_batch()?;
         store.recover_pdf_imports()?;
         Ok(store)
     }
@@ -847,6 +859,8 @@ impl Store {
         };
         let body = input.content.as_ref().map(Value::to_string);
         let tasks = input.content.as_ref().map(has_tasks);
+        let edited = current.is_none()
+            || note_activity::is_edit(tx, &input.id, &input.title, body.as_deref())?;
         if let (Some(_), Some(next)) = (&current, &body) {
             versions::before_body_change(tx, &input.id, next, false)?;
         }
@@ -854,6 +868,9 @@ impl Store {
             tx.execute("UPDATE notes SET title=?1,quick_access=?2,body=coalesce(?3,body),plain_text=?4,has_tasks=coalesce(?5,has_tasks),pinned=?6,trashed_at=?7,updated=?8,revision=?9,last_op=?10,status=?12 WHERE id=?11",params![input.title,input.quick_access,body,input.text,tasks,input.pinned,trashed_at,timestamp,revision+1,input.operation_id,input.id,input.status]).map_err(db_err)?;
         } else {
             tx.execute("INSERT INTO notes(id,title,quick_access,body,plain_text,has_tasks,pinned,trashed_at,created,updated,revision,last_op,status) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,1,?10,?11)",params![input.id,input.title,input.quick_access,body,input.text,tasks,input.pinned,trashed_at,timestamp,input.operation_id,input.status]).map_err(db_err)?;
+        }
+        if edited {
+            note_activity::record(tx, &input.id, timestamp)?;
         }
         tx.execute("DELETE FROM note_notebooks WHERE note_id=?", [&input.id])
             .map_err(db_err)?;
@@ -1301,6 +1318,12 @@ pub mod habits;
 pub mod versions;
 #[cfg(test)]
 mod versions_tests;
+pub mod note_search;
+#[cfg(test)]
+mod note_search_tests;
+pub mod note_activity;
+#[cfg(test)]
+mod note_activity_tests;
 #[cfg(test)]
 mod habits_tests;
 #[cfg(test)]

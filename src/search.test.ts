@@ -294,3 +294,41 @@ describe('quickResults', () => {
     expect(results.map((r) => r.kind)).toEqual(['note'])
   })
 })
+
+describe('qualifiers in quick results', () => {
+  const full = (id: string, title: string, extra: Partial<Note> = {}): Note => ({
+    ...note(id, title, ''),
+    ...extra,
+  })
+  const ids = (query: string, notes: Note[], projects: Project[] = []) =>
+    quickResults(notes, projects, [], query, [], [
+      { id: 'w', name: 'Work', color: 'blue', icon: 'notebook' },
+    ]).map((result) => (result.kind === 'note' ? result.note.id : result.kind))
+
+  it('filters titles by notebook, tag and status and lists them with no title word', () => {
+    const notes = [
+      full('a', 'Roadmap', { notebookIds: ['w'], tags: ['q4'], status: 'active', updated: 2 }),
+      full('b', 'Roadmap draft', { tags: ['q4'], updated: 1 }),
+    ]
+    expect(ids('roadmap', notes)).toEqual(['a', 'b'])
+    expect(ids('roadmap tag:q4 status:active', notes)).toEqual(['a'])
+    expect(ids('book:work', notes)).toEqual(['a'])
+    expect(ids('tag:q4', notes)).toEqual(['a', 'b'])
+    expect(ids('roadmap -draft', notes)).toEqual(['a'])
+  })
+  it('needs every title word and merges their highlights', () => {
+    const results = quickOpenResults([full('a', 'Weekly planning')], 'plan week', [])
+    expect(results).toHaveLength(1)
+    expect(results[0].ranges).toEqual([
+      { from: 0, to: 4 },
+      { from: 7, to: 11 },
+    ])
+    expect(quickOpenResults([full('a', 'Weekly planning')], 'plan month', [])).toEqual([])
+  })
+  it('leaves projects and tasks out when a note-only qualifier is used', () => {
+    const project = { id: 'p', name: 'Roadmap', description: '', deletedAt: null, completedAt: null } as Project
+    expect(ids('roadmap', [], [project])).toEqual(['project'])
+    expect(ids('roadmap tag:q4', [], [project])).toEqual([])
+    expect(ids('roadmap -road', [], [project])).toEqual([])
+  })
+})

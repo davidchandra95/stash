@@ -31,6 +31,7 @@ export const taskViewItems = {
   'tasks:summary': 'Summary',
   'tasks:calendar': 'Calendar',
   habits: 'Habits',
+  activity: 'Activity',
   'tasks:filters': 'Filters',
   'tasks:tags': 'Tags',
 } as const

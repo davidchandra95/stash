@@ -10,6 +10,7 @@ pub struct Service {
     pub dir: PathBuf,
     pub store: Mutex<Option<Store>>,
     syncing: AtomicBool,
+    indexing: AtomicBool,
     pub ready: AtomicBool,
     pub exiting: AtomicBool,
 }
@@ -29,9 +30,32 @@ impl Service {
             dir,
             store: Mutex::new(None),
             syncing: AtomicBool::new(false),
+            indexing: AtomicBool::new(false),
             ready: AtomicBool::new(false),
             exiting: AtomicBool::new(false),
         }
+    }
+    /// Finishes the note search index in short batches, so saves and reads are never held up
+    /// for long. Does nothing when a build is running or the index is complete.
+    pub fn start_search_indexing(self: &Arc<Self>) {
+        if self.indexing.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let service = self.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            while !service.exiting.load(Ordering::SeqCst) {
+                match service.access(|store| store.build_search_index_batch()) {
+                    Ok(true) => break,
+                    // Let other commands take the store between batches.
+                    Ok(false) => std::thread::sleep(std::time::Duration::from_millis(10)),
+                    Err(error) => {
+                        eprintln!("Building the note search index stopped: {error}");
+                        break;
+                    }
+                }
+            }
+            service.indexing.store(false, Ordering::SeqCst);
+        });
     }
     fn access<T>(&self, action: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
         let mut guard = self.store.lock().map_err(|_| {
@@ -55,7 +79,9 @@ async fn work<T: Send + 'static>(
 }
 #[tauri::command]
 pub async fn open_library(service: tauri::State<'_, Arc<Service>>) -> Result<Library> {
-    work(service.inner().clone(), |s| s.open_linked_library()).await
+    let library = work(service.inner().clone(), |s| s.open_linked_library()).await?;
+    service.inner().start_search_indexing();
+    Ok(library)
 }
 #[tauri::command]
 pub async fn load_note(id: String, service: tauri::State<'_, Arc<Service>>) -> Result<Note> {
@@ -67,6 +93,24 @@ pub async fn note_backlink_candidates(
     service: tauri::State<'_, Arc<Service>>,
 ) -> Result<Vec<String>> {
     work(service.inner().clone(), move |s| s.backlink_candidates(&id)).await
+}
+#[tauri::command]
+pub async fn search_note_ids(
+    input: note_search::NoteSearch,
+    service: tauri::State<'_, Arc<Service>>,
+) -> Result<note_search::NoteSearchResult> {
+    let result = work(service.inner().clone(), move |s| s.search_note_ids(&input)).await?;
+    if !result.indexed {
+        // An index that was reset after damage has to be built again.
+        service.inner().start_search_indexing();
+    }
+    Ok(result)
+}
+#[tauri::command]
+pub async fn note_activity(
+    service: tauri::State<'_, Arc<Service>>,
+) -> Result<Vec<note_activity::ActivityDay>> {
+    work(service.inner().clone(), |s| s.note_activity()).await
 }
 #[tauri::command]
 pub async fn save_note(

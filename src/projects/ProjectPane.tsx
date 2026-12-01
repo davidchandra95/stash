@@ -1,5 +1,6 @@
 import { effectiveDueDate } from './schedule'
 import HabitsPane from '../habits/HabitsPane'
+import ActivityPane from '../activity/ActivityPane'
 import { ReminderMark } from './TaskReminders'
 import {
   useEffect,
@@ -114,6 +115,7 @@ export default trackApp(function ProjectPane() {
   const inbox = app.projectView === 'inbox'
   const calendar = app.projectView === 'tasks:calendar'
   const habits = app.projectView === 'habits'
+  const activity = app.projectView === 'activity'
   const project =
     inbox || overview
       ? undefined
@@ -121,7 +123,7 @@ export default trackApp(function ProjectPane() {
   const dateView = isDateView(app.projectView) ? app.projectView : null
   const filter = filterOf(app.appearance.taskFilters, app.projectView)
   const missing =
-    (!inbox && !overview && !dateView && !calendar && !habits && !project) ||
+    (!inbox && !overview && !dateView && !calendar && !habits && !activity && !project) ||
     (isFilterView(app.projectView) && !filter)
 
   useEffect(() => {
@@ -155,6 +157,7 @@ export default trackApp(function ProjectPane() {
     </div>
   )
   if (habits) return <HabitsPane />
+  if (activity) return <ActivityPane />
   if (calendar)
     return (
       <section

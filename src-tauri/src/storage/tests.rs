@@ -643,7 +643,7 @@ fn version_one_migration_preserves_documents_and_restores_workspace() {
             .conn
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        22
+        23
     );
 }
 
@@ -1129,7 +1129,7 @@ fn version_three_upgrade_is_backed_up_and_rolls_back_on_failure() {
                     .conn
                     .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                     .unwrap(),
-                22
+                23
             );
         }
         let backup = fs::read_dir(dir.path().join("backups"))
@@ -1680,7 +1680,7 @@ fn note_status_round_trips_clears_and_rejects_unknown_values() {
         .conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 22);
+    assert_eq!(version, 23);
     let mut input = note("a");
     input.status = Some("onHold".into());
     store.save_note(&input).unwrap();

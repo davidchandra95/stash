@@ -19,10 +19,18 @@ export type ReferenceLabel = (id: string, fallback: string) => string
 let cachedQuery = ''
 let cachedPattern: RegExp | null = null
 
+/** A query of several words is its words joined by this character, longest match first. */
+export const TERM_SEPARATOR = '\u001f'
+
 function literalPattern(query: string): RegExp {
   if (query !== cachedQuery || !cachedPattern) {
     cachedQuery = query
-    cachedPattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
+    const terms = query
+      .split(TERM_SEPARATOR)
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length)
+      .map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    cachedPattern = new RegExp(terms.length ? terms.join('|') : '(?!)', 'giu')
   }
   cachedPattern.lastIndex = 0
   return cachedPattern

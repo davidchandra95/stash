@@ -43,6 +43,7 @@ import {
 } from '../sidebarLayout'
 import type { LibraryState } from '../storage/library'
 import {
+  Activity,
   CalendarDays,
   ChevronRight,
   FileText,
@@ -547,6 +548,8 @@ function ProjectsNavigation() {
           pageRow('tasks:calendar', <Calendar aria-hidden="true" />, 'Calendar', 'blue', 0)}
         {!hidden.includes('habits') &&
           pageRow('habits', <Target aria-hidden="true" />, 'Habits', 'green', habitsLeft)}
+        {!hidden.includes('activity') &&
+          pageRow('activity', <Activity aria-hidden="true" />, 'Activity', 'pink', 0)}
         {pageRow(
           'all',
           <Briefcase aria-hidden="true" />,

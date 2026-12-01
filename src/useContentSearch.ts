@@ -10,6 +10,7 @@ const publishMs = 16
 type CachedDocument = { source: Note; value: SearchDocument; characters: number }
 type SearchState = {
   notes: Note[] | null
+  scope: ReadonlySet<string> | null
   documents: SearchDocument[]
   loading: boolean
   failures: string[]
@@ -30,12 +31,22 @@ function unchanged(previous: Note, source: Note) {
   )
 }
 
-export function useContentSearch(open: boolean, notes: Note[], readNote: ReadSearchNote) {
+/**
+ * Reads the notes a search can use. `scope` limits which notes are read, such as the ones a
+ * full-text index found; documents read earlier stay cached for the next search.
+ */
+export function useContentSearch(
+  open: boolean,
+  notes: Note[],
+  readNote: ReadSearchNote,
+  scope: ReadonlySet<string> | null = null,
+) {
   const cache = useRef(new Map<string, CachedDocument>())
   const active = useRef(new Map<string, CachedDocument>())
   const lanes = useRef<Promise<void>[]>(Array.from({ length: 3 }, () => Promise.resolve()))
   const [state, setState] = useState<SearchState>({
     notes: null,
+    scope: null,
     documents: [],
     loading: false,
     failures: [],
@@ -45,7 +56,7 @@ export function useContentSearch(open: boolean, notes: Note[], readNote: ReadSea
   useEffect(() => {
     if (!open) {
       active.current.clear()
-      setState({ notes, documents: [], loading: false, failures: [], read: 0, total: 0 })
+      setState({ notes, scope, documents: [], loading: false, failures: [], read: 0, total: 0 })
       return
     }
     let cancelled = false,
@@ -53,10 +64,12 @@ export function useContentSearch(open: boolean, notes: Note[], readNote: ReadSea
       completed = 0,
       published = false
     let publishTimer: ReturnType<typeof setTimeout> | undefined
-    const available = notes.filter((note) => !note.trashed)
+    const live = notes.filter((note) => !note.trashed)
+    const available = scope ? live.filter((note) => scope.has(note.id)) : live
+    const liveIds = new Set(live.map((note) => note.id))
     const ids = new Set(available.map((note) => note.id))
-    for (const entries of [cache.current, active.current])
-      for (const id of entries.keys()) if (!ids.has(id)) entries.delete(id)
+    for (const id of cache.current.keys()) if (!liveIds.has(id)) cache.current.delete(id)
+    for (const id of active.current.keys()) if (!ids.has(id)) active.current.delete(id)
     // A clean linked file can change without a new JS summary. Reopening search
     // must consult readSearchNote again; loaded/pending drafts still win there.
     const reusable = (source: Note) => {
@@ -94,6 +107,7 @@ export function useContentSearch(open: boolean, notes: Note[], readNote: ReadSea
     work.sort((a, b) => b.updated - a.updated || a.id.localeCompare(b.id))
     setState({
       notes,
+      scope,
       documents: [...documents],
       loading: !!work.length,
       failures: [],
@@ -105,6 +119,7 @@ export function useContentSearch(open: boolean, notes: Note[], readNote: ReadSea
       published = true
       setState({
         notes,
+        scope,
         documents: [...documents],
         loading,
         failures: [...failures],
@@ -189,12 +204,12 @@ export function useContentSearch(open: boolean, notes: Note[], readNote: ReadSea
       cancelled = true
       if (publishTimer !== undefined) clearTimeout(publishTimer)
     }
-  }, [open, notes, readNote])
+  }, [open, notes, readNote, scope])
   // Keep unchanged results on library updates, but hide changed/removed bodies
   // before effect cleanup and before a late worker batch can be selected.
   const visible = useMemo(() => {
     if (!open) return []
-    if (state.notes === notes) return state.documents
+    if (state.notes === notes && state.scope === scope) return state.documents
     const previous = new Map(state.notes?.map((note) => [note.id, note]) ?? [])
     const current = new Map(notes.map((note) => [note.id, note]))
     return state.documents.flatMap((document) => {
@@ -204,14 +219,14 @@ export function useContentSearch(open: boolean, notes: Note[], readNote: ReadSea
         ? [{ ...document, note: { ...source, content: document.note.content } }]
         : []
     })
-  }, [open, notes, state.notes, state.documents])
+  }, [open, notes, scope, state.notes, state.scope, state.documents])
   return {
     documents: visible,
-    loading: open && (state.notes !== notes || state.loading),
-    failures: open && state.notes === notes ? state.failures : [],
-    read: open && state.notes === notes ? state.read : visible.length,
+    loading: open && (state.notes !== notes || state.scope !== scope || state.loading),
+    failures: open && state.notes === notes && state.scope === scope ? state.failures : [],
+    read: open && state.notes === notes && state.scope === scope ? state.read : visible.length,
     total: open
-      ? state.notes === notes
+      ? state.notes === notes && state.scope === scope
         ? state.total
         : notes.filter((note) => !note.trashed).length
       : 0,

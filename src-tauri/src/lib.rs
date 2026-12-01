@@ -240,6 +240,8 @@ pub fn run() {
             storage::bridge::open_library,
             storage::bridge::load_note,
             storage::bridge::note_backlink_candidates,
+            storage::bridge::search_note_ids,
+            storage::bridge::note_activity,
             storage::bridge::save_note,
             storage::bridge::save_preferences,
             storage::bridge::delete_notebook,

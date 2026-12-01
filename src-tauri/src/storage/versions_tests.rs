@@ -98,7 +98,7 @@ fn version_nineteen_upgrade_adds_history() {
     store.conn.execute_batch("DROP TABLE note_versions; PRAGMA user_version=19;").unwrap();
     drop(store);
     let mut store = Store::open(dir.path()).unwrap();
-    assert_eq!(store.conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 22);
+    assert_eq!(store.conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), 23);
     save(&mut store, "n", "next", 1);
     assert_eq!(store.note_versions("n").unwrap()[0].preview, "kept");
 }

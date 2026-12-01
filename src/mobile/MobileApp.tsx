@@ -1,5 +1,6 @@
 import TaskCalendar from '../projects/TaskCalendar'
 import { MobileHabitList, MobileHabitPage } from './MobileHabits'
+import MobileActivity from './MobileActivity'
 import HabitDialog from '../habits/HabitDialog'
 import { habitStore, useHabits } from '../habits/store'
 import type { Habit } from '../habits/model'
@@ -32,6 +33,7 @@ import { platform } from '../platform'
 import { onBackButtonPress } from '@tauri-apps/api/app'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import {
+  Activity,
   FileText,
   Bell,
   CalendarClock,
@@ -97,6 +99,7 @@ import { motion, useAnimatedItems, useMotionPreference } from '../motion'
 import { ShortcutContext } from '../useShortcuts'
 import { useNoteActions } from '../useNoteActions'
 import { notebookPath } from '../notebooks'
+import { compileQuery, parseQuery } from '../search/query'
 import { NotebookIconGlyph } from '../notebookIcons'
 import NoteEditor from '../components/NoteEditor'
 import NoteTools from '../components/NoteTools'
@@ -327,7 +330,10 @@ export default function MobileApp() {
         ? `list:${route.view}`
         : route.kind === 'settings'
           ? `settings:${route.category ?? ''}`
-          : route.kind === 'calendar' || route.kind === 'reminders' || route.kind === 'habits'
+          : route.kind === 'calendar' ||
+          route.kind === 'reminders' ||
+          route.kind === 'habits' ||
+          route.kind === 'activity'
             ? route.kind
             : route.kind === 'projects'
               ? 'projects'
@@ -682,6 +688,8 @@ export default function MobileApp() {
             ? 'Recent reminders'
           : route.kind === 'habits'
             ? 'Habits'
+          : route.kind === 'activity'
+            ? 'Activity'
           : route.kind === 'habit'
             ? (habitData.habits.find((h) => h.id === route.id)?.name ?? 'Habit')
           : route.kind === 'projects'
@@ -707,14 +715,12 @@ export default function MobileApp() {
     '--editor-bottom-space': `${Math.max(112, appearance.editorBottomSpace)}px`,
     ...headingStyleVariables(appearance.headingStyles, appearance.noteFont),
   } as CSSProperties
+  const listQuery =
+    route.kind === 'list' ? compileQuery(parseQuery(route.query), notebooks) : undefined
   const listNotes =
     route.kind === 'list'
       ? notes
-          .filter(
-            (n) =>
-              matchesView(n, route.view) &&
-              `${n.title} ${n.text}`.toLocaleLowerCase().includes(route.query.toLocaleLowerCase()),
-          )
+          .filter((n) => matchesView(n, route.view) && listQuery!.matches(n))
           .sort(
             (a, b) =>
               Number(b.pinned) - Number(a.pinned) ||
@@ -1264,6 +1270,14 @@ export default function MobileApp() {
             onOpen={(id) => push({ kind: 'habit', id, scroll: 0 })}
           />
         )}
+        {route.kind === 'activity' && (
+          <MobileActivity
+            ready={state.ready}
+            tasks={projectData.tasks}
+            habits={habitData.habits}
+            checkins={habitData.checkins}
+          />
+        )}
         {route.kind === 'habit' &&
           (() => {
             const habit = habitData.habits.find((h) => h.id === route.id && h.deletedAt === null)
@@ -1516,6 +1530,14 @@ export default function MobileApp() {
                     >
                       <Target aria-hidden="true" />
                       <span>Habits</span>
+                    </button>
+                    <button
+                      className={route.kind === 'activity' ? 'selected' : ''}
+                      aria-current={route.kind === 'activity' ? 'page' : undefined}
+                      onClick={() => { setOverlay(null); push({ kind: 'activity' }) }}
+                    >
+                      <Activity aria-hidden="true" />
+                      <span>Activity</span>
                     </button>
                     <button
                       className={route.kind === 'reminders' ? 'selected' : ''}

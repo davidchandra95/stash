@@ -1,5 +1,13 @@
-import { hasTasks, matchesView, type FileSource, type Note, type View } from '../model'
+import {
+  hasTasks,
+  matchesView,
+  type FileSource,
+  type Note,
+  type Notebook,
+  type View,
+} from '../model'
 import { noteComparator, sortNotes, type NoteListPreferences } from '../noteOrder'
+import { compileQuery, parseQuery, type CompiledQuery } from '../search/query'
 import type { LibraryState } from './library'
 
 // Navigation owns membership and the edited day. Exact timestamps, text, and
@@ -207,11 +215,13 @@ export class LibraryProjection {
 
   list(view: View, query: string, preferences?: NoteListPreferences) {
     const compare = noteComparator(preferences)
-    const term = query.toLowerCase()
     // Without a query every note matches; skip lowercasing each changed note's whole text.
-    const matchesQuery = term
-      ? (note: Note) => `${note.title} ${note.text}`.toLowerCase().includes(term)
-      : () => true
+    const parsed = parseQuery(query)
+    const searching = parsed.clauses.length > 0
+    const usesBooks = parsed.clauses.some((clause) => clause.kind === 'book')
+    let compiled: CompiledQuery | undefined
+    let notebooks: readonly Notebook[] | undefined
+    const matchesQuery = (note: Note) => !compiled || compiled.matches(note)
     let version = -1
     let day = NaN
     let ordered: Note[] = []
@@ -223,6 +233,12 @@ export class LibraryProjection {
     let ids: string[] = []
     return (state: LibraryState) => {
       this.sync(state)
+      // A notebook rename or move changes what `book:` names, so rebuild from scratch.
+      if (searching && (!compiled || (usesBooks && state.notebooks !== notebooks))) {
+        compiled = compileQuery(parsed, state.notebooks)
+        notebooks = state.notebooks
+        version = -1
+      }
       if (version === this.version && day === this.day) return ids
       let changedOrder = false
       let changedQuery = false
@@ -264,7 +280,7 @@ export class LibraryProjection {
       version = this.version
       day = this.day
       if (changedOrder || changedQuery) {
-        const nextIds = (term ? ordered.filter(matchesQuery) : ordered).map((note) => note.id)
+        const nextIds = (searching ? ordered.filter(matchesQuery) : ordered).map((note) => note.id)
         if (!sameArray(ids, nextIds)) ids = nextIds
       }
       return ids
