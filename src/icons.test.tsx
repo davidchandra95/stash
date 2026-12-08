@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, createRef } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { Plus } from './icons'
+import { Inbox, Plus } from './icons'
 import { platform } from './platform'
 
 const invoke = vi.hoisted(() => vi.fn())
@@ -57,3 +57,18 @@ it.each(['macos', 'browser', 'android'] as const)(
     expect(host.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true')
   },
 )
+
+it('supports optional filled active state on custom chrome icons without leaking the prop', async () => {
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  await act(async () => root!.render(<Inbox aria-label="Inbox" />))
+  const outlineSvg = host.querySelector('svg')!
+  expect(outlineSvg.hasAttribute('filled')).toBe(false)
+  expect(outlineSvg.querySelectorAll('path[fill="currentColor"]')).toHaveLength(0)
+
+  await act(async () => root!.render(<Inbox aria-label="Inbox" filled />))
+  const filledSvg = host.querySelector('svg')!
+  expect(filledSvg.hasAttribute('filled')).toBe(false)
+  expect(filledSvg.querySelectorAll('path[fill="currentColor"]')).toHaveLength(1)
+})

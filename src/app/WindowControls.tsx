@@ -17,7 +17,7 @@ export function SidebarToggle() {
         disabled={blocked}
         onClick={app.toggleSidebar}
       >
-        <PanelLeft aria-hidden="true" />
+        <PanelLeft aria-hidden="true" filled={visible} />
       </button>
     </AppTooltip>
   )

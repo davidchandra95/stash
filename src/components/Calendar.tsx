@@ -17,12 +17,15 @@ export default function Calendar({
   selected,
   onMove,
   onSelect,
+  onToday,
   onDayFocus,
 }: {
   day: Date
   selected: Date | null
   onMove: (date: Date) => void
   onSelect: (date: Date) => void
+  /** Renders a center dot button between prev/next month to pick today. */
+  onToday?: () => void
   onDayFocus?: () => void
 }) {
   const grid = useRef<HTMLDivElement>(null)
@@ -56,6 +59,20 @@ export default function Calendar({
           >
             <ChevronLeft />
           </button>
+          {onToday && (
+            <button
+              type="button"
+              className="date-picker-today-btn"
+              aria-label="Pick today"
+              title="Today"
+              onClick={() => {
+                onMove(current)
+                onToday()
+              }}
+            >
+              <span className="date-picker-today-dot" aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             aria-label="Next month"

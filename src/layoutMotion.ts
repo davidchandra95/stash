@@ -6,12 +6,7 @@ import { motionEase } from './motion'
  * layout, then panes slide into place with transforms, so the editor never re-wraps its text
  * on every frame of the animation.
  */
-const panes = [
-  ':scope > .activity-rail',
-  ':scope > .sidebar',
-  ':scope > .note-list',
-  ':scope > .editor-pane',
-]
+const panes = [':scope > .sidebar', ':scope > .note-list', ':scope > .editor-pane']
 type Snapshot = { element: HTMLElement; rect: DOMRect }
 type Pending = { duration: number; origin: DOMRect; panes: Snapshot[] }
 const pending = new WeakMap<HTMLElement, Pending>()

@@ -127,7 +127,7 @@ p {
   width: var(--icon);
   height: var(--icon);
   flex: none;
-  stroke-width: 1.6;
+  stroke-width: 1.55;
 }
 
 .truncate {

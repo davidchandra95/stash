@@ -221,7 +221,14 @@ it('targets inactive notes, separates Quick Access and pinning, copies links and
   expect(target().trashed).toBe(true)
   expect(matchesView(target(), 'quickAccess')).toBe(false)
   await act(async () =>
-    document.querySelector<HTMLButtonElement>('.activity-rail [aria-label="Trash"]')!.click(),
+    document
+      .querySelector<HTMLButtonElement>('button[aria-label="Account & workspace"]')!
+      .dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })),
+  )
+  await act(async () =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((item) => item.textContent?.startsWith('Trash'))!
+      .click(),
   )
   await context()
   expect(

@@ -1,4 +1,5 @@
 import { tagMatches, taskTagName } from '../tags'
+import { isOpenProject, type Priority, type Project } from './model'
 
 /** Local calendar dates and wall-clock times. No repeats or reminders. */
 export interface InputSpan {
@@ -228,6 +229,126 @@ export function recognizeTags(text: string): TagInputMatch[] {
     if (!tag || /^\d+$/.test(tag) || (from > 0 && !/\s/u.test(text[from - 1]))) return []
     return [{ start: from, end: to, text: raw, tag }]
   })
+}
+
+export interface ProjectMentionTrigger {
+  start: number
+  end: number
+  query: string
+}
+export interface ProjectMentionOption {
+  id: string | null
+  name: string
+  project: Project | null
+}
+
+/** Active `@project` mention at the caret. Requires a leading letter so `@2pm` stays a time. */
+export function findProjectMention(text: string, caret: number): ProjectMentionTrigger | null {
+  if (caret < 2 || caret > text.length) return null
+  const match = /(?:^|\s)(@(\p{L}[^@]*))$/u.exec(text.slice(0, caret))
+  if (!match) return null
+  const token = match[1]
+  return { start: caret - token.length, end: caret, query: match[2] }
+}
+
+/** Projects matching a `@project` query, ranked by prefix, word-start, then substring. */
+export function matchProjectMentions(query: string, projects: Project[]): ProjectMentionOption[] {
+  const q = query.trim().toLowerCase()
+  if (!q) return []
+  const candidates: ProjectMentionOption[] = [
+    { id: null, name: 'Inbox', project: null },
+    ...projects
+      .filter((project) => project.deletedAt === null)
+      .map((project) => ({ id: project.id, name: project.name, project })),
+  ]
+  const rank = (option: ProjectMentionOption) => {
+    const lower = option.name.toLowerCase()
+    if (!lower.includes(q)) return null
+    const tier = lower.startsWith(q)
+      ? 0
+      : lower.split(/[\s\-_/]+/).some((word) => word.startsWith(q))
+        ? 1
+        : 2
+    const open = option.project ? (isOpenProject(option.project) ? 0 : 1) : 0
+    return { tier, open }
+  }
+  return candidates
+    .flatMap((option) => {
+      const score = rank(option)
+      return score ? [{ option, ...score }] : []
+    })
+    .sort(
+      (a, b) =>
+        a.tier - b.tier ||
+        a.open - b.open ||
+        (a.option.project?.sort ?? -1) - (b.option.project?.sort ?? -1) ||
+        a.option.name.localeCompare(b.option.name),
+    )
+    .slice(0, 8)
+    .map((entry) => entry.option)
+}
+
+export type PriorityMatch = InputSpan & { priority: Priority }
+export type PriorityTrigger = { start: number; end: number }
+
+const priorityByDigit: Record<string, Priority> = {
+  '1': 3,
+  '2': 2,
+  '3': 1,
+  '4': 0,
+}
+
+/** Recognizes standalone `!!1` (High/P1) through `!!4` (None/P4) tokens in task input. */
+export function recognizePriority(text: string): PriorityMatch | null {
+  const re = /(^|\s)(!!([1-4]))(?=\s|$|[.,;!?])/g
+  let found: PriorityMatch | null = null
+  for (const match of text.matchAll(re)) {
+    const start = match.index + match[1].length
+    const token = match[2]
+    found = {
+      start,
+      end: start + token.length,
+      text: token,
+      priority: priorityByDigit[match[3]],
+    }
+  }
+  return found
+}
+
+/** Finds an active standalone `!!` trigger right before the caret to open the priority picker. */
+export function findPriorityTrigger(text: string, caret: number): PriorityTrigger | null {
+  if (caret < 2 || caret > text.length) return null
+  if (text.slice(caret - 2, caret) !== '!!') return null
+  const start = caret - 2
+  if (start > 0 && !/\s/.test(text[start - 1])) return null
+  if (caret < text.length && !/\s/.test(text[caret])) return null
+  return { start, end: caret }
+}
+
+/** Removes the active `!!` span when a priority is chosen from the inline picker. */
+export function removePriorityTrigger(
+  text: string,
+  trigger: PriorityTrigger,
+): { text: string; caret: number } {
+  const before = text.slice(0, trigger.start)
+  const after = text.slice(trigger.end)
+  if (!before) return { text: after.replace(/^\s+/, ''), caret: 0 }
+  if (/\s$/.test(before) && /^\s/.test(after))
+    return { text: before + after.replace(/^\s+/, ''), caret: before.length }
+  return { text: before + after, caret: before.length }
+}
+
+/** Removes the active `@query` span when a project is chosen from the picker. */
+export function removeProjectMention(
+  text: string,
+  trigger: ProjectMentionTrigger,
+): { text: string; caret: number } {
+  const before = text.slice(0, trigger.start)
+  const after = text.slice(trigger.end)
+  if (!before) return { text: after.replace(/^\s+/, ''), caret: 0 }
+  if (/\s$/.test(before) && /^\s/.test(after))
+    return { text: before + after.replace(/^\s+/, ''), caret: before.length }
+  return { text: before + after, caret: before.length }
 }
 
 /** Remove only accepted spans; a schedule-only draft still makes a useful task title. */

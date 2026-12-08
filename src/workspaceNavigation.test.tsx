@@ -570,9 +570,18 @@ it('reopens Notes for every sidebar note view, including repeated and empty note
     expect(appWindow().classList.contains('no-note-list')).toBe(false)
   }
   await hideNotesList()
-  await act(() => button('Trash').click())
+  await act(async () => {
+    button('Account & workspace').dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true, button: 0 }),
+    )
+  })
+  await act(async () => {
+    ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((item) => item.textContent?.startsWith('Trash'))!
+      .click()
+  })
   expect(notesListHidden()).toBe(false)
-  expect(button('Trash').getAttribute('aria-pressed')).toBe('true')
+  expect(host.querySelector('.list-title')?.textContent).toContain('Trash')
   expect(selectedSection()).toBe('Trash')
 })
 
@@ -1085,7 +1094,14 @@ it('pins the formatting toolbar from Settings › Editor and saves the choice', 
   library.setAppearance({ ...library.getSnapshot().appearance, showFormattingToolbar: false })
   await mount()
   await act(async () => {
-    button('Settings').click()
+    button('Account & workspace').dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true, button: 0 }),
+    )
+  })
+  await act(async () => {
+    ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((item) => item.textContent?.startsWith('Settings'))!
+      .click()
     await vi.dynamicImportSettled()
   })
   const editorCategory = [
@@ -1111,7 +1127,7 @@ it('moves back and forward across notes and projects', async () => {
   await act(async () => row('Beta').click())
   expect(title()).toBe('Beta')
   const projects = () =>
-    host.querySelector<HTMLButtonElement>('.activity-rail button[aria-label="Projects"]')!
+    host.querySelector<HTMLButtonElement>('.app-bar-domains button[aria-label="Projects"]')!
   await act(async () => {
     projects().click()
     await vi.dynamicImportSettled()

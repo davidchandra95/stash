@@ -11,12 +11,14 @@ import {
   type Ref,
 } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
+import * as Dialog from '@radix-ui/react-dialog'
 import AppTooltip from '../components/AppTooltip'
 import NotebookTree from '../components/NotebookTree'
 import { NotebookIconGlyph } from '../notebookIcons'
 import { libraryProjection } from '../storage/librarySelectors'
 import { library as libraryStore, useLibrarySelector } from '../storage/useLibrary'
 import { pdfStore } from '../pdf/store'
+import { NewTaskForm } from '../projects/NewTask'
 import ProjectRing from '../projects/ProjectRing'
 import { copyFilter, filterView, openFilterCount } from '../projects/filters'
 import { newId } from '../projects/store'
@@ -206,9 +208,15 @@ export default trackApp(function Sidebar({
   const sections: Record<SidebarSection, () => ReactNode> = {
     quick: () => (
       <Section title="Quick access" onHide={hide('quick')}>
-        {shows('pinned') && row('pinned', <Pin aria-hidden="true" />, 'Pinned notes', 'gold')}
+        {shows('pinned') &&
+          row('pinned', <Pin aria-hidden="true" filled={view === 'pinned'} />, 'Pinned notes', 'gold')}
         {shows('quickAccess') &&
-          row('quickAccess', <Star aria-hidden="true" />, 'Quick Access', 'purple')}
+          row(
+            'quickAccess',
+            <Star aria-hidden="true" filled={view === 'quickAccess'} />,
+            'Quick Access',
+            'purple',
+          )}
       </Section>
     ),
     notebooks: () => (
@@ -241,7 +249,7 @@ export default trackApp(function Sidebar({
                 aria-current={view === id ? 'page' : undefined}
                 onClick={() => select(id)}
               >
-                <NotebookIconGlyph icon={book.icon} color={book.color} />
+                <NotebookIconGlyph icon={book.icon} />
                 <span className="side-label">{book.name}</span>
                 {showCounts && total > 0 && (
                   <span className="count">{total.toLocaleString('en-US')}</span>
@@ -401,35 +409,103 @@ export default trackApp(function Sidebar({
       ),
   }
 
+  const [quickAddOpen, setQuickAddOpen] = useState(false)
+  const [quickAddOptionsOpen, setQuickAddOptionsOpen] = useState(false)
+
   return (
     <aside {...presence} className="sidebar" id="notebook-sidebar" aria-label="Sidebar">
-      <div className="pane-bar side-bar" data-tauri-drag-region>
-        <h2 className="side-bar-title" data-tauri-drag-region>
-          {app.domain === 'projects' ? 'Projects' : 'Notes'}
-        </h2>
-      </div>
-      <div className="sidebar-scroll">
+      <div className="side-quick-add-wrap">
         {app.domain === 'projects' ? (
-          <ProjectsNavigation />
+          <button
+            type="button"
+            className="side-quick-add"
+            disabled={blocked || !app.projects.ready}
+            onClick={() => setQuickAddOpen(true)}
+          >
+            <span className="side-quick-add-badge" aria-hidden="true">
+              <Plus />
+            </span>
+            <span className="side-quick-add-label">Add task</span>
+          </button>
         ) : (
-          <>
-            <nav aria-label="Notes navigation" className="side-group">
-              {row('all', <Files aria-hidden="true" />, 'All notes', 'indigo')}
-              {shows('today') &&
-                row('today', <CalendarDays aria-hidden="true" />, 'Today', 'orange')}
-              {shows('todo') && row('todo', <ListTodo aria-hidden="true" />, 'To-do', 'green')}
-              {shows('uncategorized') &&
-                row('uncategorized', <Inbox aria-hidden="true" />, 'Uncategorized', 'slate')}
-            </nav>
-
-            {app.appearance.sidebarOrder
-              .filter((id) => sectionVisible(hidden, id))
-              .map((id) => (
-                <Fragment key={id}>{sections[id]()}</Fragment>
-              ))}
-          </>
+          <button
+            type="button"
+            className="side-quick-add"
+            disabled={blocked}
+            onClick={() => app.addNote()}
+          >
+            <span className="side-quick-add-badge" aria-hidden="true">
+              <Plus />
+            </span>
+            <span className="side-quick-add-label">New note</span>
+            {app.shortcutFor('new-note') && (
+              <kbd className="side-quick-add-shortcut" aria-hidden="true">
+                {app.shortcutFor('new-note')}
+              </kbd>
+            )}
+          </button>
         )}
       </div>
+      <div className="sidebar-scroll">
+        <div key={app.domain} className={`sidebar-domain-view is-${app.domain}`}>
+          {app.domain === 'projects' ? (
+            <ProjectsNavigation />
+          ) : (
+            <>
+              <nav aria-label="Notes navigation" className="side-group">
+                {row('all', <Files aria-hidden="true" filled={view === 'all'} />, 'All notes', 'indigo')}
+                {shows('today') &&
+                  row(
+                    'today',
+                    <CalendarDays aria-hidden="true" filled={view === 'today'} />,
+                    'Today',
+                    'orange',
+                  )}
+                {shows('todo') &&
+                  row('todo', <ListTodo aria-hidden="true" filled={view === 'todo'} />, 'To-do', 'green')}
+                {shows('uncategorized') &&
+                  row(
+                    'uncategorized',
+                    <Inbox aria-hidden="true" filled={view === 'uncategorized'} />,
+                    'Uncategorized',
+                    'slate',
+                  )}
+              </nav>
+
+              {app.appearance.sidebarOrder
+                .filter((id) => sectionVisible(hidden, id))
+                .map((id) => (
+                  <Fragment key={id}>{sections[id]()}</Fragment>
+                ))}
+            </>
+          )}
+        </div>
+      </div>
+      <Dialog.Root open={quickAddOpen} onOpenChange={setQuickAddOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="dialog-overlay quick-add-overlay" />
+          <Dialog.Content
+            className="dialog quick-add-dialog"
+            aria-describedby={undefined}
+            onEscapeKeyDown={(event) => {
+              if (quickAddOptionsOpen) event.preventDefault()
+            }}
+          >
+            <Dialog.Title className="sr-only">Add task</Dialog.Title>
+            <NewTaskForm
+              variant="quickAdd"
+              projectId={null}
+              dueToday={false}
+              disabled={blocked || !app.projects.ready}
+              appearance={app.appearance}
+              onAppearance={app.setAppearance}
+              onCreated={() => setQuickAddOpen(false)}
+              onCancel={() => setQuickAddOpen(false)}
+              onOptionsOpenChange={setQuickAddOptionsOpen}
+            />
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </aside>
   )
 })
@@ -525,7 +601,7 @@ function ProjectsNavigation() {
         {!hidden.includes('tasks:today') &&
           pageRow(
             'tasks:today',
-            <Calendar aria-hidden="true" />,
+            <Calendar aria-hidden="true" filled={app.projectView === 'tasks:today'} />,
             'Today',
             'orange',
             openIn(dueTodayGroups),
@@ -534,25 +610,55 @@ function ProjectsNavigation() {
         {!hidden.includes('tasks:next7') &&
           pageRow(
             'tasks:next7',
-            <CalendarClock aria-hidden="true" />,
+            <CalendarClock aria-hidden="true" filled={app.projectView === 'tasks:next7'} />,
             'Next 7 Days',
             'purple',
             openIn(nextSevenDaysGroups(tasks, current)),
             overdueCount > 0 ? 'is-late' : '',
           )}
         {!hidden.includes('inbox') &&
-          pageRow('inbox', <Inbox aria-hidden="true" />, 'Inbox', 'indigo', inboxOpen)}
+          pageRow(
+            'inbox',
+            <Inbox aria-hidden="true" filled={app.projectView === 'inbox'} />,
+            'Inbox',
+            'indigo',
+            inboxOpen,
+          )}
         {!hidden.includes('tasks:summary') &&
-          pageRow('tasks:summary', <FileText aria-hidden="true" />, 'Summary', 'teal', 0)}
+          pageRow(
+            'tasks:summary',
+            <FileText aria-hidden="true" filled={app.projectView === 'tasks:summary'} />,
+            'Summary',
+            'teal',
+            0,
+          )}
         {!hidden.includes('tasks:calendar') &&
-          pageRow('tasks:calendar', <Calendar aria-hidden="true" />, 'Calendar', 'blue', 0)}
+          pageRow(
+            'tasks:calendar',
+            <Calendar aria-hidden="true" filled={app.projectView === 'tasks:calendar'} />,
+            'Calendar',
+            'blue',
+            0,
+          )}
         {!hidden.includes('habits') &&
-          pageRow('habits', <Target aria-hidden="true" />, 'Habits', 'green', habitsLeft)}
+          pageRow(
+            'habits',
+            <Target aria-hidden="true" filled={app.projectView === 'habits'} />,
+            'Habits',
+            'green',
+            habitsLeft,
+          )}
         {!hidden.includes('activity') &&
-          pageRow('activity', <Activity aria-hidden="true" />, 'Activity', 'pink', 0)}
+          pageRow(
+            'activity',
+            <Activity aria-hidden="true" filled={app.projectView === 'activity'} />,
+            'Activity',
+            'pink',
+            0,
+          )}
         {pageRow(
           'all',
-          <Briefcase aria-hidden="true" />,
+          <Briefcase aria-hidden="true" filled={app.projectView === 'all'} />,
           'All projects',
           'slate',
           attention,
@@ -653,7 +759,7 @@ function ProjectsNavigation() {
                   disabled={blocked || !ready}
                   onClick={() => app.openProject(id)}
                 >
-                  <ListFilter aria-hidden="true" />
+                  <ListFilter aria-hidden="true" filled={app.projectView === id} />
                   <span className="side-label">{filter.name}</span>
                   {showCounts && total > 0 && <span className="count">{total}</span>}
                 </button>
@@ -691,8 +797,20 @@ function ProjectsNavigation() {
         </Section>
       )}
       <nav aria-label="Finished tasks" className="side-group side-group-end">
-        {pageRow('tasks:completed', <CircleCheck aria-hidden="true" />, 'Completed', 'green', 0)}
-        {pageRow('tasks:trash', <Trash2 aria-hidden="true" />, 'Trash', 'slate', 0)}
+        {pageRow(
+          'tasks:completed',
+          <CircleCheck aria-hidden="true" filled={app.projectView === 'tasks:completed'} />,
+          'Completed',
+          'green',
+          0,
+        )}
+        {pageRow(
+          'tasks:trash',
+          <Trash2 aria-hidden="true" filled={app.projectView === 'tasks:trash'} />,
+          'Trash',
+          'slate',
+          0,
+        )}
       </nav>
     </>
   )

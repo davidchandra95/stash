@@ -1,8 +1,8 @@
 import { forwardRef } from 'react'
-import type { LucideProps } from 'lucide-react'
-import * as Lucide from 'lucide-react'
+import type { LucideIcon, LucideProps } from 'lucide-react'
 
-export type IconComponent = Lucide.LucideIcon
+export type { AppIconProps } from './customIconFactory'
+export type IconComponent = LucideIcon
 
 function icon(Glyph: IconComponent): IconComponent {
   return forwardRef<SVGSVGElement, LucideProps>(function AppIcon(
@@ -19,162 +19,172 @@ function icon(Glyph: IconComponent): IconComponent {
 /** Wraps a Lucide glyph that is not listed below, such as one from the notebook icon catalog. */
 export const appIcon = icon
 
-export const AlertTriangle = icon(Lucide.AlertTriangle)
-export const AlignLeft = icon(Lucide.AlignLeft)
-export const AlignCenter = icon(Lucide.AlignCenter)
-export const AlignRight = icon(Lucide.AlignRight)
-export const AlignJustify = icon(Lucide.AlignJustify)
-export const Archive = icon(Lucide.Archive)
-export const ArchiveRestore = icon(Lucide.ArchiveRestore)
-export const ArrowDown = icon(Lucide.ArrowDown)
-export const ArrowDownWideNarrow = icon(Lucide.ArrowDownWideNarrow)
-export const ArrowLeft = icon(Lucide.ArrowLeft)
-export const ArrowRight = icon(Lucide.ArrowRight)
-export const ArrowUp = icon(Lucide.ArrowUp)
-export const Bold = icon(Lucide.Bold)
-export const Book = icon(Lucide.Book)
-export const NotebookPen = icon(Lucide.NotebookPen)
-export const BookOpen = icon(Lucide.BookOpen)
-export const BookPlus = icon(Lucide.BookPlus)
-export const Briefcase = icon(Lucide.Briefcase)
-export const Bell = icon(Lucide.Bell)
-export const Calendar = icon(Lucide.Calendar)
-export const Repeat = icon(Lucide.Repeat)
-export const CalendarDays = icon(Lucide.CalendarDays)
-export const CalendarClock = icon(Lucide.CalendarClock)
-export const Camera = icon(Lucide.Camera)
-export const Check = icon(Lucide.Check)
-export const ChevronDown = icon(Lucide.ChevronDown)
-export const ChevronRight = icon(Lucide.ChevronRight)
-export const Code = icon(Lucide.Code)
-export const Columns2 = icon(Lucide.Columns2)
-export const Code2 = icon(Lucide.Code2)
-export const Coffee = icon(Lucide.Coffee)
-export const Copy = icon(Lucide.Copy)
-export const Dumbbell = icon(Lucide.Dumbbell)
-export const ExternalLink = icon(Lucide.ExternalLink)
-export const AppWindow = icon(Lucide.AppWindow)
-export const EyeOff = icon(Lucide.EyeOff)
-export const Feather = icon(Lucide.Feather)
-export const FilePlus2 = icon(Lucide.FilePlus2)
-export const FileText = icon(Lucide.FileText)
-export const Hash = icon(Lucide.Hash)
-export const Files = icon(Lucide.Files)
-export const Flag = icon(Lucide.Flag)
-export const Folder = icon(Lucide.Folder)
-export const FolderInput = icon(Lucide.FolderInput)
-export const FolderOpen = icon(Lucide.FolderOpen)
-export const FolderPlus = icon(Lucide.FolderPlus)
-export const Gamepad2 = icon(Lucide.Gamepad2)
-export const Globe = icon(Lucide.Globe)
-export const GraduationCap = icon(Lucide.GraduationCap)
-export const Heart = icon(Lucide.Heart)
-export const Highlighter = icon(Lucide.Highlighter)
-export const Home = icon(Lucide.Home)
-export const ImagePlus = icon(Lucide.ImagePlus)
-export const Inbox = icon(Lucide.Inbox)
-export const IndentDecrease = icon(Lucide.IndentDecrease)
-export const IndentIncrease = icon(Lucide.IndentIncrease)
-export const Info = icon(Lucide.Info)
-export const Italic = icon(Lucide.Italic)
-export const Keyboard = icon(Lucide.Keyboard)
-export const Lightbulb = icon(Lucide.Lightbulb)
-export const Link = icon(Lucide.Link)
-export const Link2 = icon(Lucide.Link2)
-export const List = icon(Lucide.List)
-export const ListOrdered = icon(Lucide.ListOrdered)
-export const ListChecks = icon(Lucide.ListChecks)
-export const ListTodo = icon(Lucide.ListTodo)
-export const LoaderCircle = icon(Lucide.LoaderCircle)
-export const MapPin = icon(Lucide.MapPin)
-export const Maximize2 = icon(Lucide.Maximize2)
-export const Menu = icon(Lucide.Menu)
-export const Minimize2 = icon(Lucide.Minimize2)
-export const Minus = icon(Lucide.Minus)
-export const Moon = icon(Lucide.Moon)
-export const MoreHorizontal = icon(Lucide.MoreHorizontal)
-export const MoreVertical = icon(Lucide.MoreVertical)
-export const Music = icon(Lucide.Music)
-export const Notebook = icon(Lucide.Notebook)
-export const Palette = icon(Lucide.Palette)
-export const PanelLeft = icon(Lucide.PanelLeft)
-export const PanelLeftClose = icon(Lucide.PanelLeftClose)
-export const PanelsTopLeft = icon(Lucide.PanelsTopLeft)
-export const PenLine = icon(Lucide.PenLine)
-export const Pencil = icon(Lucide.Pencil)
-export const Pin = icon(Lucide.Pin)
-export const PinOff = icon(Lucide.PinOff)
-export const Plane = icon(Lucide.Plane)
-export const Plus = icon(Lucide.Plus)
-export const Quote = icon(Lucide.Quote)
-export const Redo2 = icon(Lucide.Redo2)
-export const RefreshCw = icon(Lucide.RefreshCw)
-export const RotateCcw = icon(Lucide.RotateCcw)
-export const Rows3 = icon(Lucide.Rows3)
-export const FileSearch = icon(Lucide.FileSearch)
-export const Search = icon(Lucide.Search)
-export const Settings2 = icon(Lucide.Settings2)
-export const ShoppingBag = icon(Lucide.ShoppingBag)
-export const Square = icon(Lucide.Square)
-export const SquareCheck = icon(Lucide.SquareCheck)
-export const SquareCheckBig = icon(Lucide.SquareCheckBig)
-export const SquarePen = icon(Lucide.SquarePen)
-export const Star = icon(Lucide.Star)
-export const StarOff = icon(Lucide.StarOff)
-export const Strikethrough = icon(Lucide.Strikethrough)
-export const Subscript = icon(Lucide.Subscript)
-export const Sun = icon(Lucide.Sun)
-export const Superscript = icon(Lucide.Superscript)
-export const Table2 = icon(Lucide.Table2)
-export const Target = icon(Lucide.Target)
-export const Flame = icon(Lucide.Flame)
-export const Activity = icon(Lucide.Activity)
-export const FileDown = icon(Lucide.FileDown)
-export const History = icon(Lucide.History)
-export const FileCode = icon(Lucide.FileCode)
-export const FolderDown = icon(Lucide.FolderDown)
-export const TextCursorInput = icon(Lucide.TextCursorInput)
-export const Trash2 = icon(Lucide.Trash2)
-export const Type = icon(Lucide.Type)
-export const GripVertical = icon(Lucide.GripVertical)
-export const Heading1 = icon(Lucide.Heading1)
-export const Heading2 = icon(Lucide.Heading2)
-export const Heading3 = icon(Lucide.Heading3)
-export const Heading4 = icon(Lucide.Heading4)
-export const Heading5 = icon(Lucide.Heading5)
-export const Heading6 = icon(Lucide.Heading6)
-export const Scissors = icon(Lucide.Scissors)
-export const ListCollapse = icon(Lucide.ListCollapse)
-export const Underline = icon(Lucide.Underline)
-export const Undo2 = icon(Lucide.Undo2)
-export const Unlink2 = icon(Lucide.Unlink2)
-export const UserRound = icon(Lucide.UserRound)
-export const WrapText = icon(Lucide.WrapText)
-export const X = icon(Lucide.X)
+export {
+  Activity,
+  AppWindow,
+  ArrowDown,
+  ArrowDownUp,
+  ArrowDownWideNarrow,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Bell,
+  Briefcase,
+  Calendar,
+  CalendarClock,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  ChevronsLeft,
+  ChevronsRight,
+  ChevronsUpDown,
+  CircleCheck,
+  Cloud,
+  CloudOff,
+  Columns2,
+  Copy,
+  Ellipsis,
+  ExternalLink,
+  EyeOff,
+  FileSearch,
+  FileText,
+  Files,
+  Flag,
+  GripVertical,
+  Inbox,
+  Keyboard,
+  ListFilter,
+  ListTodo,
+  Maximize2,
+  Menu,
+  Minimize2,
+  Minus,
+  MoreHorizontal,
+  MoreVertical,
+  MoveHorizontal,
+  MoveVertical,
+  NotebookPen,
+  PanelLeft,
+  PanelLeftClose,
+  PanelRightClose,
+  PanelRightOpen,
+  PanelsTopLeft,
+  PenLine,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  RefreshCw,
+  Scan,
+  Search,
+  Settings,
+  Settings2,
+  Square,
+  SquareCheck,
+  SquareCheckBig,
+  SquarePen,
+  Star,
+  StarOff,
+  Target,
+  TextSearch,
+  Trash2,
+  X,
+} from './customIcons'
 
-export const ChevronLeft = icon(Lucide.ChevronLeft)
-export const ChevronsLeft = icon(Lucide.ChevronsLeft)
-export const ChevronsRight = icon(Lucide.ChevronsRight)
-export const Scan = icon(Lucide.Scan)
-export const MoveVertical = icon(Lucide.MoveVertical)
-export const MoveHorizontal = icon(Lucide.MoveHorizontal)
-export const SunMoon = icon(Lucide.SunMoon)
-export const ListFilter = icon(Lucide.ListFilter)
-export const CircleCheck = icon(Lucide.CircleCheck)
-export const CirclePause = icon(Lucide.CirclePause)
-export const CirclePlay = icon(Lucide.CirclePlay)
-export const CircleX = icon(Lucide.CircleX)
-export const CloudOff = icon(Lucide.CloudOff)
-export const CloudAlert = icon(Lucide.CloudAlert)
-export const TextSearch = icon(Lucide.TextSearch)
-export const ListTree = icon(Lucide.ListTree)
-export const Ellipsis = icon(Lucide.Ellipsis)
-export const NotebookText = icon(Lucide.NotebookText)
-export const ChevronsUpDown = icon(Lucide.ChevronsUpDown)
-export const CircleAlert = icon(Lucide.CircleAlert)
-export const Settings = icon(Lucide.Settings)
-export const ArrowDownUp = icon(Lucide.ArrowDownUp)
-export const TableOfContents = icon(Lucide.TableOfContents)
-export const Cloud = icon(Lucide.Cloud)
-export const ChevronUp = icon(Lucide.ChevronUp)
-export const Mic = icon(Lucide.Mic)
+export {
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
+  Bold,
+  Code,
+  Code2,
+  Heading1,
+  Heading2,
+  Heading3,
+  Heading4,
+  Heading5,
+  Heading6,
+  Highlighter,
+  ImagePlus,
+  IndentDecrease,
+  IndentIncrease,
+  Italic,
+  Link,
+  Link2,
+  List,
+  ListChecks,
+  ListCollapse,
+  ListOrdered,
+  ListTree,
+  Mic,
+  Quote,
+  Redo2,
+  RotateCcw,
+  Rows3,
+  Scissors,
+  Strikethrough,
+  Subscript,
+  Superscript,
+  Table2,
+  TableOfContents,
+  TextCursorInput,
+  Type,
+  Underline,
+  Undo2,
+  Unlink2,
+  WrapText,
+} from './customIconsEditor'
+
+export {
+  AlertTriangle,
+  Archive,
+  ArchiveRestore,
+  Book,
+  BookOpen,
+  BookPlus,
+  CalendarSync,
+  Camera,
+  CircleAlert,
+  CirclePause,
+  CirclePlay,
+  CircleX,
+  CloudAlert,
+  Coffee,
+  Dumbbell,
+  Feather,
+  FileCode,
+  FileDown,
+  FilePlus2,
+  Flame,
+  Folder,
+  FolderDown,
+  FolderInput,
+  FolderOpen,
+  FolderPlus,
+  Gamepad2,
+  Globe,
+  GraduationCap,
+  Hash,
+  Heart,
+  History,
+  Home,
+  Info,
+  Lightbulb,
+  LoaderCircle,
+  MapPin,
+  Moon,
+  Music,
+  Notebook,
+  NotebookText,
+  Palette,
+  Plane,
+  Repeat,
+  ShoppingBag,
+  Sun,
+  SunMoon,
+  UserRound,
+} from './customIconsGeneral'

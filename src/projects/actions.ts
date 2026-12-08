@@ -117,12 +117,27 @@ export function setTaskStatus(task: Task, status: TaskStatus) {
 export function toggleTask(task: Task) {
   setTaskStatus(task, latest(task).status === 'done' ? 'todo' : 'done')
 }
+/** Shift-click on the checkbox: doing tasks reset to to do; anything else becomes doing. */
+export function toggleTaskDoing(task: Task) {
+  setTaskStatus(task, latest(task).status === 'doing' ? 'todo' : 'doing')
+}
 /** New tasks go to the top of To do. */
 export function buildTask(
   projectId: string | null,
   title: string,
   fields: Partial<
-    Pick<Task, 'status' | 'dueDate' | 'dueTime' | 'schedule' | 'dueLinked' | 'repeat' | 'tags'>
+    Pick<
+      Task,
+      | 'description'
+      | 'status'
+      | 'priority'
+      | 'dueDate'
+      | 'dueTime'
+      | 'schedule'
+      | 'dueLinked'
+      | 'repeat'
+      | 'tags'
+    >
   > = {},
 ): Task {
   const siblings = live().tasks.filter((t) => t.projectId === projectId && t.status === 'todo')
@@ -157,12 +172,13 @@ export function createTask(...args: Parameters<typeof buildTask>): Task {
   return task
 }
 /** Creates Inbox tasks in one save, keeping their order at the top of To do. */
-export function createInboxTasks(rows: { title: string; done: boolean }[]): Task[] {
+export function createInboxTasks(rows: { title: string; done: boolean; doing?: boolean }[]): Task[] {
   const first = live().tasks.filter((t) => t.projectId === null && t.status === 'todo').sort(bySort)[0]
   let previous: number | undefined
-  const tasks = rows.map(({ title, done }) => {
+  const tasks = rows.map(({ title, done, doing }) => {
     previous = sortBetween(previous, first?.sort)
-    return { ...buildTask(null, title, { status: done ? 'done' : 'todo' }), sort: previous }
+    const status: TaskStatus = done ? 'done' : doing ? 'doing' : 'todo'
+    return { ...buildTask(null, title, { status }), sort: previous }
   })
   save({ tasks })
   return tasks

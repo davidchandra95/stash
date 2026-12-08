@@ -1,5 +1,18 @@
 import { expect, it } from 'vitest'
-import { moveDismissedDates, recognizeDates, recognizeTags, recognizeTimes, taskTitle } from './smartInput'
+import {
+  findPriorityTrigger,
+  findProjectMention,
+  matchProjectMentions,
+  moveDismissedDates,
+  recognizeDates,
+  recognizePriority,
+  recognizeTags,
+  recognizeTimes,
+  removePriorityTrigger,
+  removeProjectMention,
+  taskTitle,
+} from './smartInput'
+import { previewProjectData } from './fixtures'
 
 const reference = '2026-11-03' // Tuesday, independent of the machine's time zone.
 const dates = (text: string, day = reference) =>
@@ -184,4 +197,72 @@ it('recognizes #tags, leaving numbers and URL fragments as text', () => {
   expect(names('No tags here')).toEqual([])
   const [match] = recognizeTags('Call #work now')
   expect(taskTitle('Call #work now', match)).toBe('Call now')
+})
+
+it('triggers @project mentions only after a letter so @2pm stays a time', () => {
+  expect(findProjectMention('Ship @', 6)).toBeNull()
+  expect(findProjectMention('Ship @2', 7)).toBeNull()
+  expect(findProjectMention('Ship @2pm', 9)).toBeNull()
+  expect(findProjectMention('Ship @14:30', 11)).toBeNull()
+  expect(findProjectMention('Email bob@work.com', 18)).toBeNull()
+  expect(findProjectMention('Ship @w', 7)).toEqual({ start: 5, end: 7, query: 'w' })
+  expect(findProjectMention('@Website rel', 12)).toEqual({
+    start: 0,
+    end: 12,
+    query: 'Website rel',
+  })
+  expect(findProjectMention('Finish @pay tomorrow', 11)).toEqual({
+    start: 7,
+    end: 11,
+    query: 'pay',
+  })
+})
+
+it('matches and removes @project mentions cleanly', () => {
+  const { projects } = previewProjectData()
+  const deleted = { ...projects[0], id: 'deleted', name: 'Web archive', deletedAt: 1 }
+  const done = { ...projects[0], id: 'done', name: 'Web old', status: 'done' as const }
+  const list = [...projects, deleted, done]
+
+  expect(matchProjectMentions('web', list).map((o) => o.name)).toEqual([
+    'Website relaunch',
+    'Web old',
+  ])
+  expect(matchProjectMentions('in', list).map((o) => o.name)).toEqual(['Inbox'])
+  expect(matchProjectMentions('budget', list).map((o) => o.name)).toEqual(['Q4 budget review'])
+  expect(matchProjectMentions('nope', list)).toEqual([])
+
+  expect(removeProjectMention('Finish @web', { start: 7, end: 11, query: 'web' })).toEqual({
+    text: 'Finish ',
+    caret: 7,
+  })
+  expect(removeProjectMention('@web Finish', { start: 0, end: 4, query: 'web' })).toEqual({
+    text: 'Finish',
+    caret: 0,
+  })
+  expect(removeProjectMention('Finish @web tomorrow', { start: 7, end: 11, query: 'web' })).toEqual(
+    { text: 'Finish tomorrow', caret: 7 },
+  )
+})
+
+it('recognizes !!1-!!4 priority tokens and triggers inline !! picker cleanly', () => {
+  expect(recognizePriority('Submit essay !!1')).toMatchObject({ text: '!!1', priority: 3 })
+  expect(recognizePriority('!!2 Buy milk')).toMatchObject({ text: '!!2', priority: 2 })
+  expect(recognizePriority('Read book !!3 tomorrow')).toMatchObject({ text: '!!3', priority: 1 })
+  expect(recognizePriority('Low key !!4')).toMatchObject({ text: '!!4', priority: 0 })
+  expect(recognizePriority('No match foo!!1')).toBeNull()
+  expect(recognizePriority('No match !!5')).toBeNull()
+
+  const match = recognizePriority('Submit essay !!1')!
+  expect(taskTitle('Submit essay !!1', [match])).toBe('Submit essay')
+
+  expect(findPriorityTrigger('test !!', 7)).toEqual({ start: 5, end: 7 })
+  expect(findPriorityTrigger('!!', 2)).toEqual({ start: 0, end: 2 })
+  expect(findPriorityTrigger('test!!', 6)).toBeNull()
+  expect(findPriorityTrigger('test !!1', 7)).toBeNull()
+
+  expect(removePriorityTrigger('test !!', { start: 5, end: 7 })).toEqual({
+    text: 'test ',
+    caret: 5,
+  })
 })

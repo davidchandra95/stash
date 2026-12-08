@@ -10,7 +10,6 @@ import type { Note } from './model'
 import { AppContext, AppStore, AppVersionContext } from './app/context'
 import { useAppController } from './app/useAppController'
 import { useLayoutMotion } from './layoutMotion'
-import ActivityRail from './app/ActivityRail'
 import AppBar from './app/AppBar'
 import Sidebar from './app/Sidebar'
 import NoteListPane from './app/NoteListPane'
@@ -137,9 +136,6 @@ export default function App() {
             onFocusCapture={paneFocus.track}
           >
             <AppBar onSearch={openSearch} />
-            <MotionPresence open={!app.focus} duration={motion.sidebar} initial={false}>
-              <ActivityRail />
-            </MotionPresence>
             <MotionPresence open={sidebarVisible} duration={motion.sidebar} initial={false}>
               <Sidebar />
             </MotionPresence>

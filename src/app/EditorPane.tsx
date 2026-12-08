@@ -10,7 +10,6 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react'
-import { PanelRightClose, PanelRightOpen } from 'lucide-react'
 import AppTooltip from '../components/AppTooltip'
 import MenuActionContent from '../components/MenuActionContent'
 import NativeNoteMenuButton from '../components/NativeNoteMenuButton'
@@ -36,6 +35,8 @@ import {
   Maximize2,
   Mic,
   Minimize2,
+  PanelRightClose,
+  PanelRightOpen,
   RotateCcw,
   TextSearch,
 } from '../icons'

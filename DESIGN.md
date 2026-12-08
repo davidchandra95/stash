@@ -64,7 +64,7 @@ when a token exists.
   `--text-md` 14 (default UI), `--text-lg` 16, `--text-xl` 18 (palette input).
   `--font-ui` is the system font. The interface font is not configurable.
 - **Geometry:** `--app-bar` 34px (the global app bar), `--bar` 36px (pane title bars), `--rail` 44px (activity rail), `--row` 28px (sidebar rows), `--control` 28px
-  (buttons, fields, icon buttons), `--control-sm` 22px, `--icon` 17px, `--icon-sm` 15px.
+  (buttons, fields, icon buttons), `--control-sm` 22px, `--icon` 19px, `--icon-sm` 16px.
 - **Spacing:** `--space-1…8` = 2, 4, 6, 8, 12, 16, 20, 24px.
 - **Radii:** `--radius-xs` 4 (menu items), `-sm` 5 (rows), `-md` 6 (controls), `-lg` 8 (groups,
   menus), `-xl` 10 (popovers), `-2xl` 12 (dialogs, palette, settings).
@@ -84,6 +84,16 @@ when a token exists.
   light and a dark value at matched lightness and chroma. Notebooks store the preset's light
   hex; paint them with `notebookColorValue()` so presets follow the color mode, older hexes map
   to the nearest preset, and custom colors are pulled slightly toward `--text`.
+- **UI chrome icons** live in `src/icons.tsx`. Every app UI icon (app bar, activity rail,
+  sidebar views, menus, dialogs, and editor controls) is an original 24×24 optical-grid SVG
+  defined across `src/customIcons.tsx`, `src/customIconsEditor.tsx`, and
+  `src/customIconsGeneral.tsx` via `src/customIconFactory.tsx`, with optional `filled` active
+  states on navigation and toggle glyphs (`PanelLeft`, `NotebookPen`, `SquareCheckBig`, `Bell`,
+  `Trash2`, `Inbox`, `Calendar`, `CalendarDays`, `CalendarClock`, `Files`, `FileText`,
+  `ListTodo`, `ListFilter`, `Pin`, `Star`, `Target`, `Activity`, `Briefcase`, `CircleCheck`,
+  `Flag`, `Heart`). All UI icons honor `.ui-icon` CSS sizing/stroke rules (`19px` default,
+  `18px` in menus, `1.55` stroke width) and rasterize cleanly at 48×48 through
+  `src/nativeMenuIcon.ts`.
 - **Notebook icons** are any Lucide icon. A notebook stores either one of the original 24 ids
   (`graduationCap`, `mapPin`, …) or a Lucide name in kebab case (`rocket`); the Rust store and sync
   server accept both and check only the spelling. The full set (`src/lucideIconNames.ts`, generated
@@ -116,8 +126,11 @@ Settings › Appearance › Theme. Native is the default.
   Translucent sidebar setting is disabled) and native context menus, so the themed Radix menus
   show instead.
 - **Color tones** (every theme, defined in `tokens.css`):
-  `--tone-indigo|blue|teal|green|gold|orange|pink|purple|slate`, picked with `data-tone`. Sidebar view icons sit in tinted 19px tiles (All notes indigo, Today
-  orange, To-do green, Uncategorized slate, Pinned gold, Quick Access purple). Tags get a stable
+  `--tone-indigo|blue|teal|green|gold|orange|pink|purple|slate`, picked with `data-tone`. Sidebar
+  view icons and activity rail area switches use bare outline glyphs at rest (`--text-2`) and
+  switch to their filled active variant (`--accent` on `--accent-soft`, with `--accent-text` label)
+  when selected—no solid badge containers. Notebook icons keep their chosen notebook color as bare
+  glyphs. Tags get a stable
   tone from `tagTone()` (`src/tags.ts`) in the sidebar and in note text. Right-clicking a sidebar
   tag picks another tone (or Automatic); picks live in `Appearance.tagColors` and apply through a
   generated `#tag-colors` stylesheet matching `data-tag` / `data-body-tag`, so give every tag
@@ -176,8 +189,9 @@ Settings › Appearance › Theme. Native is the default.
 
 ## Selection, hover, focus
 
-- Sidebar view icons sit in their tone tiles; the selected row is `--fill-3`. Notebook icons
-  keep their notebook color.
+- Sidebar view and notebook icons sit in solid gradient badges (using their tone or notebook
+  color); the selected row is `--fill-3` with a 3px vertical accent pill (`--tone`, falling back
+  to `--accent`) on its left edge.
 - Notes list selection: `--accent-soft` with a 1px accent hairline while the list is the active
   pane (`.window[data-active-pane='list']`) and the window is key; otherwise `--fill-3`. Text
   keeps `--text`, so the accent never floods the row.
@@ -196,16 +210,25 @@ Settings › Appearance › Theme. Native is the default.
 
 ## Window layout
 
-- Four columns: activity rail (44px, fixed), sidebar (default 232px), notes list (300px), editor.
+- Three columns: sidebar (default 232px), notes list (300px), editor.
   Widths are saved; pane resizers are invisible until focused.
 - A full-width 34px `.app-bar` (`app/AppBar.tsx`, `--app-bar`) sits above every pane and holds what
   is global. Its search field is `--control-sm` tall; the traffic lights are centered on it
   (`trafficLightPosition` in `src-tauri/tauri.conf.json`).
   Left: 70px traffic-light clearance in the native app (`--window-controls`), the sidebar toggle,
-  and the notes-list toggle while that list is hidden. Center: Back/Forward and the search field.
-  Right: the Appearance menu (Light, Sepia, Dark, Auto), whose icon shows the current mode.
+  the Notes / Projects area switcher (bare outline at rest, filled accent on `--accent-soft` when
+  active, with overdue badge on Projects), a divider, the animated active area label (`Notes` /
+  `Projects`), and the notes-list toggle while that list is hidden.
+  Center: Back/Forward and the search field.
+  Right: the Appearance menu (Light, Sepia, Dark, Auto) and the Account & workspace dropdown
+  (`UserRound` trigger with status dot for unread reminders or sync errors; opens a menu with
+  workspace/sync header, Settings, Recent reminders submenu, Trash, and Sync).
   The panes and the content card start below it.
-- Each pane also has a 36px `.pane-bar`; the sidebar's shows the active area's name. App and pane bars are window drag regions
+- The sidebar leads with a Todoist-style Quick Add button (`.side-quick-add`: accent circle `+`
+  badge + `"New note"` in Notes or `"Add task"` opening the shared `NewTaskForm` dialog in
+  Projects). Switching areas animates both the AppBar area label and the sidebar navigation view
+  (disabled under reduced motion and `data-motion='off'`).
+- Each other pane has a 36px `.pane-bar`. App and pane bars are window drag regions
   (`data-tauri-drag-region` on the bar and on empty filler elements).
 - Notes bar: view title, count, "Sort and view options" menu, New note. Editor bar: tabs, note
   controls (Focus mode, Table of contents, Find in note, Note actions).
@@ -221,10 +244,10 @@ Settings › Appearance › Theme. Native is the default.
   Stops that no longer exist are skipped, and a stop whose tab was closed reopens in a new tab.
 - The editor can split into two groups side by side, each with its own tabs and tab bar. See
   [Split notes](#split-notes).
-- Focus mode hides the activity rail, sidebar and notes list. Hiding the sidebar keeps the rail. A PDF tab hides the notes list.
-- The app has two areas, Notes and Projects. The activity rail picks one, as do Show Notes (⌘1)
-  and Show Projects (⌘2). The sidebar belongs to the active area. Switching to Projects reopens the
-  project page last open there (Today by default).
+- Focus mode hides the sidebar and notes list. A PDF tab hides the notes list.
+- The app has two areas, Notes and Projects. The AppBar area switcher picks one, as do Show Notes
+  (⌘1) and Show Projects (⌘2). The sidebar belongs to the active area. Switching to Projects
+  reopens the project page last open there (Today by default).
 - The sidebar is customizable (`src/sidebarLayout.ts`, Settings › Appearance › Sidebar and
   Projects sidebar). Today, To-do, Uncategorized, Pinned notes, Quick Access, the task views and
   the task Tags section can be hidden; the Quick access, Notebooks, PDFs and Tags sections can be
@@ -234,7 +257,8 @@ Settings › Appearance › Theme. Native is the default.
   Sidebar…; a new sidebar section goes in `sidebarSections` so it can be ordered and hidden too.
 - A project page replaces the notes list and editor; opening any notes view, note or PDF leaves
   it and returns to Notes. Selecting a task adds a detail panel on the right.
-- The bottom of the activity rail holds sync status, Recent reminders, Trash and Settings. There is no account menu.
+- The top-right Account & workspace dropdown holds workspace sync status, Settings, Recent
+  reminders, Trash, and Sync.
 - Settings opens centered and can be dragged by its title bars, staying inside the window; it
   re-centers each time it opens.
 
@@ -338,13 +362,14 @@ the same note open in both.
 ## Activity rail
 
 - It is app-level navigation on the window frame, never on a card. All buttons are 32px `.rail-btn`s.
-  Areas sit at the top as toned tiles with 19px Lucide icons at stroke 2.5; sync status, Recent
-  reminders, Trash and Settings sit at the bottom as plain icon buttons (17px icons) in `--text-2`. It has a 1px `--line` divider only in the flat Native layout.
-- Each area has a tone (`data-area-tone`: Notes orange, Projects blue). Every tile has a 2px border and a
-  soft drop shadow: near-black in light themes (the tone mixed 85% toward black), pale in dark themes
-  (the tone mixed 70% toward white), since black disappears on the dark frame. An idle tile is a 14% tint of its
-  tone with a tone icon; hover deepens it to 22%. The current area is the solid tone with a white
-  icon and a top highlight; in an inactive window it mutes toward `--fill-2`.
+  Areas sit at the top as rounded-square (`--radius-lg`) toned badges with 18px Lucide icons at
+  stroke 2.15; sync status, Recent reminders, Trash and Settings sit at the bottom as plain icon
+  buttons (17px icons) in `--text-2`. It has a 1px `--line` divider only in the flat Native layout.
+- Each area has a tone (`data-area-tone`: Notes orange, Projects blue). An idle tile is a 14% tint
+  of its tone with a subtle 1px tone-tinted hairline and a tone icon; hover deepens the tint to
+  22%. The current area is a vertical gradient of its tone with a white icon, a 1px top highlight,
+  a 0.5px edge and a soft tone-tinted drop shadow (no heavy border); in an inactive window it mutes
+  toward `--fill-2`.
   Bottom buttons hover with `--fill-frame` on themes that define it, else `--fill-1`; pressed is
   `--fill-2` with an `--accent` icon.
 - Area buttons are `aria-pressed`; their tooltip shows the area's shortcut. Clicking the current
@@ -391,27 +416,36 @@ the same note open in both.
   ahead and repeats Overdue; later tasks stay in their project and in Calendar. Summary is read-only
   over the last 7 or 30 days. Trash rows only offer Restore, and the rail's Trash stays the notes one.
 - Subtasks are one-line checklist items in the inspector's Subtasks section, between Reminders and
-  Description, headed by a `.count` of done/total. Rows are `--row` high with a 14px `.task-check`
-  and an inline title that saves on blur or Return; done items are struck through in `--text-3`.
-  The remove button appears on hover or focus (always on Android, where rows are 44px). Return in
-  the "Add subtask" field keeps it open; pasting several lines adds one per line; Option+Up/Down
-  reorders; Backspace in an empty item removes it. Task rows and Board cards show a `ListChecks`
-  "done/total" mark in the metadata, `--text-3` once all are done. Subtasks never complete the task.
+  Description, headed by a `.count` pill of done/total and a slim progress bar (`.subtasks-progress`).
+  Rows are `--row` high with a 14px `.task-check` and an inline title that saves on blur or Return;
+  done items are struck through in `--text-3`. The remove button appears on hover or focus (always
+  on Android, where rows are 44px). Below the list sits a seamless inline `+ Add subtask…` row
+  (`.subtask-add`, borderless until focused on desktop; 44px bordered field on Android) whose
+  leading 14px `Plus` icon aligns with the subtask checkboxes. Return keeps it open; pasting several
+  lines adds one per line; Option+Up/Down reorders; Backspace in an empty item removes it. Task rows
+  show a `ListChecks` "done/total" mark in the metadata (`--text-3` once all are done), and Board
+  cards show a compact progress bar with "done/total". Subtasks never complete the task.
 - Task tags are separate from note tags, but share `.chip` and `tagTone()`. Only tags in use are
   listed, in the `.side-tags` chips on desktop and a "Task tags" drawer section on Android; each opens
   a page grouped Overdue, To do, Completed, and a task added there starts with that tag. Task rows
-  show two tag chips and "+N"; Board cards and calendar blocks show none. The inspector's Tags row
-  edits them in place: Return, comma or space adds, Backspace on an empty field removes the last, and
-  matching tags appear below while focused.
-- Habits (`src/habits/*`, `src/styles/habits.css`) is a Projects page: a table of the last seven
-  days (36px columns, 44px rows, inset `--line` dividers) and a Flame streak in `--warning` while
-  active, `--text-4` at zero. A day is a 24px ring in the habit's notebook color at 45%, filled
-  with that color once done (check in `--bg-content`); days a weekday habit isn't due use a 1px
-  `--line` ring; a note is a 7px `--text-2` dot at the corner. Clicking a day checks it and opens a
-  `.popover` with the note field focused; clicking a done day opens the note with Mark not done.
-  The inspector shares the task inspector's resizable slot and saved width, and in a pane under
-  520px the grid tightens to 30px days and drops the streak column. Android shows one `--fill-1`
-  card per habit with 36px days, and the habit page reuses the inspector body.
+  and Board cards show up to two tag chips and "+N"; calendar blocks show none. The inspector's Tags
+  row aligns with the other property controls and edits tags in place: Return, comma or space adds,
+  Backspace on an empty field removes the last, and matching tags appear below while focused.
+- Habits (`src/habits/*`, `src/styles/habits.css`) is a Projects page with a prominent primary
+  "New habit" button (`CalendarSync` icon) and a daily progress strip in the header. A shared
+  CSS Grid (`--habit-cols`) aligns the seven-day header—each day showing weekday, date, and a
+  TickTick-style `DailyProgressRing` of total due habits completed that day—directly over bordered
+  `.habit-card` rows (`--bg-control`), each showing a tinted habit badge, title, frequency and total
+  check-ins, seven 24px day circles, and a Flame streak pill (`--warning` while active, `--text-4`
+  at zero). Day circles use crisp `1.5px solid` borders (no inset shadow bevel) in the habit's
+  notebook color at 48%, filled solid once done; off-days use a 1px dashed `--line-strong` ring;
+  a note is a 7px `--text-2` dot at the corner. Clicking a day toggles it directly with no popup
+  and selects that date in the inspector. The inspector (sharing the task inspector's resizable slot
+  and saved width) shows a 2×2 stats grid (Monthly check-ins, Total check-ins, Monthly rate, Streak
+  with Best), a bordered monthly calendar card, and an inline **Habit log** card whose textarea
+  edits and auto-saves the selected day's note in place alongside past notes. Under 540px, day
+  columns tighten to 32px and the streak column hides. Android shows one `--fill-1` card per habit
+  with 36px days, and the habit page reuses the shared inspector body.
 - Activity (`src/activity/*`, `src/styles/activity.css`) is a Projects page after Habits, also a drawer
   page on Android, that shows streaks and a year of work. A `.segmented` picks All, Notes, Tasks or
   Habits; four `--fill-1` stat tiles show the current streak (a Flame in `--warning` while active,
@@ -440,25 +474,31 @@ the same note open in both.
 - Sidebar projects show a 17px progress ring in the project color (dashed while planned) and a
   6px dot when at risk (`--warning`) or overdue (`--danger`). Inactive projects sit under a
   collapsed "Other projects" row.
-- Task checkboxes: empty for to do, half-filled with the accent for doing, accent-filled for
-  done. Done and cancelled titles are struck through in `--text-3`. Completing a task with the
-  checkbox draws the check (160ms, `motion.tick`) and holds the row for 320ms before it moves
-  to Done; clicking again during the hold cancels (`useTaskToggle`). Reopening, the Space key
-  and Animations off apply at once.
+- Task checkboxes: empty for to do (tinted `--warning` for medium and `--danger` for high priority),
+  half-filled with the accent for doing, accent-filled for done. Done and cancelled titles are struck
+  through in `--text-3`. Completing a task with the checkbox draws the check (160ms, `motion.tick`)
+  and holds the row for 320ms before it moves to Done; clicking again during the hold cancels
+  (`useTaskToggle`). Reopening, the Space key and Animations off apply at once.
 - In a project's task list, drops, Option+Up/Down, completion and deletion slide the other
   rows into place in 120ms (`motion.reorder`); a removed row fades and collapses.
-- Task rows are 34px with inset dividers; selection uses the notes-list treatment
-  (`--accent-soft` with an accent hairline). Due dates turn `--warning` within two days and
-  `--danger` when late. Priority is three bars; high is `--danger`.
-- The desktop project header shows progress only through its ring; health and progress bars
-  live in All projects. Android's project page keeps its bar, which marks the elapsed share of
+- Task rows are 36px with inset dividers, collapsible group headers with pill counts, and a
+  hover-revealed status pill (`To do` / `Doing` / `Done`) for quick status cycling; selection uses
+  the notes-list treatment (`--accent-soft` with an accent hairline). Due dates turn `--warning`
+  within two days and `--danger` when late. Priority is three bars; high is `--danger`.
+- The desktop Today header shows a date pill, overdue pill, priority filter (`All` / `High priority`),
+  and a compact daily progress strip. Desktop project headers show an inline health badge pill beside
+  the title and a compact progress chip (`done/total done`) in the properties row alongside status,
+  dates and linked notebook. Android's project page keeps its bar, which marks the elapsed share of
   the project's dates.
-- Board columns are `--fill-1` panels (radius `--radius-lg`) holding `--bg-content` cards with
-  `--shadow-card`; the drop position is a 2px accent line, and the target column gets an accent
-  inset outline. Timeline bars use the project color at 28% with the done share filled solid;
-  today is a 1.5px `--danger` line.
-- All projects is a full-width table (38px rows, sortable column headers, `--line` row dividers)
-  that opens a project on click or Return. Missing values render in `--text-4`.
+- Board columns are `--fill-1` panels (radius `--radius-lg`) with status dots in their headers,
+  holding `--bg-control` cards bordered in `1px solid var(--line)` with mini subtask progress bars;
+  the drop position is a 2px accent line, and the target column gets an accent inset outline.
+  Timeline bars use the project color at 28% with the done share filled solid; today is a 1.5px
+  `--danger` line.
+- All projects shows a 4-tile KPI summary strip (Active projects, Needs attention, Open tasks,
+  Completion) above a `Cards` / `Table` / `Timeline` switcher. Cards display ring, health badge,
+  description, progress bar and dates; Table uses 38px rows with sortable headers and health badges;
+  Timeline sits inside a bordered `--bg-control` surface. Missing values render in `--text-4`.
 - A task mention in a note is an inline chip with a `--line` outline: checkbox, title, and the
   task row metadata (timing with calendar icon and reminder bell, repeat, subtasks, priority, and
   tags). A missing or deleted task uses a dashed outline and muted text. Typing `@` at the start
@@ -472,17 +512,24 @@ the same note open in both.
 - `/task` opens a floating `.task-picker` popover at the caret reusing the shared smart-input field
   (`NewTaskForm`), defaulting to Inbox (`projectId: null`). Submitting replaces `/task` with a task
   mention followed by a space (matching `@` mentions); Escape dismisses without creating a task.
-- The task detail panel is an inspector: every field is one 28px row with a 72px label column,
-  and values read as plain text until hovered (`--fill-1`, select chevrons appear) or focused.
-  Hairlines separate properties, schedule, description and mentions. Boolean options use
-  `.switch`. Its left edge is a pane resizer (280–560px, default 320px, always leaving the main
-  view 360px); the width is saved.
+- The task detail panel is an inspector: its top bar shows the current project or Inbox badge, and
+  every field is one 28px row with a 76px label column whose value text aligns cleanly at the 8px
+  left edge and reads as plain text until hovered (`--fill-1`, select chevrons appear) or focused
+  (crisp `1px` accent border and soft ring). Hairlines separate properties, schedule, reminders,
+  subtasks, description and mentions. Boolean options use `.switch`. Its left edge is a pane resizer
+  (280–560px, default 320px, always leaving the main view 360px); the width is saved.
 - Task and project menus are Radix menus on every platform; destructive items use
   `.menu-item.is-danger`.
-- New-task fields share a date and time smart input. Keep the native input and caret, mark
-  accepted phrases with `--accent-soft` and `--accent-text`, and show the deadline or scheduled time beside a
-  calendar button. Clicking the mark cancels recognition without deleting text. The popover
-  embeds the shared calendar and uses shared fields, buttons and surface tokens; manual dates and times override recognition.
+- New-task fields sit on an elevated `--bg-control` surface with a crisp `1px solid var(--line-strong)`
+  border (no subpixel `0.5px` inset shadow), leading `Plus` icon, inline date pill, priority `Flag`
+  toggle pill, and a compact primary `Add` button when text is entered. They share a date, time, tag
+  and project smart input. Keep the native input and caret, mark accepted phrases with `--accent-soft`
+  and `--accent-text`, and show the deadline or scheduled time beside a calendar button. Clicking the
+  mark cancels recognition without deleting text. Typing `@` followed by a letter opens a `.menu`
+  project picker (requiring a leading letter keeps `@2pm` and `@14:30` as times, and project names
+  cannot start with a number); choosing a project removes the `@query` and shows a removable
+  `--fill-1` project pill beside the date button. The popover embeds the shared calendar and uses
+  shared fields, buttons and surface tokens; manual dates and times override recognition.
   See `documents/TASK_SMART_INPUT.md` for parsing, title and preference rules.
 
 - Reminders are rows in the task inspector and task page: label, time in `--text-3`, and a remove

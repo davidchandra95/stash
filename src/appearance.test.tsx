@@ -296,7 +296,17 @@ it('switches color mode and accent without replacing the editor, draft, selectio
       expect(host.querySelector('[role="tablist"]')!.textContent).toBe(tabs)
     }
 
-    await act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click())
+    await act(async () => {
+      host
+        .querySelector<HTMLButtonElement>('button[aria-label="Account & workspace"]')!
+        .dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+    })
+    await act(async () => {
+      ;[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+        .find((item) => item.textContent?.startsWith('Settings'))!
+        .click()
+      await vi.dynamicImportSettled()
+    })
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
     expect(dialog).not.toBeNull()
     expect(dialog.hasAttribute('data-theme')).toBe(false)

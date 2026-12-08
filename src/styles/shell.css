@@ -1,17 +1,16 @@
-/* The window: four columns (rail, sidebar, notes, editor), resizers and window chrome. */
+/* The window: three columns (sidebar, notes, editor), resizers and window chrome. */
 
 .window {
   --sidebar-width: var(--sidebar-override, 232px);
-  /* The default list gives way so the rail never pushes the editor below its 360px minimum. */
-  --list-width: var(--list-override, max(200px, min(300px, 100vw - var(--rail) - 592px)));
-  --rail-col: var(--rail);
+  /* The default list gives way so it never pushes the editor below its 360px minimum. */
+  --list-width: var(--list-override, max(200px, min(300px, 100vw - 592px)));
   --sidebar-col: var(--sidebar-width);
   --list-col: var(--list-width);
   /* Clears the macOS traffic lights in whichever pane is leftmost. */
   --window-controls: 0px;
   position: relative;
   display: grid;
-  grid-template-columns: var(--rail-col) var(--sidebar-col) var(--list-col) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-col) var(--list-col) minmax(0, 1fr);
   grid-template-rows: var(--app-bar) minmax(0, 1fr);
   height: 100%;
   background: var(--bg-content);
@@ -32,9 +31,6 @@
 .window.no-sidebar {
   --sidebar-col: 0px;
 }
-.window.focus-mode {
-  --rail-col: 0px;
-}
 .window.no-note-list,
 .window.pdf-active {
   --list-col: 0px;
@@ -43,22 +39,18 @@
   grid-column: 1 / -1;
   grid-row: 1;
 }
-.window > .activity-rail {
-  grid-column: 1;
-  grid-row: 2;
-}
 .window > .sidebar {
-  grid-column: 2;
+  grid-column: 1;
   grid-row: 2;
   contain: layout style;
 }
 .window > .note-list {
-  grid-column: 3;
+  grid-column: 2;
   grid-row: 2;
   contain: layout style;
 }
 .window > .editor-pane {
-  grid-column: 4;
+  grid-column: 3;
   grid-row: 2;
 }
 
@@ -133,6 +125,163 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.app-bar-domains {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.app-bar-divider {
+  width: 1px;
+  height: 14px;
+  margin: 0 var(--space-2);
+  flex: none;
+  background: var(--line-strong);
+}
+.app-bar-domain-label {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  overflow: hidden;
+  padding: 0 var(--space-1);
+}
+.app-bar-domain-text {
+  display: inline-block;
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  white-space: nowrap;
+}
+.app-bar-domain-text.is-projects {
+  animation: domain-label-up var(--normal) var(--ease);
+}
+.app-bar-domain-text.is-notes {
+  animation: domain-label-down var(--normal) var(--ease);
+}
+@keyframes domain-label-up {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes domain-label-down {
+  from {
+    opacity: 0;
+    transform: translateY(-7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.app-domain-btn {
+  position: relative;
+}
+.app-domain-btn[aria-pressed='true'],
+.app-domain-btn[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.window.is-inactive .app-domain-btn[aria-pressed='true'] {
+  background: var(--fill-2);
+  color: var(--text-2);
+}
+.app-domain-badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3.5px;
+  border-radius: 999px;
+  background: var(--danger-fill);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.account-trigger {
+  position: relative;
+  border-radius: 999px;
+}
+.account-trigger.is-error {
+  color: var(--danger);
+}
+.account-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--bg-sidebar);
+}
+.account-dot.is-error {
+  background: var(--danger-fill);
+}
+.account-menu {
+  min-width: 240px;
+}
+.account-menu-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 6px 8px;
+}
+.account-menu-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--fill-1);
+  color: var(--text-2);
+}
+.account-menu-avatar.is-ok {
+  color: var(--success);
+}
+.account-menu-avatar.is-error {
+  color: var(--danger);
+}
+.account-menu-avatar .spinner,
+.account-sync-item .spinner {
+  animation: spin 1s linear infinite;
+}
+.account-menu-meta {
+  min-width: 0;
+  flex: 1;
+}
+.account-menu-name {
+  color: var(--text);
+  font-weight: 600;
+  line-height: 1.25;
+}
+.account-menu-status {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  line-height: 1.3;
+}
+.account-sub-chevron {
+  width: 14px;
+  height: 14px;
+  margin-left: var(--space-2);
+  color: var(--text-3);
+}
+.account-sync-item.is-ok .menu-icon {
+  color: var(--success);
+}
+.account-sync-item.is-error .menu-icon {
+  color: var(--danger);
+}
 
 /* ───────── Pane bars: each pane's own toolbar ───────── */
 
@@ -164,10 +313,10 @@
   touch-action: none;
 }
 .pane-resizer--sidebar {
-  left: calc(var(--rail-col) + var(--sidebar-col));
+  left: var(--sidebar-col);
 }
 .pane-resizer--noteList {
-  left: calc(var(--rail-col) + var(--sidebar-col) + var(--list-col));
+  left: calc(var(--sidebar-col) + var(--list-col));
 }
 .pane-resizer::after {
   content: '';
@@ -262,18 +411,13 @@
   gap: var(--space-3);
 }
 
-/* ───────── Cards layout: the rail on the frame, then a navigation card and a content card ───────── */
+/* ───────── Cards layout: a navigation card and a content card on the window frame ───────── */
 
 .window.layout-cards {
   --card-gap: 6px;
   background: var(--bg-sidebar);
 }
 :root[data-vibrancy] .window.layout-cards {
-  background: transparent;
-}
-.window.layout-cards > .activity-rail {
-  padding: 0 0 var(--card-gap);
-  border-right: 0;
   background: transparent;
 }
 .window.layout-cards > .sidebar,
@@ -285,7 +429,7 @@
 }
 /* The sidebar and notes list read as one card: each clips its shadow at the shared edge. */
 .window.layout-cards > .sidebar {
-  margin: 0 0 var(--card-gap);
+  margin: 0 0 var(--card-gap) var(--card-gap);
   border-right: 1px solid var(--line);
   border-radius: var(--radius-xl) 0 0 var(--radius-xl);
   background: var(--bg-content);
@@ -305,6 +449,7 @@
   clip-path: none;
 }
 .window.layout-cards.no-sidebar > .note-list {
+  margin-left: var(--card-gap);
   border-radius: var(--radius-xl);
   clip-path: none;
 }
@@ -317,9 +462,6 @@
 }
 .window.layout-cards > .editor-pane {
   margin: 0 var(--card-gap) var(--card-gap);
-}
-.window.layout-cards.no-sidebar:is(.no-note-list, .pdf-active):not(.focus-mode) > .editor-pane {
-  margin-left: 0;
 }
 .window.layout-cards:is(.no-note-list, .pdf-active) > .note-list {
   margin: 0;

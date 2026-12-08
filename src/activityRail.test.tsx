@@ -33,14 +33,20 @@ async function mount(configured: boolean, syncError = '') {
   await act(async () => root!.render(<App />))
 }
 
-const rail = () => host!.querySelector<HTMLElement>('.activity-rail')!
-const syncButton = () => rail().querySelector<HTMLButtonElement>('button.rail-sync')!
-const railButton = (label: string) =>
-  rail().querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+const accountButton = () =>
+  host!.querySelector<HTMLButtonElement>('button[aria-label="Account & workspace"]')!
 const settingsTitle = () => document.querySelector('[role="dialog"] .settings-title')?.textContent
 
-async function clickSync() {
-  await act(async () => syncButton().click())
+async function openAccountMenu() {
+  await act(async () => {
+    accountButton().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))
+  })
+}
+
+function menuItem(startsWith: string) {
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+    item.textContent?.startsWith(startsWith),
+  )!
 }
 
 afterEach(async () => {
@@ -51,12 +57,15 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-it('opens Sync settings from the rail sync status when no connection exists', async () => {
+it('opens Sync settings from the account menu when no connection exists', async () => {
   await mount(false)
   const sync = vi.spyOn(library, 'sync').mockResolvedValue()
-  expect(syncButton().getAttribute('aria-label')).toBe('Sync is off')
-  expect(syncButton().disabled).toBe(false)
-  await clickSync()
+  await openAccountMenu()
+  expect(document.querySelector('.account-menu-status')?.textContent).toBe('Sync is off')
+  await act(async () => {
+    menuItem('Sync').click()
+    await vi.dynamicImportSettled()
+  })
   const dialog = document.querySelector('[role="dialog"]')!
   expect(dialog).not.toBeNull()
   expect(settingsTitle()).toBe('Sync')
@@ -64,10 +73,9 @@ it('opens Sync settings from the rail sync status when no connection exists', as
   expect(sync).not.toHaveBeenCalled()
 })
 
-it('shows a sync failure in the workspace notice and retries from there and the rail', async () => {
+it('shows a sync failure in the workspace notice and retries from there and the account menu', async () => {
   await mount(true, 'Network unavailable')
   const sync = vi.spyOn(library, 'sync').mockResolvedValue()
-  expect(syncButton().getAttribute('aria-label')).toBe('Couldn’t sync')
   const alert = host!.querySelector<HTMLElement>('.notices .notice[role="alert"]')!
   expect(alert.textContent).toContain('Couldn’t sync')
   expect(alert.textContent).toContain('Network unavailable')
@@ -76,12 +84,14 @@ it('shows a sync failure in the workspace notice and retries from there and the 
   )!
   await act(async () => retry.click())
   expect(sync).toHaveBeenCalledTimes(1)
-  await clickSync()
+  await openAccountMenu()
+  expect(document.querySelector('.account-menu-status')?.textContent).toBe('Couldn’t sync')
+  await act(async () => menuItem('Sync').click())
   expect(sync).toHaveBeenCalledTimes(2)
   expect(document.querySelector('[role="dialog"]')).toBeNull()
 })
 
-it('opens Trash from the rail and Settings on Appearance', async () => {
+it('opens Trash and Settings on Appearance from the account menu', async () => {
   await mount(true)
   await act(async () =>
     host!
@@ -94,14 +104,16 @@ it('opens Trash from the rail and Settings on Appearance', async () => {
       .click(),
   )
   expect(host!.querySelector('#note-list')?.hasAttribute('inert')).toBe(true)
-  const trash = railButton('Trash')
-  expect(trash.getAttribute('aria-pressed')).toBe('false')
-  await act(async () => trash.click())
-  expect(railButton('Trash').getAttribute('aria-pressed')).toBe('true')
+  await openAccountMenu()
+  await act(async () => menuItem('Trash').click())
   expect(host!.querySelector('.list-title')?.textContent).toContain('Trash')
   expect(host!.querySelector('#note-list')?.hasAttribute('inert')).toBe(false)
 
-  await act(async () => railButton('Settings').click())
+  await openAccountMenu()
+  await act(async () => {
+    menuItem('Settings').click()
+    await vi.dynamicImportSettled()
+  })
   expect(document.querySelector('[role="dialog"]')).not.toBeNull()
   expect(settingsTitle()).toBe('Appearance')
 })

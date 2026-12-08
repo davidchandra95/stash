@@ -1,5 +1,13 @@
 /* Menus, popovers, tooltips, dialogs and notices: everything that floats above panes. */
 
+/* Ensure Radix portaled popovers, menus, and tooltips always stack above dialogs (801). */
+[data-radix-popper-content-wrapper] {
+  z-index: 950 !important;
+}
+[data-radix-popper-content-wrapper]:has(> .app-tooltip) {
+  z-index: 1000 !important;
+}
+
 /* ───────── Menus (Radix dropdown and context menus, DOM-built editor menus) ───────── */
 
 .menu {
@@ -28,7 +36,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-4);
   width: 100%;
   min-height: var(--menu-row);
   padding: 3px 10px 3px 8px;
@@ -52,8 +60,8 @@
   background: var(--fill-2);
 }
 .menu-icon {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   flex: none;
   color: var(--text-2);
 }

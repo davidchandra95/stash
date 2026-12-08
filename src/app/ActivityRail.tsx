@@ -31,21 +31,21 @@ import type { Domain } from './useAppController'
 const domains: {
   id: Domain
   label: string
-  icon: ReactNode
+  renderIcon: (active: boolean) => ReactNode
   shortcut: string
   tone: string
 }[] = [
   {
     id: 'notes',
     label: 'Notes',
-    icon: <NotebookPen aria-hidden="true" />,
+    renderIcon: (active) => <NotebookPen aria-hidden="true" filled={active} />,
     shortcut: 'show-notes',
     tone: 'orange',
   },
   {
     id: 'projects',
     label: 'Projects',
-    icon: <SquareCheckBig aria-hidden="true" />,
+    renderIcon: (active) => <SquareCheckBig aria-hidden="true" filled={active} />,
     shortcut: 'show-projects',
     tone: 'blue',
   },
@@ -81,7 +81,7 @@ function DomainButtons() {
             disabled={blocked || (d.id === 'projects' && !app.projects.ready)}
             onClick={() => select(d.id)}
           >
-            {d.icon}
+            {d.renderIcon(d.id === app.domain)}
             {d.id === 'projects' && overdue > 0 && (
               <span className="rail-badge" role="img" aria-label={`${overdue} overdue tasks`}>
                 {overdue}
@@ -179,7 +179,7 @@ function RemindersButton() {
             aria-label={unread ? `Recent reminders, ${unread} new` : 'Recent reminders'}
             disabled={blocked || !app.projects.ready}
           >
-            <Bell aria-hidden="true" />
+            <Bell aria-hidden="true" filled={open} />
             {unread > 0 && <span className="rail-dot" aria-hidden="true" />}
           </button>
         </Popover.Trigger>
@@ -232,7 +232,7 @@ export default trackApp(function ActivityRail({
             app.navigate('trash')
           }}
         >
-          <Trash2 aria-hidden="true" />
+          <Trash2 aria-hidden="true" filled={!app.projectView && app.view === 'trash'} />
         </button>
       </AppTooltip>
       <AppTooltip instant side="right" label="Settings" shortcut={app.shortcutFor('settings')}>

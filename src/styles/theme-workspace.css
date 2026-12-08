@@ -163,7 +163,7 @@
   font-weight: 600;
 }
 
-/* ───────── Window: framed cards beside the rail ───────── */
+/* ───────── Window: framed cards ───────── */
 
 :root[data-ui='workspace'] .window {
   --frame-gap: 8px;
@@ -172,13 +172,6 @@
 :root[data-ui='workspace'] .window > .app-bar {
   border-bottom: 0;
   background: transparent;
-}
-:root[data-ui='workspace'] .window > .activity-rail {
-  border-right: 0;
-  background: transparent;
-}
-:root[data-ui='workspace'] .window:not(.layout-cards) > .activity-rail {
-  padding: 0 0 var(--frame-gap);
 }
 /* Standard layout: the sidebar, notes list and editor share one card. */
 :root[data-ui='workspace'] .window:not(.layout-cards) > .sidebar,
@@ -192,6 +185,7 @@
   background: var(--bg-content);
 }
 :root[data-ui='workspace'] .window:not(.layout-cards) > .sidebar {
+  margin-left: var(--frame-gap);
   border-left: 1px solid var(--line);
   border-radius: var(--radius-lg) 0 0 var(--radius-lg);
 }
@@ -201,8 +195,15 @@
   border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
 }
 :root[data-ui='workspace'] .window:not(.layout-cards).no-sidebar > .note-list {
+  margin-left: var(--frame-gap);
   border-left: 1px solid var(--line);
   border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+}
+:root[data-ui='workspace'] .window:not(.layout-cards).no-sidebar:is(.no-note-list, .pdf-active) > .editor-pane,
+:root[data-ui='workspace'] .window:not(.layout-cards).no-sidebar > .project-pane {
+  margin-left: var(--frame-gap);
+  border-left: 1px solid var(--line);
+  border-radius: var(--radius-lg);
 }
 :root[data-ui='workspace'] .window:not(.layout-cards):is(.no-note-list, .pdf-active) > .note-list {
   margin: 0;

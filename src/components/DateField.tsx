@@ -15,9 +15,11 @@ const parse = (value: string) => {
 export function DateCalendar({
   value,
   onChange,
+  showTodayDot = false,
 }: {
   value: string | null
   onChange: (date: string) => void
+  showTodayDot?: boolean
 }) {
   const [day, setDay] = useState(() => parse(value ?? today()))
   useEffect(() => {
@@ -28,6 +30,7 @@ export function DateCalendar({
       day={day}
       selected={value ? parse(value) : null}
       onMove={setDay}
+      onToday={showTodayDot ? () => onChange(today()) : undefined}
       onSelect={(date) => {
         const year = String(date.getFullYear()).padStart(4, '0')
         const month = String(date.getMonth() + 1).padStart(2, '0')
