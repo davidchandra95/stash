@@ -8,20 +8,24 @@
   --font-mono: ui-monospace, 'SF Mono', Menlo, Monaco, monospace;
 
   /* Type */
-  --text-xs: 12px;
-  --text-sm: 13px;
-  --text-md: 14px;
-  --text-lg: 16px;
-  --text-xl: 18px;
-  --leading: 19px;
+  --text-xs: 13px;
+  --text-sm: 14px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --text-page-title: 24px;
+  --leading: 21px;
 
   /* Geometry */
   --app-bar: 34px;
   --bar: 36px;
   --rail: 44px;
-  --row: 28px;
-  --control: 28px;
-  --control-sm: 22px;
+  --row: 33px;
+  --side-gap: 2px;
+  --task-row: 42px;
+  --task-group-gap: 20px;
+  --control: 30px;
+  --control-sm: 24px;
   --icon: 19px;
   --icon-sm: 16px;
 
@@ -110,6 +114,7 @@
   --tone-green: #2f855a;
   --tone-gold: #c48a0e;
   --tone-orange: #dd6b20;
+  --tone-red: #c53030;
   --tone-pink: #b83280;
   --tone-purple: #6b46c1;
   --tone-slate: #62748e;
@@ -175,6 +180,7 @@
   --tone-green: #68c98f;
   --tone-gold: #f2b01e;
   --tone-orange: #f6935a;
+  --tone-red: #f07a7a;
   --tone-pink: #f487b6;
   --tone-purple: #b794f4;
   --tone-slate: #93a6c2;

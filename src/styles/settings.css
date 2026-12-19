@@ -76,31 +76,29 @@
 .settings-category {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
+  gap: 9px;
   min-height: 32px;
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-4);
   border-radius: var(--radius-sm);
+  color: var(--text);
   text-align: left;
 }
 .settings-category:hover {
   background: var(--fill-1);
 }
-.settings-category.is-selected {
-  background: var(--fill-3);
+.settings-category.is-selected,
+.settings-category.is-selected:hover {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 500;
 }
 .settings-category-icon {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  background: var(--swatch);
-  color: #fff;
+  width: var(--icon);
+  height: var(--icon);
+  color: var(--text-2);
 }
-.settings-category-icon .ui-icon {
-  width: 13px;
-  height: 13px;
-  stroke-width: 2;
+.settings-category.is-selected .settings-category-icon {
+  color: var(--accent);
 }
 
 .settings-main {

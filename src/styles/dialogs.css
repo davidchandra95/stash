@@ -494,6 +494,10 @@
   content: '☑';
   color: var(--accent);
 }
+.version-preview li[data-kind='task'][data-doing='true'] > p::before {
+  content: '◐';
+  color: var(--accent);
+}
 .version-preview li[data-kind='task'][data-checked='true'] > p {
   color: var(--text-3);
   text-decoration: line-through;

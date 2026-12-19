@@ -1,14 +1,24 @@
 /* Activity: streaks and the 52-week grid of notes edited, tasks completed and habits checked off.
    Levels are tints of `--success` over the page, so they follow the color mode. */
 
+.activity-pane {
+  --project-content-max: 980px;
+}
+.activity-scroll {
+  padding: var(--space-5) 28px 40px;
+}
 .activity {
   --activity-gap: 3px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-5);
-  max-width: 980px;
+  max-width: var(--project-content-max, 980px);
+  margin-inline: auto;
   padding: var(--space-5) 28px 40px;
+}
+.activity-scroll > .activity {
+  padding: 0;
 }
 .activity > * {
   max-width: 100%;

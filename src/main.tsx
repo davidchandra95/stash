@@ -7,6 +7,7 @@ import { initializePlatform, platform } from './platform'
 import { useDesktopWindowAppearance } from './useDesktopWindowAppearance'
 import { installSegmentedMotion } from './motion'
 import { noteWindowId } from './noteWindow'
+import { isTrayPopover } from './trayWindow'
 
 function StartupFailure() {
   const surface = React.useRef<HTMLDivElement>(null)
@@ -29,14 +30,17 @@ const loadStyles = async () => {
   else await import('./styles/index.css')
 }
 const windowNoteId = noteWindowId()
+const trayPopover = isTrayPopover()
 const loadApp = () =>
   platform.mobile
     ? import('./mobile/MobileApp')
-    : windowNoteId
-      ? import('./app/NoteWindow').then((module) => ({
-          default: () => <module.default noteId={windowNoteId} />,
-        }))
-      : import('./App')
+    : trayPopover
+      ? import('./app/TrayPopover')
+      : windowNoteId
+        ? import('./app/NoteWindow').then((module) => ({
+            default: () => <module.default noteId={windowNoteId} />,
+          }))
+        : import('./App')
 
 installCrashHandlers()
 installSegmentedMotion()

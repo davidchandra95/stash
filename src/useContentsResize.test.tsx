@@ -188,15 +188,15 @@ it('cancels an active resize when the writing pane becomes too narrow to dock', 
 
 it('resizes a right-hand panel within its own limits', async () => {
   const handle = await mount({ savedWidth: 100, limits: taskDetailLimits })
-  expect(handle.getAttribute('aria-valuenow')).toBe('320')
+  expect(handle.getAttribute('aria-valuenow')).toBe('400')
   expect(handle.getAttribute('aria-valuemin')).toBe('280')
   expect(handle.getAttribute('aria-valuemax')).toBe('440')
   await act(async () => {
     pointer(handle, 'pointerdown', 500)
-    pointer(handle, 'pointermove', 440)
-    pointer(handle, 'pointerup', 440)
+    pointer(handle, 'pointermove', 470)
+    pointer(handle, 'pointerup', 470)
   })
-  expect(commit).toHaveBeenLastCalledWith(380)
+  expect(commit).toHaveBeenLastCalledWith(430)
   await act(async () => {
     pointer(handle, 'pointerdown', 500)
     pointer(handle, 'pointermove', 900)

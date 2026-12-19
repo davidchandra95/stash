@@ -116,9 +116,22 @@
   color: var(--text-4);
 }
 .icon-btn-sm {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
   width: var(--control-sm);
   height: var(--control-sm);
   border-radius: var(--radius-sm);
+  color: var(--text-2);
+}
+.icon-btn-sm:hover:not(:disabled) {
+  background: var(--fill-1);
+  color: var(--text);
+}
+.icon-btn-sm:active:not(:disabled) {
+  background: var(--fill-2);
+  color: var(--text);
 }
 .icon-btn-sm .ui-icon {
   width: var(--icon-sm);
@@ -133,16 +146,18 @@
 .field {
   width: 100%;
   min-height: var(--control);
-  padding: 3px 8px;
-  border: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
   background: var(--bg-input);
-  box-shadow: inset 0 0 0 0.5px var(--line-strong);
   color: var(--text);
   font-size: var(--text-md);
   line-height: var(--leading);
   outline: none;
-  transition: box-shadow var(--fast) var(--ease);
+  transition:
+    border-color var(--fast) var(--ease),
+    box-shadow var(--fast) var(--ease),
+    background-color var(--fast) var(--ease);
 }
 .field::placeholder {
   color: var(--text-3);
@@ -151,15 +166,15 @@
 .field:focus-visible,
 .field-shell:focus-within {
   outline: none;
-  box-shadow:
-    inset 0 0 0 1px var(--accent),
-    0 0 0 3px var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .field:disabled {
   color: var(--text-3);
 }
 .field[aria-invalid='true'] {
-  box-shadow: inset 0 0 0 1px var(--danger);
+  border-color: var(--danger);
+  box-shadow: none;
 }
 textarea.field {
   resize: vertical;
@@ -189,9 +204,8 @@ textarea.field {
   color: var(--text-3);
 }
 .date-field[aria-expanded='true'] {
-  box-shadow:
-    inset 0 0 0 1px var(--accent),
-    0 0 0 3px var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 /* A field with leading icon or trailing controls; the shell owns the border. */
@@ -201,11 +215,14 @@ textarea.field {
   gap: var(--space-3);
   min-height: var(--control);
   padding: 0 4px 0 7px;
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
   background: var(--bg-input);
-  box-shadow: inset 0 0 0 0.5px var(--line-strong);
   color: var(--text-3);
-  transition: box-shadow var(--fast) var(--ease);
+  transition:
+    border-color var(--fast) var(--ease),
+    box-shadow var(--fast) var(--ease),
+    background-color var(--fast) var(--ease);
 }
 .field-shell > .ui-icon {
   width: var(--icon-sm);
@@ -474,6 +491,9 @@ button.chip:hover:not(:disabled) {
 }
 [data-tone='orange'] {
   --tone: var(--tone-orange);
+}
+[data-tone='red'] {
+  --tone: var(--tone-red);
 }
 [data-tone='pink'] {
   --tone: var(--tone-pink);

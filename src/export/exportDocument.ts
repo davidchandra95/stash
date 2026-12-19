@@ -69,7 +69,7 @@ function simplify(node: JSONContent): JSONContent[] {
       return [{ type: 'text', text: node.text, ...(marks?.length ? { marks } : {}) }]
     }
     case 'inlineCheckbox':
-      return [text(node.attrs?.checked ? '☑ ' : '☐ ')]
+      return [text(node.attrs?.checked ? '☑ ' : node.attrs?.doing ? '◐ ' : '☐ ')]
     case 'drawing': {
       const data = readDrawing(node.attrs?.data)
       const preview = drawingPreview(data)
@@ -165,6 +165,7 @@ export function noteHtml(title: string, doc: JSONContent): string {
   li[data-kind="task"] { list-style: none; }
   li[data-kind="task"] > p::before { content: "☐"; display: inline-block; width: 1.4em; margin-left: -1.4em; }
   li[data-kind="task"][data-checked="true"] > p::before { content: "☑"; }
+  li[data-kind="task"][data-doing="true"] > p::before { content: "◐"; }
   li > p { margin: 0; }
 </style>
 </head>

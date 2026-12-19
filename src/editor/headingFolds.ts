@@ -110,19 +110,70 @@ function arrow(folded: boolean, onToggle: () => void) {
   return button
 }
 
+/** Hidden ranges that a non-empty selection crosses. */
+function spannedHiddenRanges(state: EditorState, from = state.selection.from, to = state.selection.to) {
+  if (from >= to) return []
+  return hiddenRanges(state.doc, foldedHeadings(state)).filter(
+    (range) => range.from < to && range.to > from,
+  )
+}
+
+/** Top-level block position when the caret sits at its very start. */
+function topLevelBlockStart($pos: EditorState['selection']['$from']): number | null {
+  if ($pos.depth < 1 || $pos.parentOffset !== 0) return null
+  for (let d = $pos.depth; d > 1; d--) {
+    if ($pos.index(d - 1) !== 0) return null
+  }
+  return $pos.before(1)
+}
+
 export const HeadingFolds = Extension.create<{ noteId: string | null }>({
   name: 'headingFolds',
   // Enter on a folded heading runs before Typing's Enter (1100); menus like slash stay above.
   priority: 1150,
   addOptions: () => ({ noteId: null }),
   addKeyboardShortcuts() {
+    const unfoldSpanned = (editor: Editor) => {
+      const spanned = spannedHiddenRanges(editor.state)
+      if (!spanned.length) return false
+      dispatchFolds(editor, { unfold: spanned.map((range) => range.heading) })
+      return true
+    }
+    const protectBackward = ({ editor }: { editor: Editor }) => {
+      const { state } = editor
+      const { selection } = state
+      if (!selection.empty) return unfoldSpanned(editor)
+      const blockStart = topLevelBlockStart(selection.$from)
+      if (blockStart === null) return false
+      const range = hiddenRanges(state.doc, foldedHeadings(state)).find(
+        (candidate) => candidate.to === blockStart,
+      )
+      if (!range) return false
+      dispatchFolds(editor, { unfold: [range.heading] })
+      return true
+    }
+    const protectForward = ({ editor }: { editor: Editor }) => {
+      const { state } = editor
+      const { selection } = state
+      if (!selection.empty) return unfoldSpanned(editor)
+      const { $from } = selection
+      if ($from.depth !== 1 || $from.parentOffset !== $from.parent.content.size) return false
+      const heading = $from.before(1)
+      const range = hiddenRanges(state.doc, foldedHeadings(state)).find(
+        (candidate) => candidate.heading === heading,
+      )
+      if (!range) return false
+      dispatchFolds(editor, { unfold: [range.heading] })
+      return true
+    }
     return {
       // Enter at the end of a folded heading starts the next section: a heading of the same
       // level after the hidden blocks, since anything else there would join the fold.
       Enter: ({ editor }) => {
         const { state } = editor
         const { selection } = state
-        if (!selection.empty || selection.$from.depth !== 1) return false
+        if (!selection.empty) return unfoldSpanned(editor)
+        if (selection.$from.depth !== 1) return false
         const heading = selection.$from.before(1)
         if (selection.$from.parentOffset !== selection.$from.parent.content.size) return false
         const range = hiddenRanges(state.doc, foldedHeadings(state)).find(
@@ -136,6 +187,12 @@ export const HeadingFolds = Extension.create<{ noteId: string | null }>({
         )
         return true
       },
+      Backspace: protectBackward,
+      'Mod-Backspace': protectBackward,
+      'Alt-Backspace': protectBackward,
+      Delete: protectForward,
+      'Mod-Delete': protectForward,
+      'Alt-Delete': protectForward,
     }
   },
   addProseMirrorPlugins() {
@@ -145,8 +202,12 @@ export const HeadingFolds = Extension.create<{ noteId: string | null }>({
       const wanted = new Set(keys)
       return headings(doc).filter((heading) => wanted.has(heading.key))
     }
-    let cached: { doc: ProseMirrorNode; folds: FoldState | undefined; set: DecorationSet } | null =
-      null
+    let cached: {
+      doc: ProseMirrorNode
+      folds: FoldState | undefined
+      spanned: string
+      set: DecorationSet
+    } | null = null
     return [
       new Plugin<FoldState>({
         key: headingFoldKey,
@@ -233,11 +294,36 @@ export const HeadingFolds = Extension.create<{ noteId: string | null }>({
           }
         },
         props: {
+          handleTextInput(view, from, to) {
+            if (from >= to) return false
+            const spanned = spannedHiddenRanges(view.state, from, to)
+            if (!spanned.length) return false
+            dispatchFolds(editor, { unfold: spanned.map((range) => range.heading) })
+            return true
+          },
+          handleDOMEvents: {
+            cut(view, event) {
+              const spanned = spannedHiddenRanges(view.state)
+              if (!spanned.length) return false
+              event.preventDefault()
+              dispatchFolds(editor, { unfold: spanned.map((range) => range.heading) })
+              return true
+            },
+          },
           decorations(state) {
-            // Selection-only updates keep the document and folds, so reuse the last set.
+            // Selection-only updates keep the document and folds, so reuse the last set
+            // unless a non-empty selection starts or stops spanning a collapsed section.
             const foldState = headingFoldKey.getState(state)
-            if (cached?.doc === state.doc && cached.folds === foldState) return cached.set
+            const spannedHeadings = spannedHiddenRanges(state).map((range) => range.heading)
+            const spannedKey = spannedHeadings.join(',')
+            if (
+              cached?.doc === state.doc &&
+              cached.folds === foldState &&
+              cached.spanned === spannedKey
+            )
+              return cached.set
             const folds = new Set(foldedHeadings(state))
+            const spannedSet = new Set(spannedHeadings)
             const decorations: Decoration[] = []
             const positions: number[] = []
             // Only positions are needed here, not the text keys `headings` builds.
@@ -266,7 +352,9 @@ export const HeadingFolds = Extension.create<{ noteId: string | null }>({
               if (folded)
                 decorations.push(
                   Decoration.node(pos, pos + state.doc.nodeAt(pos)!.nodeSize, {
-                    class: 'heading-folded',
+                    class: spannedSet.has(pos)
+                      ? 'heading-folded heading-fold-spanned'
+                      : 'heading-folded',
                   }),
                 )
             }
@@ -278,7 +366,7 @@ export const HeadingFolds = Extension.create<{ noteId: string | null }>({
                 return false
               })
             const set = DecorationSet.create(state.doc, decorations)
-            cached = { doc: state.doc, folds: foldState, set }
+            cached = { doc: state.doc, folds: foldState, spanned: spannedKey, set }
             return set
           },
         },

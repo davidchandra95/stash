@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import {
+  deleteDeepSeekKey,
+  getDeepSeekKeyStatus,
+  saveDeepSeekKey,
+  type DeepSeekKeyStatus,
+} from '../projects/ramble'
+import {
   modelLabels,
   newSession,
   readPreferences,
@@ -16,7 +22,52 @@ export default function ModelSettings() {
   const { status, error: statusError } = useStatus()
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
+  const [keyStatus, setKeyStatus] = useState<DeepSeekKeyStatus | null>(null)
+  const [editingKey, setEditingKey] = useState(false)
+  const [keyDraft, setKeyDraft] = useState('')
+  const [keyBusy, setKeyBusy] = useState(false)
+  const [keyError, setKeyError] = useState('')
   const session = useRef('')
+  useEffect(() => {
+    let active = true
+    void getDeepSeekKeyStatus()
+      .then((next) => {
+        if (active) setKeyStatus(next)
+      })
+      .catch((e) => {
+        if (active) setKeyError(String(e))
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+  const handleSaveKey = async () => {
+    setKeyBusy(true)
+    setKeyError('')
+    try {
+      const next = await saveDeepSeekKey(keyDraft)
+      setKeyStatus(next)
+      setKeyDraft('')
+      setEditingKey(false)
+    } catch (e) {
+      setKeyError(String(e))
+    } finally {
+      setKeyBusy(false)
+    }
+  }
+  const handleRemoveKey = async () => {
+    setKeyBusy(true)
+    setKeyError('')
+    try {
+      await deleteDeepSeekKey()
+      setKeyStatus({ configured: false, hint: null })
+      setEditingKey(false)
+    } catch (e) {
+      setKeyError(String(e))
+    } finally {
+      setKeyBusy(false)
+    }
+  }
   const busy = pending || running(status?.progress)
   const selected = status?.models.find((m) => m.id === preferences.model)
   const progress = status?.progress.sessionId === session.current ? status.progress : undefined
@@ -125,9 +176,88 @@ export default function ModelSettings() {
           </select>
         </span>
       </div>
-      <p className="field-help">Audio stays on this Mac and is never uploaded or saved.</p>
-      {(error || statusError || progress?.error) && (
-        <p role="alert">{error || statusError || progress?.error}</p>
+      <div className="settings-row">
+        <span className="settings-label">
+          DeepSeek API key
+          <small>
+            {keyStatus?.configured
+              ? `Saved in Keychain (${keyStatus.hint ?? '••••'}). Used by Ramble to parse spoken tasks.`
+              : 'Used by Ramble to turn spoken brain dumps into structured tasks.'}
+          </small>
+        </span>
+        <span className="settings-control dictation-key-control">
+          {keyStatus?.configured && !editingKey ? (
+            <>
+              <button
+                type="button"
+                className="btn"
+                disabled={keyBusy}
+                onClick={() => {
+                  setEditingKey(true)
+                  setKeyError('')
+                }}
+              >
+                Replace
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={keyBusy}
+                onClick={() => void handleRemoveKey()}
+              >
+                Remove
+              </button>
+            </>
+          ) : (
+            <form
+              className="dictation-key-form"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void handleSaveKey()
+              }}
+            >
+              <input
+                type="password"
+                className="field dictation-key-input"
+                aria-label="DeepSeek API key"
+                placeholder="sk-…"
+                autoComplete="off"
+                spellCheck={false}
+                disabled={keyBusy}
+                value={keyDraft}
+                onChange={(e) => setKeyDraft(e.target.value)}
+              />
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={keyBusy || !keyDraft.trim()}
+              >
+                Save
+              </button>
+              {editingKey && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={keyBusy}
+                  onClick={() => {
+                    setEditingKey(false)
+                    setKeyDraft('')
+                    setKeyError('')
+                  }}
+                >
+                  Cancel
+                </button>
+              )}
+            </form>
+          )}
+        </span>
+      </div>
+      <p className="field-help">
+        Audio stays on this Mac and is transcribed locally. Only the final transcript is sent to
+        DeepSeek when using Ramble.
+      </p>
+      {(error || statusError || progress?.error || keyError) && (
+        <p role="alert">{error || statusError || progress?.error || keyError}</p>
       )}
     </div>
   )

@@ -25,17 +25,26 @@ import {
   autoSyncIntervals,
   autoSyncLabel,
   colorModes,
+  defaultAllDayReminderOptions,
+  defaultTaskDateModes,
+  defaultTaskDates,
+  defaultTaskDurations,
+  defaultTimedReminderOptions,
   densities,
   layoutNames,
   layouts,
   newNoteTitles,
   interfaceThemes,
   surfaceColors,
+  taskDurationLabel,
   themeAccents,
+  uiTextSizes,
 } from '../appearance'
 import { notebookPath, orderedNotebooks } from '../notebooks'
 import { fontFamily } from '../fonts'
+import { priorities, taskTags, type Priority } from '../projects/model'
 import ReminderSettings from '../projects/ReminderSettings'
+import { useProjects } from '../projects/store'
 import {
   Bell,
   ChevronDown,
@@ -45,26 +54,46 @@ import {
   PenLine,
   RefreshCw,
   Search,
+  Settings2,
   Type,
   X,
   type IconComponent,
 } from '../icons'
-import type { Appearance, ColorMode, Density, InterfaceTheme, NewNoteTitle } from '../model'
+import {
+  noteStatuses,
+  type Appearance,
+  type ColorMode,
+  type DefaultTaskDate,
+  type DefaultTaskDateMode,
+  type Density,
+  type UiTextSize,
+  type InterfaceTheme,
+  type NewNoteTitle,
+  type NoteStatus,
+} from '../model'
 import { useMotionEnabled, useReducedMotion } from '../motion'
 import { noteListModes, type NoteListMode } from '../noteListPresentation'
 import { platform } from '../platform'
 import { shortcutCommands } from '../shortcuts'
 import { library, useLibrarySelector } from '../storage/useLibrary'
 
-type Category = 'appearance' | 'typography' | 'editor' | 'notifications' | 'shortcuts' | 'sync'
+type Category =
+  | 'appearance'
+  | 'typography'
+  | 'editor'
+  | 'defaults'
+  | 'notifications'
+  | 'shortcuts'
+  | 'sync'
 
-const categories: { id: Category; label: string; icon: IconComponent; color: string }[] = [
-  { id: 'appearance', label: 'Appearance', icon: Palette, color: '#007aff' },
-  { id: 'typography', label: 'Typography', icon: Type, color: '#f7821b' },
-  { id: 'editor', label: 'Editor', icon: PenLine, color: '#4fa83a' },
-  { id: 'notifications', label: 'Notifications', icon: Bell, color: '#e5484d' },
-  { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard, color: '#8c8c8c' },
-  { id: 'sync', label: 'Sync', icon: RefreshCw, color: '#30b0c7' },
+const categories: { id: Category; label: string; icon: IconComponent }[] = [
+  { id: 'appearance', label: 'Appearance', icon: Palette },
+  { id: 'typography', label: 'Typography', icon: Type },
+  { id: 'editor', label: 'Editor', icon: PenLine },
+  { id: 'defaults', label: 'Defaults', icon: Settings2 },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
+  { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard },
+  { id: 'sync', label: 'Sync', icon: RefreshCw },
 ]
 
 function Switch({
@@ -211,7 +240,7 @@ export default function Settings({
   onOpenChange: (open: boolean) => void
   value: Appearance
   onChange: (value: Appearance) => void
-  initialCategory?: 'appearance' | 'sync'
+  initialCategory?: Category
   syncSettings?: ReactNode
   onSync: () => void
 }) {
@@ -237,6 +266,24 @@ export default function Settings({
   const syncStatus = useLibrarySelector((state) => state.syncStatus)
   const syncing = useLibrarySelector((state) => state.syncing)
   const notebooks = useLibrarySelector((state) => state.notebooks)
+  const notes = useLibrarySelector((state) => state.notes)
+  const { projects, tasks } = useProjects(open)
+  const liveProjects = projects.filter((p) => p.deletedAt === null)
+  const defaultTaskProjectId = liveProjects.some((p) => p.id === value.defaultTaskProjectId)
+    ? value.defaultTaskProjectId
+    : ''
+  const availableTaskTags = [
+    ...new Set([
+      ...taskTags(tasks),
+      ...(value.defaultTaskTag ? [value.defaultTaskTag] : []),
+    ]),
+  ].sort((a, b) => a.localeCompare(b))
+  const availableNoteTags = [
+    ...new Set([
+      ...notes.flatMap((n) => (n.trashed ? [] : n.tags)),
+      ...(value.defaultNoteTag ? [value.defaultNoteTag] : []),
+    ]),
+  ].sort((a, b) => a.localeCompare(b))
   const defaultNotebookId = notebooks.some((book) => book.id === value.defaultNotebookId)
     ? value.defaultNotebookId
     : ''
@@ -417,7 +464,7 @@ export default function Settings({
             category: 'editor' as const,
             group: 'Dictation',
             search:
-              'Dictation voice speech microphone English Bahasa Indonesia Whisper model download',
+              'Dictation voice speech microphone English Bahasa Indonesia Whisper model download DeepSeek API key Ramble tasks keychain',
             content: <ModelSettings />,
           },
         ]
@@ -573,6 +620,29 @@ export default function Settings({
       ),
     },
     {
+      id: 'menu-bar-icon',
+      category: 'appearance',
+      group: 'Window',
+      search: 'Menu bar icon tray popover background quick add macos',
+      content: (
+        <Row
+          label="Menu bar icon"
+          description={
+            !nativeMac
+              ? 'Available in the Mac app'
+              : 'Keep Stash in the menu bar for quick access when the window is closed'
+          }
+        >
+          <Switch
+            label="Menu bar icon"
+            checked={value.showMenuBarIcon}
+            disabled={!nativeMac}
+            onChange={(checked) => set('showMenuBarIcon', checked)}
+          />
+        </Row>
+      ),
+    },
+    {
       id: 'layout',
       category: 'appearance',
       group: 'Window',
@@ -623,7 +693,7 @@ export default function Settings({
       group: 'Window',
       search: 'Density compact comfortable default spacing row height dense roomy',
       content: (
-        <Row label="Density" description="Row and control heights; text size stays the same">
+        <Row label="Density" description="Row, task list and control spacing">
           <span className="segmented" role="radiogroup" aria-label="Density">
             {(Object.keys(densities) as Density[]).map((density) => (
               <button
@@ -634,6 +704,32 @@ export default function Settings({
                 onClick={() => set('density', density)}
               >
                 {densities[density]}
+              </button>
+            ))}
+          </span>
+        </Row>
+      ),
+    },
+    {
+      id: 'ui-text-size',
+      category: 'appearance',
+      group: 'Window',
+      search: 'Interface text size font scale small default large ui typography',
+      content: (
+        <Row
+          label="Interface text"
+          description="Text size for menus, sidebar and lists; note text uses Editor settings"
+        >
+          <span className="segmented" role="radiogroup" aria-label="Interface text">
+            {(Object.keys(uiTextSizes) as UiTextSize[]).map((uiTextSize) => (
+              <button
+                key={uiTextSize}
+                type="button"
+                role="radio"
+                aria-checked={value.uiTextSize === uiTextSize}
+                onClick={() => set('uiTextSize', uiTextSize)}
+              >
+                {uiTextSizes[uiTextSize]}
               </button>
             ))}
           </span>
@@ -912,8 +1008,208 @@ export default function Settings({
       ),
     },
     {
+      id: 'default-task-date',
+      category: 'defaults',
+      group: 'Task date & reminders',
+      search: 'Default task date today tomorrow next week due date new tasks',
+      content: (
+        <Row label="Default date" description="Applied when no date is typed or implied by the view">
+          <select
+            className="select-native"
+            aria-label="Default task date"
+            value={value.defaultTaskDate}
+            onChange={(event) => set('defaultTaskDate', event.target.value as DefaultTaskDate)}
+          >
+            {(Object.keys(defaultTaskDates) as DefaultTaskDate[]).map((date) => (
+              <option key={date} value={date}>
+                {defaultTaskDates[date]}
+              </option>
+            ))}
+          </select>
+        </Row>
+      ),
+    },
+    {
+      id: 'default-task-date-mode',
+      category: 'defaults',
+      group: 'Task date & reminders',
+      search: 'Default date mode duration range point schedule new tasks',
+      content: (
+        <Row
+          label="Default date mode"
+          description={
+            value.defaultTaskDateMode === 'range'
+              ? 'Timed tasks start as a duration block'
+              : 'Timed tasks start at a single due time'
+          }
+        >
+          <span className="segmented" role="radiogroup" aria-label="Default task date mode">
+            {(Object.keys(defaultTaskDateModes) as DefaultTaskDateMode[]).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                role="radio"
+                aria-checked={value.defaultTaskDateMode === mode}
+                onClick={() => set('defaultTaskDateMode', mode)}
+              >
+                {defaultTaskDateModes[mode]}
+              </button>
+            ))}
+          </span>
+        </Row>
+      ),
+    },
+    {
+      id: 'default-task-duration',
+      category: 'defaults',
+      group: 'Task date & reminders',
+      search: 'Default task duration length hours minutes calendar block',
+      content: (
+        <Row label="Default duration" description="Length of new timed blocks and ranges">
+          <select
+            className="select-native"
+            aria-label="Default task duration"
+            value={value.defaultTaskDuration}
+            onChange={(event) => set('defaultTaskDuration', Number(event.target.value))}
+          >
+            {defaultTaskDurations.map((minutes) => (
+              <option key={minutes} value={minutes}>
+                {taskDurationLabel(minutes)}
+              </option>
+            ))}
+          </select>
+        </Row>
+      ),
+    },
+    {
+      id: 'default-task-timed-reminder',
+      category: 'defaults',
+      group: 'Task date & reminders',
+      search: 'Default reminders due time timed task notification alert',
+      content: (
+        <Row label="Default reminders (Timed task)">
+          <select
+            className="select-native"
+            aria-label="Default reminders for timed tasks"
+            value={value.defaultTaskTimedReminder === null ? 'none' : String(value.defaultTaskTimedReminder)}
+            onChange={(event) =>
+              set(
+                'defaultTaskTimedReminder',
+                event.target.value === 'none' ? null : Number(event.target.value),
+              )
+            }
+          >
+            {defaultTimedReminderOptions.map((option) => (
+              <option key={option.value ?? 'none'} value={option.value ?? 'none'}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </Row>
+      ),
+    },
+    {
+      id: 'default-task-allday-reminder',
+      category: 'defaults',
+      group: 'Task date & reminders',
+      search: 'Default reminders all day task morning notification alert',
+      content: (
+        <Row label="Default reminders (All-day task)">
+          <select
+            className="select-native"
+            aria-label="Default reminders for all-day tasks"
+            value={
+              value.defaultTaskAllDayReminder === null
+                ? 'none'
+                : String(value.defaultTaskAllDayReminder)
+            }
+            onChange={(event) =>
+              set(
+                'defaultTaskAllDayReminder',
+                event.target.value === 'none' ? null : Number(event.target.value),
+              )
+            }
+          >
+            {defaultAllDayReminderOptions.map((option) => (
+              <option key={option.value ?? 'none'} value={option.value ?? 'none'}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </Row>
+      ),
+    },
+    {
+      id: 'default-task-priority',
+      category: 'defaults',
+      group: 'Task organization',
+      search: 'Default task priority low medium high none new tasks',
+      content: (
+        <Row label="Default priority">
+          <select
+            className="select-native"
+            aria-label="Default task priority"
+            value={value.defaultTaskPriority}
+            onChange={(event) => set('defaultTaskPriority', Number(event.target.value) as Priority)}
+          >
+            {priorities.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.label}
+              </option>
+            ))}
+          </select>
+        </Row>
+      ),
+    },
+    {
+      id: 'default-task-tag',
+      category: 'defaults',
+      group: 'Task organization',
+      search: 'Default task tag label new tasks',
+      content: (
+        <Row label="Default tag">
+          <select
+            className="select-native"
+            aria-label="Default task tag"
+            value={value.defaultTaskTag}
+            onChange={(event) => set('defaultTaskTag', event.target.value)}
+          >
+            <option value="">None</option>
+            {availableTaskTags.map((tag) => (
+              <option key={tag} value={tag}>
+                #{tag}
+              </option>
+            ))}
+          </select>
+        </Row>
+      ),
+    },
+    {
+      id: 'default-task-project',
+      category: 'defaults',
+      group: 'Task organization',
+      search: 'Default project list inbox new tasks location',
+      content: (
+        <Row label="Default project" description="Used outside a project view">
+          <select
+            className="select-native"
+            aria-label="Default task project"
+            value={defaultTaskProjectId}
+            onChange={(event) => set('defaultTaskProjectId', event.target.value)}
+          >
+            <option value="">Inbox</option>
+            {liveProjects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
+          </select>
+        </Row>
+      ),
+    },
+    {
       id: 'default-notebook',
-      category: 'editor',
+      category: 'defaults',
       group: 'New notes',
       search: 'Default notebook new notes location uncategorized',
       content: (
@@ -935,8 +1231,56 @@ export default function Settings({
       ),
     },
     {
+      id: 'default-note-status',
+      category: 'defaults',
+      group: 'New notes',
+      search: 'Default note status active on hold completed dropped new notes',
+      content: (
+        <Row label="Default status" description="Used outside a status view">
+          <select
+            className="select-native"
+            aria-label="Default note status"
+            value={value.defaultNoteStatus}
+            onChange={(event) =>
+              set('defaultNoteStatus', event.target.value as NoteStatus | '')
+            }
+          >
+            <option value="">None</option>
+            {noteStatuses.map((status) => (
+              <option key={status.id} value={status.id}>
+                {status.label}
+              </option>
+            ))}
+          </select>
+        </Row>
+      ),
+    },
+    {
+      id: 'default-note-tag',
+      category: 'defaults',
+      group: 'New notes',
+      search: 'Default note tag label new notes',
+      content: (
+        <Row label="Default tag">
+          <select
+            className="select-native"
+            aria-label="Default note tag"
+            value={value.defaultNoteTag}
+            onChange={(event) => set('defaultNoteTag', event.target.value)}
+          >
+            <option value="">None</option>
+            {availableNoteTags.map((tag) => (
+              <option key={tag} value={tag}>
+                #{tag}
+              </option>
+            ))}
+          </select>
+        </Row>
+      ),
+    },
+    {
       id: 'new-note-title',
-      category: 'editor',
+      category: 'defaults',
       group: 'New notes',
       search: 'New note title first line name',
       content: (
@@ -1165,26 +1509,23 @@ export default function Settings({
               <nav aria-label="Settings categories">
                 {categories
                   .filter((cat) => cat.id !== 'sync' || !!syncSettings)
-                  .map(({ id, label, icon: Icon, color }) => (
-                    <button
-                      key={id}
-                      className={`settings-category ${!search && category === id ? 'is-selected' : ''}`}
-                      aria-current={!search && category === id ? 'page' : undefined}
-                      onClick={() => {
-                        setCategory(id)
-                        setQuery('')
-                      }}
-                    >
-                      <span
-                        className="settings-category-icon"
-                        style={{ '--swatch': color } as React.CSSProperties}
-                        aria-hidden="true"
+                  .map(({ id, label, icon: Icon }) => {
+                    const selected = !search && category === id
+                    return (
+                      <button
+                        key={id}
+                        className={`settings-category ${selected ? 'is-selected' : ''}`}
+                        aria-current={selected ? 'page' : undefined}
+                        onClick={() => {
+                          setCategory(id)
+                          setQuery('')
+                        }}
                       >
-                        <Icon />
-                      </span>
-                      {label}
-                    </button>
-                  ))}
+                        <Icon className="settings-category-icon" aria-hidden="true" />
+                        {label}
+                      </button>
+                    )
+                  })}
               </nav>
             </aside>
             <div className="settings-main">

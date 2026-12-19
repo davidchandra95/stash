@@ -157,6 +157,28 @@ export const CalendarSync = customIcon('CalendarSync', () => (
   </>
 ))
 
+export const CalendarPlus = customIcon('CalendarPlus', () => (
+  <>
+    <path d="M12.5 20.5H6.5a3 3 0 0 1-3-3v-10a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3v4.5" />
+    <path d="M3.5 9.5h17M8 2.75v3.25M16 2.75v3.25" />
+    <path d="M18 15v6M15 18h6" />
+  </>
+))
+
+export const Tag = customIcon('Tag', () => (
+  <>
+    <path d="M12.59 3.59A2 2 0 0 0 11.17 3H5.5A2.5 2.5 0 0 0 3 5.5v5.67a2 2 0 0 0 .59 1.42l7.82 7.82a2.25 2.25 0 0 0 3.18 0l5.82-5.82a2.25 2.25 0 0 0 0-3.18l-7.82-7.82Z" />
+    <circle cx="8" cy="8" r="1.25" fill="currentColor" stroke="none" />
+  </>
+))
+
+export const Ban = customIcon('Ban', () => (
+  <>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="m6 6 12 12" />
+  </>
+))
+
 export const History = customIcon('History', () => (
   <>
     <path d="M4.25 12a7.75 7.75 0 1 0 2.2-5.45L4.25 8.75" />
@@ -188,6 +210,16 @@ export const Flame = customIcon('Flame', () => (
 ))
 
 /* ───────── Books & notebooks ───────── */
+
+export const AudioLines = customIcon('AudioLines', () => (
+  <>
+    <path d="M3 10.5v3" />
+    <path d="M7.5 6.5v11" />
+    <path d="M12 3.5v17" />
+    <path d="M16.5 7.5v9" />
+    <path d="M21 10.5v3" />
+  </>
+))
 
 export const Book = customIcon('Book', () => (
   <>

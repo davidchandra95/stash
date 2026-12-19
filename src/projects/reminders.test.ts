@@ -11,6 +11,7 @@ import {
   reminderEntries,
   reminderLabel,
   reminderTime,
+  setDefaultReminderOffsets,
   staleOverdue,
 } from './reminders'
 import type { Task } from './model'
@@ -172,4 +173,21 @@ it('finds the next reminder to wait for', () => {
   expect(nextReminderAt([open], now, zone)).toBe(start - 3_600_000)
   expect(nextReminderAt([open], start - 1000, zone)).toBe(start)
   expect(nextReminderAt([open], start, zone)).toBeNull()
+})
+it('applies separate default reminder offsets for timed and all-day tasks', () => {
+  try {
+    setDefaultReminderOffsets(15, null)
+    const timed = task({ id: 'timed', schedule: point, reminders: null })
+    const allDay = task({ id: 'allday', dueDate: '2026-11-10', reminders: null })
+    const explicit = task({ id: 'explicit', dueDate: '2026-11-10', reminders: [1440] })
+    const entries = reminderEntries([timed, allDay, explicit], now, 10, zone)
+    expect(entries.map((entry) => [entry.id, entry.fireAt])).toEqual([
+      [`stash.task.explicit.1440.${Date.parse('2026-11-10T02:00:00Z')}`, Date.parse('2026-11-09T02:00:00Z')],
+      [`stash.task.timed.15.${start}`, start - 15 * 60_000],
+    ])
+    expect(hasUpcomingReminder(allDay, now, zone)).toBe(false)
+    expect(hasUpcomingReminder(timed, now, zone)).toBe(true)
+  } finally {
+    setDefaultReminderOffsets(0, 0)
+  }
 })

@@ -32,6 +32,7 @@ import typescript from 'highlight.js/lib/languages/typescript'
 import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
 import { Typing } from './typing'
+import { AutoLinkPunctuation } from './links'
 import { NoteReference } from './noteReferences'
 import { TaskReference } from './taskReferences'
 import { BodyTagMark } from './tagMark'
@@ -101,6 +102,7 @@ export const writingExtensions = [
   Highlight.extend({ addKeyboardShortcuts: () => ({}) }).configure({ multicolor: true }),
   Typography,
   Typing,
+  AutoLinkPunctuation,
   BodyTagMark,
   BodyTags,
   Slash,

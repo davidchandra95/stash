@@ -162,3 +162,34 @@ it.each([false, true])(
     expect(editor.view.dom.querySelector('strong')?.textContent).toBe('Bold')
   },
 )
+
+it('preserves single line breaks when pasting plain text', () => {
+  const editor = paste('Line one\nLine two\nLine three')
+  expect(editor.view.dom.querySelectorAll('br')).toHaveLength(2)
+  expect(editor.getHTML()).toBe('<p>Line one<br>Line two<br>Line three</p>')
+
+  clearSessions()
+  const mixed = paste('Plain A\nPlain B\n\nPlain C')
+  const paragraphs = [...mixed.view.dom.querySelectorAll('p')]
+  expect(paragraphs).toHaveLength(2)
+  expect(paragraphs[0].querySelectorAll('br')).toHaveLength(1)
+  expect(paragraphs[1].textContent).toBe('Plain C')
+})
+
+it('pastes tab-separated plain text across table cells starting at the focused cell', () => {
+  const editor = paste('')
+  editor.commands.insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+  // Focus the first cell of the second row (first body row).
+  let targetPos = 0
+  let cellIndex = 0
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name === 'tableHeader' || node.type.name === 'tableCell') {
+      if (cellIndex === 3) targetPos = pos + 2
+      cellIndex++
+    }
+  })
+  editor.commands.setTextSelection(targetPos)
+  pasteInto(editor, 'one\ttwo\nthree\tfour')
+  const cells = [...editor.view.dom.querySelectorAll('th, td')].map((el) => el.textContent)
+  expect(cells).toEqual(['', '', '', 'one', 'two', '', 'three', 'four', ''])
+})

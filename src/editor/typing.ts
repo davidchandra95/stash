@@ -55,53 +55,72 @@ export const Typing = Extension.create({
       Enter: () => {
         if (editor.view.composing) return false
         if (editor.isActive('codeBlock')) return editor.commands.newlineInCode()
-        const { $from, empty } = editor.state.selection
-        if (!empty) return false
-        for (let d = $from.depth - 1; d > 0; d--) {
-          if ($from.node(d).type.name === 'collapsibleHeader') {
-            const parentDepth = d - 1,
-              section = $from.node(parentDepth)
-            const bodyStart = $from.before(parentDepth) + 1 + section.child(0).nodeSize
-            const tr = editor.state.tr.setNodeMarkup($from.before(parentDepth), undefined, {
-              ...section.attrs,
-              collapsed: false,
-            })
-            editor.view.dispatch(
-              tr.setSelection(TextSelection.near(tr.doc.resolve(bodyStart + 1))).scrollIntoView(),
+        const { $from, $to, empty } = editor.state.selection
+        if (empty) {
+          for (let d = $from.depth - 1; d > 0; d--) {
+            if ($from.node(d).type.name === 'collapsibleHeader') {
+              const parentDepth = d - 1,
+                section = $from.node(parentDepth)
+              const bodyStart = $from.before(parentDepth) + 1 + section.child(0).nodeSize
+              const tr = editor.state.tr.setNodeMarkup($from.before(parentDepth), undefined, {
+                ...section.attrs,
+                collapsed: false,
+              })
+              editor.view.dispatch(
+                tr.setSelection(TextSelection.near(tr.doc.resolve(bodyStart + 1))).scrollIntoView(),
+              )
+              return true
+            }
+            if ($from.node(d).type.name === 'collapsibleBody') break
+          }
+          if (
+            $from.parent.type.name === 'paragraph' &&
+            !$from.parent.content.size &&
+            $from.node($from.depth - 1).type.name === 'collapsibleBody' &&
+            $from.index($from.depth - 1) === $from.node($from.depth - 1).childCount - 1
+          ) {
+            const sectionDepth = $from.depth - 2,
+              pos = $from.after(sectionDepth)
+            let tr = editor.state.tr
+            if ($from.node($from.depth - 1).childCount > 1)
+              tr = tr.delete($from.before(), $from.after())
+            const mapped = tr.mapping.map(pos)
+            tr.insert(mapped, editor.schema.nodes.paragraph.create()).setSelection(
+              TextSelection.create(tr.doc, mapped + 1),
             )
+            editor.view.dispatch(tr.scrollIntoView())
             return true
           }
-          if ($from.node(d).type.name === 'collapsibleBody') break
         }
-        if (
-          $from.parent.type.name === 'paragraph' &&
-          !$from.parent.content.size &&
-          $from.node($from.depth - 1).type.name === 'collapsibleBody' &&
-          $from.index($from.depth - 1) === $from.node($from.depth - 1).childCount - 1
-        ) {
-          const sectionDepth = $from.depth - 2,
-            pos = $from.after(sectionDepth)
-          let tr = editor.state.tr
-          if ($from.node($from.depth - 1).childCount > 1)
-            tr = tr.delete($from.before(), $from.after())
-          const mapped = tr.mapping.map(pos)
-          tr.insert(mapped, editor.schema.nodes.paragraph.create()).setSelection(
-            TextSelection.create(tr.doc, mapped + 1),
-          )
-          editor.view.dispatch(tr.scrollIntoView())
-          return true
+        if ($from.sameParent($to) && $from.parent.type.name === 'heading') {
+          let inCollapsibleHeader = false
+          for (let d = $from.depth - 1; d > 0; d--) {
+            const name = $from.node(d).type.name
+            if (name === 'collapsibleHeader') {
+              inCollapsibleHeader = true
+              break
+            }
+            if (name === 'collapsibleBody') break
+          }
+          if (!inCollapsibleHeader) {
+            const tail = $to.parent.content.cut($to.parentOffset)
+            let onlyWhitespace = true
+            tail.forEach((node) => {
+              if (!node.isText || /\S/.test(node.text ?? '')) onlyWhitespace = false
+            })
+            if (onlyWhitespace) {
+              const tr = editor.state.tr
+              if ($from.pos < $to.end()) tr.delete($from.pos, $to.end())
+              const pos = tr.mapping.map($from.after())
+              tr.insert(pos, editor.schema.nodes.paragraph.create()).setSelection(
+                TextSelection.create(tr.doc, pos + 1),
+              )
+              editor.view.dispatch(tr.scrollIntoView())
+              return true
+            }
+          }
         }
-        if (
-          $from.parent.type.name === 'heading' &&
-          $from.parentOffset === $from.parent.content.size
-        ) {
-          const pos = $from.after()
-          return editor
-            .chain()
-            .insertContentAt(pos, { type: 'paragraph' })
-            .setTextSelection(pos + 1)
-            .run()
-        }
+        if (!empty) return false
         if ($from.parent.type.name === 'paragraph' && !$from.parent.content.size) {
           for (let d = $from.depth - 1; d > 0; d--) {
             if (

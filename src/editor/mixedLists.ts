@@ -1,4 +1,4 @@
-import { checkboxGlyph } from './checkbox'
+import { checkboxAriaChecked, checkboxGlyph, nextCheckboxState } from './checkbox'
 import { isMarkdownEditor } from './markdownContext'
 import { Node, InputRule, mergeAttributes, type Editor } from '@tiptap/core'
 import { Fragment, Slice, type Node as DocumentNode } from '@tiptap/pm/model'
@@ -224,7 +224,12 @@ export const MixedList = Node.create({
               seedNumberedItem(tr, mapped(pos), start + index)
             const item = tr.doc.nodeAt(mapped(pos))!
             if (item.attrs.kind !== kind)
-              tr.setNodeMarkup(mapped(pos), undefined, { ...item.attrs, kind, checked: false })
+              tr.setNodeMarkup(mapped(pos), undefined, {
+                ...item.attrs,
+                kind,
+                checked: false,
+                doing: false,
+              })
           }
           for (const pos of blocks.reverse()) {
             const current = mapped(pos),
@@ -237,7 +242,12 @@ export const MixedList = Node.create({
             if (!commands.wrapInList('mixedList', { start: start ?? 1 })) return false
             tr.doc.nodesBetween(tr.selection.from, tr.selection.to, (node, position) => {
               if (node.type.name === 'mixedListItem')
-                tr.setNodeMarkup(position, undefined, { ...node.attrs, kind, checked: false })
+                tr.setNodeMarkup(position, undefined, {
+                  ...node.attrs,
+                  kind,
+                  checked: false,
+                  doing: false,
+                })
             })
             joinCompatibleLists(tr)
           }
@@ -280,7 +290,7 @@ export const MixedList = Node.create({
       [
         ['bullet', /^[-+*]\s$/],
         ['number', /^(\d+)[.)]\s$/],
-        ['task', /^\[([ x]?)\]\s$/],
+        ['task', /^\[([ x/]?)\]\s$/],
       ] as const
     ).map(
       ([kind, find]) =>
@@ -297,13 +307,29 @@ export const MixedList = Node.create({
             chain()
               .deleteRange(range)
               .setListKind(kind, kind === 'number' ? Number(match[1]) : undefined)
-              .updateAttributes('mixedListItem', { checked: match[1] === 'x' })
+              .updateAttributes('mixedListItem', {
+                checked: match[1] === 'x',
+                doing: match[1] === '/',
+              })
               .run()
           },
         }),
     )
   },
 })
+function isVisuallyEmptyParagraph(node: DocumentNode) {
+  if (node.type.name !== 'paragraph') return false
+  let empty = true
+  node.forEach((child) => {
+    if (child.isText) {
+      if (child.text && /[^\s\u200b]/.test(child.text)) empty = false
+    } else if (child.type.name !== 'hardBreak') {
+      empty = false
+    }
+  })
+  return empty
+}
+
 export const MixedListItem = Node.create({
   name: 'mixedListItem',
   content: 'paragraph block*',
@@ -328,6 +354,12 @@ export const MixedListItem = Node.create({
           e.dataset.checked === 'true' ||
           !!e.querySelector(':scope > input[checked], :scope > label > input[checked]'),
         renderHTML: (a) => ({ 'data-checked': String(a.checked) }),
+      },
+      doing: {
+        default: false,
+        keepOnSplit: false,
+        parseHTML: (e) => e.dataset.doing === 'true' && e.dataset.checked !== 'true',
+        renderHTML: (a) => (a.doing && !a.checked ? { 'data-doing': 'true' } : {}),
       },
     }
   },
@@ -354,6 +386,14 @@ export const MixedListItem = Node.create({
         dom.dataset.kind = node.attrs.kind
         dom.dataset.checked = String(node.attrs.checked)
         marker.dataset.checked = String(node.attrs.checked)
+        const isDoing = Boolean(node.attrs.doing) && !node.attrs.checked
+        if (isDoing) {
+          dom.dataset.doing = 'true'
+          marker.dataset.doing = 'true'
+        } else {
+          delete dom.dataset.doing
+          delete marker.dataset.doing
+        }
         marker.setAttribute(
           'role',
           node.attrs.kind === 'task'
@@ -373,18 +413,24 @@ export const MixedListItem = Node.create({
         )
         marker.setAttribute('aria-hidden', String(node.attrs.kind === 'bullet'))
         marker.tabIndex = node.attrs.kind === 'task' ? 0 : -1
-        marker.setAttribute('aria-checked', String(node.attrs.checked))
+        marker.setAttribute(
+          'aria-checked',
+          checkboxAriaChecked({ checked: Boolean(node.attrs.checked), doing: isDoing }),
+        )
         return true
       }
       marker.onmousedown = (e) => e.preventDefault()
-      marker.onclick = () => {
+      marker.onclick = (e) => {
         if (node.attrs.kind !== 'task') return
         const pos = getPos()
         if (editor.isEditable && typeof pos === 'number')
           editor.view.dispatch(
             editor.state.tr.setNodeMarkup(pos, undefined, {
               ...node.attrs,
-              checked: !node.attrs.checked,
+              ...nextCheckboxState(
+                { checked: Boolean(node.attrs.checked), doing: Boolean(node.attrs.doing) },
+                e.shiftKey,
+              ),
             }),
           )
       }
@@ -432,22 +478,49 @@ export const MixedListItem = Node.create({
       Enter: () => {
         const { selection } = this.editor.state
         const { $from, $to } = selection
-        const exitingNested =
-          !(selection instanceof NodeSelection && selection.node.isBlock) &&
-          $from.depth > 2 &&
-          $from.sameParent($to) &&
-          $from.parent.content.size === 0 &&
-          $from.node(-1).type === this.type &&
-          $from.node(-1).childCount === $from.indexAfter(-1) &&
-          $from.node(-3).type === this.type &&
-          $from.index(-2) === $from.node(-2).childCount - 1
-        if (!exitingNested) return this.editor.commands.splitListItem(this.name)
-        const parentKind = $from.node(-3).attrs.kind as ListKind
-        return this.editor
-          .chain()
-          .splitListItem(this.name)
-          .updateAttributes(this.name, { kind: parentKind, checked: false })
-          .run()
+        if (
+          (selection instanceof NodeSelection && selection.node.isBlock) ||
+          $from.depth < 2 ||
+          !$from.sameParent($to) ||
+          $from.node(-1).type !== this.type
+        ) {
+          return false
+        }
+        if (!selection.empty || !isVisuallyEmptyParagraph($from.parent)) {
+          return this.editor.commands.splitListItem(this.name)
+        }
+        const clearInvisible = ({ tr, state }: { tr: Transaction; state: EditorState }) => {
+          const { $from: from } = state.selection
+          if (from.parent.content.size > 0) tr.delete(from.start(), from.end())
+          return true
+        }
+        const atLastChild = $from.node(-1).childCount === $from.indexAfter(-1)
+        const isNested = $from.depth > 2 && $from.node(-3).type === this.type
+        if (isNested) {
+          const parentKind = $from.node(-3).attrs.kind as ListKind
+          const atLastItem = $from.index(-2) === $from.node(-2).childCount - 1
+          const chain = this.editor.chain().command(clearInvisible)
+          if (atLastChild && atLastItem) {
+            return chain
+              .splitListItem(this.name)
+              .updateAttributes(this.name, { kind: parentKind, checked: false, doing: false })
+              .run()
+          }
+          if ($from.index(-1) === 0) {
+            return chain
+              .liftListItem(this.name)
+              .updateAttributes(this.name, { kind: parentKind, checked: false, doing: false })
+              .run()
+          }
+          return chain.liftEmptyBlock().run()
+        }
+        if (atLastChild) {
+          return this.editor.chain().command(clearInvisible).liftEmptyBlock().run()
+        }
+        if ($from.index(-1) === 0) {
+          return this.editor.chain().command(clearInvisible).liftListItem(this.name).run()
+        }
+        return this.editor.commands.splitListItem(this.name)
       },
       Tab: () => this.editor.commands.sinkListItem(this.name),
       'Shift-Tab': () => this.editor.commands.liftListItem(this.name),

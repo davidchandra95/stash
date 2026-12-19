@@ -67,7 +67,7 @@ export const taskStatuses: { id: TaskStatus; label: string }[] = [
   { id: 'todo', label: 'To do' },
   { id: 'doing', label: 'Doing' },
   { id: 'done', label: 'Done' },
-  { id: 'cancelled', label: 'Cancelled' },
+  { id: 'cancelled', label: "Won't do" },
 ]
 export const priorities: { id: Priority; label: string }[] = [
   { id: 0, label: 'None' },
@@ -88,7 +88,7 @@ export const isOpenProject = (project: Project) =>
 export function today(now = new Date()) {
   return dayAt(now.getTime())
 }
-const dayNumber = (date: string) => calendarDate('1970-01-01').until(calendarDate(date)).days
+export const dayNumber = (date: string) => calendarDate('1970-01-01').until(calendarDate(date)).days
 
 export const daysBetween = (from: string, to: string) => dayNumber(to) - dayNumber(from)
 

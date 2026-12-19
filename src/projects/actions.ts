@@ -1,19 +1,49 @@
 import { nextOccurrence, repeatAnchor, shiftSchedule } from './repeat'
 import { reopenChecklist, type ChecklistItem } from './checklist'
-import { addDays, dayAt, effectiveDueDate, schedulePatch, type TaskSchedule } from './schedule'
+import {
+  addDays,
+  dayAt,
+  effectiveDueDate,
+  resolveWallTime,
+  schedulePatch,
+  type TaskSchedule,
+} from './schedule'
 import { newId, projectStore } from './store'
 import {
   bySort,
+  dayNumber,
   daysBetween,
   formatDate,
   sortBetween,
+  today,
   type Project,
   type Task,
   type TaskStatus,
 } from './model'
 
+export interface ProjectNotice {
+  message: string
+  /** Optional highlighted segment (e.g. target date) rendered with underline emphasis. */
+  emphasis?: string
+  undo?: () => void
+}
+
 /** Shows an undo notice; the app supplies it. */
-export type Notify = (notice: { message: string; undo?: () => void } | null) => void
+export type Notify = (notice: ProjectNotice | null) => void
+
+const weekdayLong = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' })
+
+/** Formats a YYYY-MM-DD date naturally for timeline toasts ("Today", "Tomorrow", "Saturday", or "Dec 15"). */
+export function formatTimelineDay(date: string, current = today()): string {
+  const diff = daysBetween(current, date)
+  if (diff === 0) return 'Today'
+  if (diff === 1) return 'Tomorrow'
+  if (diff === -1) return 'Yesterday'
+  if (diff >= 2 && diff <= 6) {
+    return weekdayLong.format(new Date(dayNumber(date) * 86_400_000))
+  }
+  return formatDate(date, current)
+}
 
 // Failures are shown from the store's saveError, so callers don't handle them.
 const save = (changes: Parameters<typeof projectStore.save>[0]) =>
@@ -183,6 +213,55 @@ export function createInboxTasks(rows: { title: string; done: boolean; doing?: b
   save({ tasks })
   return tasks
 }
+/** Creates multiple structured tasks (e.g. from Ramble) in one save, preserving order per project. */
+export function createRambleTasks(
+  rows: {
+    title: string
+    description?: string
+    projectId: string | null
+    dueDate?: string | null
+    dueTime?: string | null
+    priority?: Task['priority']
+    tags?: string[]
+  }[],
+  notify?: Notify,
+): Task[] {
+  const valid = rows.filter((row) => row.title.trim())
+  if (!valid.length) return []
+  const existing = live().tasks
+  const firstByProject = new Map<string | null, number | undefined>()
+  const prevByProject = new Map<string | null, number | undefined>()
+  const tasks = valid.map((row) => {
+    const pid = row.projectId ?? null
+    if (!firstByProject.has(pid)) {
+      const first = existing.filter((t) => t.projectId === pid && t.status === 'todo').sort(bySort)[0]
+      firstByProject.set(pid, first?.sort)
+    }
+    const sort = sortBetween(prevByProject.get(pid), firstByProject.get(pid))
+    prevByProject.set(pid, sort)
+    const dueDate = row.dueDate ?? null
+    const dueTime = dueDate ? (row.dueTime ?? null) : null
+    return {
+      ...buildTask(pid, row.title, {
+        description: row.description?.trim() ?? '',
+        dueDate,
+        dueTime,
+        priority: row.priority ?? 0,
+        tags: row.tags?.length ? row.tags : undefined,
+      }),
+      sort,
+    }
+  })
+  save({ tasks })
+  notify?.({
+    message: tasks.length === 1 ? `Added “${tasks[0].title}”` : `Added ${tasks.length} tasks`,
+    undo: () => {
+      const at = Date.now()
+      save({ tasks: tasks.map((task) => ({ ...latest(task), deletedAt: at })) })
+    },
+  })
+  return tasks
+}
 export async function createTaskConfirmed(...args: Parameters<typeof buildTask>): Promise<Task> {
   const task = buildTask(...args)
   await projectStore.save({ tasks: [task] })
@@ -198,6 +277,149 @@ export function moveTask(task: Task, projectId: string | null) {
 /** Places `task` between two neighbours in its group. */
 export function reorderTask(task: Task, before?: Task, after?: Task) {
   updateTask(task, { sort: sortBetween(before?.sort, after?.sort) })
+}
+
+/** Updates a task's start or due date manually and emits a timeline toast with Undo. */
+export function updateTaskDate(
+  task: Task,
+  field: 'startDate' | 'dueDate',
+  nextDate: string | null,
+  notify?: Notify,
+) {
+  const original = latest(task)
+  const prevValue = field === 'dueDate' ? effectiveDueDate(original) : original[field]
+  if (prevValue === nextDate) return
+  updateTask(original, { [field]: nextDate })
+  const label =
+    field === 'startDate'
+      ? nextDate
+        ? 'Start date updated to'
+        : 'Start date cleared'
+      : nextDate
+        ? 'Date updated to'
+        : 'Date cleared'
+  notify?.({
+    message: label,
+    emphasis: nextDate ? formatTimelineDay(nextDate) : undefined,
+    undo: () => {
+      const current = latest(original)
+      save({
+        tasks: [
+          {
+            ...current,
+            startDate: original.startDate,
+            dueDate: original.dueDate,
+            dueTime: original.dueTime,
+            dueLinked: original.dueLinked ?? false,
+          },
+        ],
+      })
+    },
+  })
+}
+
+/** Applies a SmartDatePicker date/time/range selection to a task in the given IANA zone. */
+export function applyTaskScheduleChange(
+  task: Task,
+  next: { date: string | null; time: string | null; endTime?: string | null },
+  zone: string,
+  notify?: Notify,
+) {
+  if (!next.date) {
+    if (task.schedule || task.dueTime) {
+      updateTask(task, {
+        schedule: null,
+        dueDate: null,
+        dueTime: null,
+        dueLinked: false,
+      })
+      notify?.({ message: 'Date cleared' })
+    } else {
+      updateTaskDate(task, 'dueDate', null, notify)
+    }
+    return
+  }
+  if (next.time) {
+    try {
+      const start = resolveWallTime(next.date, next.time, zone)
+      let schedule: TaskSchedule
+      if (next.endTime) {
+        const endDate = next.endTime <= next.time ? addDays(next.date, 1) : next.date
+        schedule = {
+          kind: 'range',
+          start,
+          end: resolveWallTime(endDate, next.endTime, zone),
+          timeZone: zone,
+        }
+      } else {
+        schedule = { kind: 'point', start, timeZone: zone }
+      }
+      updateTask(task, {
+        schedule,
+        dueLinked: true,
+        dueDate: null,
+        dueTime: null,
+      })
+    } catch {
+      updateTask(task, { dueDate: next.date, dueTime: next.time, schedule: null, dueLinked: false })
+    }
+    return
+  }
+  // Date only (All day)
+  if (task.schedule || task.dueTime) {
+    updateTask(task, {
+      schedule: null,
+      dueLinked: false,
+      dueDate: next.date,
+      dueTime: null,
+    })
+  } else {
+    updateTaskDate(task, 'dueDate', next.date, notify)
+  }
+}
+
+/** Reschedules a task to a target day (e.g. via drag-and-drop in Today / Next 7 Days) with Undo. */
+export function rescheduleTask(
+  task: Task,
+  nextDate: string,
+  sort?: number,
+  notify?: Notify,
+) {
+  const original = latest(task)
+  const prevDue = effectiveDueDate(original)
+  const patch: Partial<Task> = {}
+  if (sort !== undefined) patch.sort = sort
+  if (prevDue !== nextDate) {
+    if (original.schedule && original.dueLinked) {
+      const delta = prevDue ? daysBetween(prevDue, nextDate) : 0
+      patch.schedule = shiftSchedule(original.schedule, delta)
+    } else {
+      patch.dueDate = nextDate
+      patch.dueLinked = false
+    }
+  }
+  updateTask(original, patch)
+  if (prevDue !== nextDate) {
+    notify?.({
+      message: 'Date updated to',
+      emphasis: formatTimelineDay(nextDate),
+      undo: () => {
+        const current = latest(original)
+        save({
+          tasks: [
+            {
+              ...current,
+              dueDate: original.dueDate,
+              dueTime: original.dueTime,
+              dueLinked: original.dueLinked ?? false,
+              schedule: original.schedule ?? null,
+              sort: original.sort,
+            },
+          ],
+        })
+      },
+    })
+  }
 }
 export function deleteTask(task: Task, notify: Notify) {
   const original = latest(task)
@@ -274,8 +496,15 @@ export async function saveTaskSchedule(task: Task, schedule: TaskSchedule | null
   await projectStore.save({ tasks: [{ ...original, ...patch }] })
   const saved = latest(task)
   if (JSON.stringify(saved.schedule) !== JSON.stringify(patch.schedule)) return
+  const day =
+    schedule?.kind === 'allDay'
+      ? schedule.start
+      : schedule
+        ? dayAt(schedule.start, schedule.timeZone)
+        : null
   notify?.({
-    message: `Scheduled “${saved.title}”`,
+    message: day ? 'Schedule updated to' : 'Schedule cleared',
+    emphasis: day ? formatTimelineDay(day) : undefined,
     undo: () => {
       const current = latest(task)
       if (
@@ -306,7 +535,8 @@ export async function moveDueMarker(task: Task, date: string, notify?: Notify) {
   const original = latest(task)
   await projectStore.save({ tasks: [{ ...original, dueDate: date, dueLinked: false }] })
   notify?.({
-    message: `Moved deadline for “${original.title}”`,
+    message: 'Date updated to',
+    emphasis: formatTimelineDay(date),
     undo: () => {
       const current = latest(task)
       if (current.dueDate !== date || current.dueLinked) return

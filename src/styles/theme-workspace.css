@@ -13,12 +13,6 @@
   --text-selection: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
-/* Dense product type on desktop only; Android keeps its touch sizes. */
-:root[data-ui='workspace']:not([data-platform='mobile']) {
-  --text-md: 13px;
-  --leading: 18px;
-}
-
 :root[data-ui='workspace']:not([data-theme='dark']) {
   --base-window: #eef0f4;
   --base-sidebar: #eef0f4;
@@ -140,14 +134,14 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
-:root[data-ui='workspace'] .notice {
+:root[data-ui='workspace'] .notice:not(.is-toast) {
   background: var(--bg-notice);
   color: var(--on-notice);
 }
 :root[data-ui='workspace'] .notice[role='alert'] > span:first-child {
   color: #fca5a5;
 }
-:root[data-ui='workspace'] .notice .btn {
+:root[data-ui='workspace'] .notice:not(.is-toast) .btn {
   background: transparent;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5);
   color: var(--on-notice);

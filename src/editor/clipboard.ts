@@ -36,7 +36,32 @@ export function safeHTML(html: string) {
   return template.innerHTML
 }
 export function markdownHTML(text: string) {
-  return safeHTML(marked.parse(text, { async: false, breaks: false }) as string)
+  return safeHTML(marked.parse(text, { async: false, breaks: true }) as string)
+}
+
+function tsvTableContent(text: string): JSONContent | null {
+  const lines = text.replace(/(?:\r\n|\r|\n)$/, '').split(/\r\n?|\n/)
+  if (!lines.some((line) => line.includes('\t'))) return null
+  const rows = lines.map((line) => line.split('\t'))
+  const cols = Math.max(...rows.map((row) => row.length))
+  return {
+    type: 'doc',
+    content: [
+      {
+        type: 'table',
+        content: rows.map((cells) => ({
+          type: 'tableRow',
+          content: Array.from({ length: cols }, (_, index) => {
+            const cell = cells[index] ?? ''
+            return {
+              type: 'tableCell',
+              content: [{ type: 'paragraph', content: cell ? [{ type: 'text', text: cell }] : [] }],
+            }
+          }),
+        })),
+      },
+    ],
+  }
 }
 
 export function parseClipboardContent(
@@ -127,12 +152,16 @@ export const Clipboard = Extension.create({
                   fallbackTitle: 'Untitled note',
                 },
               })
+            } else if (editor.isActive('table') && !html && text.includes('\t')) {
+              const tsv = tsvTableContent(text)
+              if (tsv) insertPastedContent(editor, tsv, event)
             } else
               insertPastedContent(
                 editor,
                 parseClipboardContent(text, html, editor.options.extensions, (source) =>
                   normalizeContent(markdownHTML(source), editor.options.extensions),
                 ),
+                event,
               )
             view.dispatch(closeHistory(view.state.tr))
             return true

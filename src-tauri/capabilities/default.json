@@ -3,7 +3,8 @@
   "description": "Shared Stash library window",
   "windows": [
     "main",
-    "note-*"
+    "note-*",
+    "tray-popover"
   ],
   "permissions": [
     "dialog:allow-open",

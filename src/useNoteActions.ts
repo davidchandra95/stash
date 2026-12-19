@@ -29,10 +29,16 @@ export function useNoteActions(beforeUpdate?: (id?: string, patch?: Partial<Note
         : notebooks.find((book) => book.id === appearance.defaultNotebookId)?.id
     const notebookId =
       requestedNotebookId ?? (view.startsWith('book:') ? view.slice(5) : fallbackId)
-    const tags = !requestedNotebookId && view.startsWith('tag:') ? [view.slice(4)] : []
-    // Like a tag page, a status page starts its new notes with that status.
+    const viewTags = !requestedNotebookId && view.startsWith('tag:') ? [view.slice(4)] : []
+    const defaultTag = appearance.defaultNoteTag.trim()
+    const tags = [...new Set([...viewTags, ...(defaultTag ? [defaultTag] : [])])]
+    // Like a tag page, a status page starts its new notes with that status; otherwise use the default.
     const statusView = !requestedNotebookId && view.startsWith('status:') ? view.slice(7) : ''
-    const status = isNoteStatus(statusView) ? statusView : null
+    const status = isNoteStatus(statusView)
+      ? statusView
+      : isNoteStatus(appearance.defaultNoteStatus)
+        ? appearance.defaultNoteStatus
+        : null
     const text = tagFooter(tags)
     const note: Note = {
       id: crypto.randomUUID(),

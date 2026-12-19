@@ -4,15 +4,20 @@ import { addPluginListener, invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { noteWindowId } from '../noteWindow'
+import { isTrayPopover } from '../trayWindow'
+import { habitStore } from '../habits/store'
+import { projectStore } from '../projects/store'
 import { LibraryStore, type LibraryChange, type LibraryState } from './library'
 const native = isTauri()
-// A note window reads the library without recovering or refreshing it, and never saves settings.
+// Secondary windows read the library without recovering or refreshing it, and never save settings.
 const noteWindow = noteWindowId() !== null
+const trayPopover = isTrayPopover()
+const secondaryWindow = noteWindow || trayPopover
 export const library = new LibraryStore(
   native
     ? {
         command: (name, args) => invoke(name, args),
-        open: () => invoke(noteWindow ? 'window_library' : 'open_library'),
+        open: () => invoke(secondaryWindow ? 'window_library' : 'open_library'),
         load: (id) => invoke('load_note', { id }),
         saveNote: (input) => invoke('save_note', { input }),
         savePreferences: (input) => invoke('save_preferences', { input }),
@@ -22,7 +27,7 @@ export const library = new LibraryStore(
       }
     : null,
 )
-if (noteWindow) library.followPreferences()
+if (secondaryWindow) library.followPreferences()
 let started = false
 function start() {
   if (started) return
@@ -52,9 +57,15 @@ function start() {
               .applyChange(payload)
               .catch((error) => console.error('Could not apply a change from another window', error))
         })
+        await listen<string>('projects-changed', ({ payload }) => {
+          if (payload !== label) void projectStore.refresh()
+        })
+        await listen<string>('habits-changed', ({ payload }) => {
+          if (payload !== label) void habitStore.refresh()
+        })
         await listen('quit-cancelled', () => library.quitCancelled())
         if (noteWindow) await listen('flush-before-close', () => void library.closeWindow())
-        await invoke('frontend_ready')
+        if (!trayPopover) await invoke('frontend_ready')
       }
       await library.open()
       await library.refreshSyncStatus()

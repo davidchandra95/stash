@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it } from 'vitest'
-import { holdDragCursor, useDragCursor } from './dragCursor'
+import { holdDragCursor, holdResizeCursor, useDragCursor } from './dragCursor'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const holding = () => document.documentElement.hasAttribute('data-drag-cursor')
@@ -32,4 +32,16 @@ it('follows the active state and releases on unmount', async () => {
   await act(async () => root.render(<Holder active />))
   await act(async () => root.unmount())
   expect(holding()).toBe(false)
+})
+
+it('holds and restores the diagonal resize cursor', () => {
+  const nwse = holdResizeCursor('nwse')
+  expect(document.documentElement.getAttribute('data-resize-cursor')).toBe('nwse')
+  const nesw = holdResizeCursor('nesw')
+  expect(document.documentElement.getAttribute('data-resize-cursor')).toBe('nesw')
+  nesw()
+  nesw()
+  expect(document.documentElement.getAttribute('data-resize-cursor')).toBe('nwse')
+  nwse()
+  expect(document.documentElement.hasAttribute('data-resize-cursor')).toBe(false)
 })

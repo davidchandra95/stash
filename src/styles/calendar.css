@@ -133,6 +133,12 @@
 .calendar-board-cell.is-outside {
   background: var(--fill-1);
 }
+.calendar-board-cell.is-drop-target {
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-content));
+}
+.calendar-board-cell.is-outside.is-drop-target {
+  background: color-mix(in srgb, var(--accent) 10%, var(--fill-1));
+}
 .calendar-board-day {
   position: absolute;
   z-index: 1;
@@ -184,8 +190,23 @@
 .calendar-board-week .calendar-complete {
   padding: 3px var(--space-1);
 }
-.calendar-board-week .calendar-ghost {
-  margin: 32px var(--space-1) var(--space-1);
+.calendar-board-ghost {
+  --item-tint: 20%;
+  pointer-events: none;
+  border-color: color-mix(in srgb, var(--item-color) 42%, var(--bg-content));
+  z-index: 2;
+}
+.calendar-board-ghost .calendar-complete {
+  cursor: default;
+}
+.calendar-board-ghost .calendar-item-open {
+  cursor: default;
+}
+.calendar-board-ghost.is-draft {
+  --item-color: var(--accent);
+  --item-tint: 14%;
+  border-style: dashed;
+  color: var(--accent-text);
 }
 .calendar-year {
   display: grid;
@@ -1217,4 +1238,101 @@ html[data-platform='mobile'] .calendar-all-day-add svg {
 }
 .schedule-fields .date-field svg {
   display: none;
+}
+
+/* ───────── Side-by-side split calendar ───────── */
+
+.task-calendar.is-split {
+  min-width: 0;
+}
+.calendar-toolbar.is-compact {
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+  min-height: 52px;
+  padding: var(--space-3) var(--space-4);
+}
+.calendar-toolbar.is-compact .calendar-range.is-split-title {
+  min-width: 0;
+  overflow: hidden;
+  padding-inline: var(--space-2);
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+.calendar-toolbar.is-compact .pane-spacer {
+  min-width: var(--space-2);
+}
+.calendar-toolbar.is-compact .calendar-split-add {
+  flex: none;
+  width: var(--control);
+  height: var(--control);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  color: var(--text);
+}
+.calendar-toolbar.is-compact .calendar-view-trigger.btn-plain {
+  flex: none;
+  height: var(--control);
+  padding-inline: var(--space-3);
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+.calendar-toolbar.is-compact .calendar-navigation {
+  flex: none;
+}
+.calendar-toolbar.is-compact .calendar-navigation > .icon-btn {
+  width: var(--control-sm);
+  height: var(--control);
+}
+.calendar-toolbar.is-compact .calendar-navigation > .btn {
+  height: var(--control);
+  padding-inline: var(--space-3);
+  font-size: var(--text-sm);
+}
+.task-calendar.is-split .calendar-grid {
+  min-width: calc(52px + var(--calendar-days) * 96px);
+}
+.task-calendar.is-split.is-single-day .calendar-grid {
+  min-width: 0;
+}
+.task-calendar.is-split .calendar-item {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.task-calendar.is-split .calendar-board {
+  min-width: 420px;
+}
+.task-calendar.is-split .calendar-year {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: none;
+  grid-auto-rows: 220px;
+  min-width: 0;
+  height: auto;
+  padding: var(--space-4);
+  gap: var(--space-5);
+}
+.task-calendar.is-split .calendar-agenda {
+  padding: var(--space-4);
+}
+.task-calendar.is-split.is-single-day .calendar-day-headings button {
+  justify-content: flex-start;
+  padding-left: var(--space-3);
+  gap: var(--space-2);
+}
+.task-calendar.is-split.is-single-day .calendar-day-headings .is-today strong {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding-inline: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--text-sm);
+}
+@media (max-width: 1120px) {
+  .calendar-toolbar.is-compact .calendar-navigation > .btn {
+    padding-inline: var(--space-2);
+  }
 }

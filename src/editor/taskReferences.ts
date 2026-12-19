@@ -8,7 +8,7 @@ import { platform } from '../platform'
 import { attachDomTooltip } from '../components/AppTooltip'
 import { noteLinkContext, validNoteId } from './noteReferences'
 import { projectStore } from '../projects/store'
-import { createInboxTasks, toggleTask } from '../projects/actions'
+import { createInboxTasks, toggleTask, toggleTaskDoing } from '../projects/actions'
 import { dueState, formatTaskTiming, priorities, type Task } from '../projects/model'
 import { hasUpcomingReminder } from '../projects/reminders'
 import { formatRepeat } from '../projects/repeat'
@@ -77,7 +77,7 @@ export interface TaskSource {
   to: number
   title: string
   /** The checklist item this replaces entirely; its box gives way to the mention's. */
-  item: { pos: number; checked: boolean } | null
+  item: { pos: number; checked: boolean; doing: boolean } | null
 }
 /**
  * The text a selection would turn into tasks, one per line. A caret stands for its whole
@@ -114,7 +114,14 @@ export function taskSources(doc: DocumentNode, selection: Selection, mention: No
       from: trimmedFrom,
       to: trimmedTo,
       title,
-      item: checklist && whole ? { pos: $start.before(-1), checked: parent.attrs.checked } : null,
+      item:
+        checklist && whole
+          ? {
+              pos: $start.before(-1),
+              checked: Boolean(parent.attrs.checked),
+              doing: Boolean(parent.attrs.doing),
+            }
+          : null,
     })
     return false
   })
@@ -199,7 +206,11 @@ export const TaskReference = Node.create({
           if (!sources.length) return false
           if (!dispatch) return true
           const tasks = createInboxTasks(
-            sources.map(({ title, item }) => ({ title, done: !!item?.checked })),
+            sources.map(({ title, item }) => ({
+              title,
+              done: !!item?.checked,
+              doing: !!item?.doing,
+            })),
           )
           closeHistory(tr)
           // Back to front, so earlier positions stay valid.
@@ -213,6 +224,7 @@ export const TaskReference = Node.create({
                 ...tr.doc.nodeAt(item.pos)!.attrs,
                 kind: 'bullet',
                 checked: false,
+                doing: false,
               })
           })
           const last = sources[sources.length - 1]
@@ -271,7 +283,10 @@ export const TaskReference = Node.create({
         dom.dataset.status = missing ? 'missing' : (task?.status ?? 'todo')
         check.className = `task-check is-${task?.status ?? 'todo'}`
         check.disabled = !task || missing || !editor.isEditable
-        check.setAttribute('aria-checked', String(task?.status === 'done'))
+        check.setAttribute(
+          'aria-checked',
+          task?.status === 'done' ? 'true' : task?.status === 'doing' ? 'mixed' : 'false',
+        )
         check.setAttribute('aria-label', `${task?.status === 'done' ? 'Reopen' : 'Complete'} “${label}”`)
         check.innerHTML = task?.status === 'done' ? checkIcon : ''
         title.textContent = label
@@ -371,7 +386,10 @@ export const TaskReference = Node.create({
       check.onclick = (event) => {
         event.preventDefault()
         const { task } = findTask(current.attrs.taskId)
-        if (task && task.deletedAt === null) toggleTask(task)
+        if (task && task.deletedAt === null) {
+          if (event.shiftKey) toggleTaskDoing(task)
+          else toggleTask(task)
+        }
       }
       const open = () => {
         const { task } = findTask(current.attrs.taskId)

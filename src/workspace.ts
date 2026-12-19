@@ -53,6 +53,8 @@ export type WorkspacePreferences = {
   paneWidths?: PaneWidths
   contentsWidth?: number
   taskDetailWidth?: number
+  calendarSplit?: boolean
+  calendarSplitWidth?: number
   tabs: SavedTab[]
   activeTabId: string | null
   split?: SavedSplit

@@ -1,3 +1,4 @@
+import { listen } from '@tauri-apps/api/event'
 import { useDictation } from '../dictation/useDictation'
 import { startVersionHistory } from '../history/versions'
 import { habitStore, useHabits } from '../habits/store'
@@ -13,6 +14,7 @@ import {
   densities,
   layoutNames,
   layouts,
+  uiTextSizes,
   useDocumentTheme,
   useSystemAccent,
 } from '../appearance'
@@ -38,7 +40,7 @@ import { focusDocument } from '../useShortcuts'
 import { captureLayout } from '../layoutMotion'
 import { pdfStore, usePdfs } from '../pdf/store'
 import { useTaskReminders } from '../projects/reminderService'
-import { setRepeatNotify } from '../projects/actions'
+import { setRepeatNotify, type ProjectNotice } from '../projects/actions'
 import { projectStore, useProjects } from '../projects/store'
 import type { Project } from '../projects/model'
 import { taskLink } from '../editor/taskReferences'
@@ -93,6 +95,7 @@ import {
   Columns2,
   Palette,
   Rows3,
+  Type,
   PanelLeft,
 } from '../icons'
 import {
@@ -118,12 +121,14 @@ import {
   noteStatusLabel,
   type ColorMode,
   type Density,
+  type UiTextSize,
   type Note,
   type NoteStatus,
   type View,
 } from '../model'
 import { useLibrarySelector, library as libraryStore } from '../storage/useLibrary'
 import { canOpenNoteWindow, openNoteWindow } from '../noteWindow'
+import { setTrayVisible, supportsMenuBarIcon, type TrayNavigateTarget } from '../trayWindow'
 import { appearanceVariables } from '../appearanceVariables'
 
 // Shared so views that read pdfPreferences without a PDF open see a stable value.
@@ -198,7 +203,7 @@ export function useAppController() {
   const [query, setQuery] = useState('')
   const filterInput = useRef<HTMLInputElement>(null)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
-  const [settingsCategory, setSettingsCategory] = useState<'appearance' | 'sync'>('appearance')
+  const [settingsCategory, setSettingsCategory] = useState<'appearance' | 'editor' | 'sync'>('appearance')
   useEffect(() => {
     if (!appearanceOpen) setSettingsCategory('appearance')
   }, [appearanceOpen])
@@ -371,6 +376,8 @@ export function useAppController() {
   projectViewRef.current = projectView
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
   const [projectLayout, setProjectLayout] = useState<'list' | 'board'>('list')
+  const calendarSplit = !!library.workspace?.calendarSplit
+  const setCalendarSplit = (open: boolean) => libraryStore.setCalendarSplit(open)
   const [projectEditing, setProjectEditing] = useState<Project | 'new' | null>(null)
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null)
   const [filterEditing, setFilterEditing] = useState<TaskFilter | 'new' | null>(null)
@@ -379,9 +386,7 @@ export function useAppController() {
     if (deleteTaskFilter(filter, setProjectNotice) && projectViewRef.current === filterView(filter))
       openProject('tasks:today')
   }
-  const [projectNotice, setProjectNotice] = useState<{ message: string; undo?: () => void } | null>(
-    null,
-  )
+  const [projectNotice, setProjectNotice] = useState<ProjectNotice | null>(null)
   useEffect(() => setRepeatNotify(setProjectNotice), [])
   const openProject = (id: string) => {
     setProjectView(id)
@@ -397,6 +402,12 @@ export function useAppController() {
     setFocus(false)
   }
   useTaskReminders(projects.ready, openTask)
+  useEffect(() => {
+    if (!library.ready || !supportsMenuBarIcon()) return
+    void setTrayVisible(appearance.showMenuBarIcon).catch((error) =>
+      console.error('Could not update menu bar icon visibility', error),
+    )
+  }, [library.ready, appearance.showMenuBarIcon])
   const copyTaskLink = (id: string) => {
     const text = taskLink(id)
     void (isTauri() ? writeText(text) : navigator.clipboard.writeText(text)).catch((error) =>
@@ -427,6 +438,67 @@ export function useAppController() {
       }
     },
   })
+  const trayHandlers = useRef({
+    navigate: (_target: TrayNavigateTarget) => {},
+    hidePref: () => {},
+  })
+  trayHandlers.current = {
+    navigate: (target) => {
+      switch (target.kind) {
+        case 'settings':
+          setSettingsCategory('appearance')
+          setAppearanceOpen(true)
+          break
+        case 'today':
+          openProject('tasks:today')
+          break
+        case 'habits':
+          openProject('habits')
+          break
+        case 'task':
+          openTask(target.id)
+          break
+        case 'notes':
+          setProjectView(null)
+          break
+        case 'note':
+          setProjectView(null)
+          workspace.open(target.id, true)
+          break
+        case 'show':
+          break
+      }
+    },
+    hidePref: () => {
+      libraryStore.setAppearance({
+        ...libraryStore.getSnapshot().appearance,
+        showMenuBarIcon: false,
+      })
+    },
+  }
+  useEffect(() => {
+    if (!supportsMenuBarIcon()) return
+    let active = true
+    const cleanups: (() => void)[] = []
+    void (async () => {
+      const unlistenNav = await listen<TrayNavigateTarget>('tray-navigate', ({ payload }) => {
+        trayHandlers.current.navigate(payload)
+      })
+      const unlistenHide = await listen('tray-hide-preference', () => {
+        trayHandlers.current.hidePref()
+      })
+      if (active) {
+        cleanups.push(unlistenNav, unlistenHide)
+      } else {
+        unlistenNav()
+        unlistenHide()
+      }
+    })()
+    return () => {
+      active = false
+      cleanups.forEach((fn) => fn())
+    }
+  }, [])
   const contentsResize = useContentsResize({
     workspaceRef: editorWorkspaceRef,
     paintTargetRef: appRef,
@@ -1412,6 +1484,14 @@ export function useAppController() {
       checked: appearance.density === density,
       run: () => setAppearance({ ...appearance, density }),
     })),
+    ...(Object.entries(uiTextSizes) as [UiTextSize, string][]).map(([uiTextSize, name]) => ({
+      id: `ui-text-size-${uiTextSize}`,
+      label: `Interface text: ${name}`,
+      keywords: 'interface text font size scale small default large',
+      icon: Type,
+      checked: appearance.uiTextSize === uiTextSize,
+      run: () => setAppearance({ ...appearance, uiTextSize }),
+    })),
     ...(Object.entries(colorModes) as [ColorMode, string][]).map(([mode, name]) => ({
       id: `appearance-${mode}`,
       label: `Appearance: ${name}`,
@@ -1582,6 +1662,8 @@ export function useAppController() {
     setSelectedTaskId,
     projectLayout,
     setProjectLayout,
+    calendarSplit,
+    setCalendarSplit,
     projectEditing,
     setProjectEditing,
     projectToDelete,

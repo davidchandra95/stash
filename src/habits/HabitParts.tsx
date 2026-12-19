@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import * as Popover from '@radix-ui/react-popover'
+import { useState, type CSSProperties } from 'react'
+import AppTooltip from '../components/AppTooltip'
 import { Check } from '../icons'
-import { formatDate, today } from '../projects/model'
+import { today } from '../projects/model'
 import { notebookColorValue } from '../notebookColors'
-import { checkinOf, setCheckin } from './actions'
-import { maxCheckinNote, weekdayLabel, weekdayOf, type Habit, type HabitCheckin, type HabitFrequency } from './model'
+import { setCheckin } from './actions'
+import { weekdayLabel, weekdayOf, type Habit, type HabitCheckin, type HabitFrequency } from './model'
 
 const longDay = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
 /** "Tue, Nov 3" */
@@ -14,9 +14,8 @@ export const habitColor = (habit: Pick<Habit, 'color'>) =>
   ({ '--habit': notebookColorValue(habit.color) ?? 'var(--accent)' }) as CSSProperties
 
 /**
- * One day of one habit. Clicking a day that isn't done checks it off and opens its note, so a
- * note like "Read chapter 3" is one click and some typing away; Escape or clicking elsewhere
- * keeps the check-in. Clicking a done day opens the note with Mark not done.
+ * One day of one habit. Clicking toggles the check-in directly (no intrusive popup) and notifies
+ * `onSelect` so the inline Habit Log can target that date.
  */
 export function HabitDay({
   habit,
@@ -25,6 +24,8 @@ export function HabitDay({
   due,
   disabled,
   label,
+  selected,
+  onSelect,
 }: {
   habit: Habit
   date: string
@@ -33,105 +34,88 @@ export function HabitDay({
   disabled: boolean
   /** Visible text inside the cell, such as the day number in a month. */
   label?: string
+  selected?: boolean
+  onSelect?: (date: string) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [draft, setDraft] = useState(checkin?.note ?? '')
-  const noteRef = useRef<HTMLTextAreaElement>(null)
   const future = date > today()
   const done = !!checkin?.done
   const note = checkin?.note ?? ''
-  useEffect(() => {
-    if (!open) setDraft(note)
-  }, [note, open])
-  const commit = () => {
-    const latest = checkinOf(habit.id, date)
-    if (draft !== (latest?.note ?? '')) setCheckin(habit, date, { note: draft })
-  }
   const name = `${habit.name}, ${formatDay(date)}${done ? ', done' : ''}${note.trim() ? ', has a note' : ''}`
   return (
-    <Popover.Root
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) commit()
-        setOpen(next)
+    <button
+      type="button"
+      className={[
+        'habit-day',
+        done && 'is-done',
+        !due && 'is-off',
+        date === today() && 'is-today',
+        selected && 'is-selected',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      style={habitColor(habit)}
+      aria-label={name}
+      aria-pressed={done}
+      disabled={disabled || future}
+      onClick={(event) => {
+        event.stopPropagation()
+        setCheckin(habit, date, { done: !done })
+        onSelect?.(date)
       }}
     >
-      <Popover.Trigger asChild>
-        <button
-          type="button"
-          className={`habit-day${done ? ' is-done' : ''}${due ? '' : ' is-off'}${date === today() ? ' is-today' : ''}`}
-          style={habitColor(habit)}
-          aria-label={name}
-          aria-pressed={done}
-          disabled={disabled || future}
-          onClick={() => {
-            if (!done) setCheckin(habit, date, { done: true })
-          }}
-        >
-          {label !== undefined ? <span className="habit-day-number">{label}</span> : done && <Check aria-hidden="true" />}
-          {note.trim() && <span className="habit-day-note" aria-hidden="true" />}
-        </button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          className="popover habit-checkin"
-          side="bottom"
-          align="center"
-          sideOffset={6}
-          collisionPadding={8}
-          aria-label={`${habit.name} on ${formatDay(date)}`}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault()
-            noteRef.current?.focus()
-          }}
-        >
-          <div className="habit-checkin-header">
-            <span className="habit-checkin-title">{habit.name}</span>
-            <span className="habit-checkin-date">{formatDate(date)}</span>
-          </div>
-          <textarea
-            ref={noteRef}
-            className="field habit-checkin-note"
-            aria-label="Check-in note"
-            placeholder={done ? 'Add a note, like what you read' : 'Add a note'}
-            rows={3}
-            maxLength={maxCheckinNote}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                event.preventDefault()
-                commit()
-                setOpen(false)
-              }
-            }}
-          />
-          <div className="habit-checkin-footer">
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                commit()
-                setCheckin(habit, date, { done: !done })
-                setOpen(false)
-              }}
-            >
-              {done ? 'Mark not done' : 'Mark done'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              onClick={() => {
-                commit()
-                setOpen(false)
-              }}
-            >
-              Done
-            </button>
-          </div>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+      {label !== undefined ? (
+        <span className="habit-day-number">{label}</span>
+      ) : (
+        done && <Check aria-hidden="true" />
+      )}
+      {note.trim() && <span className="habit-day-note" aria-hidden="true" />}
+    </button>
+  )
+}
+
+const dailyRingCircumference = 2 * Math.PI * 8
+
+/** Daily completion ring for a column in the 7-day Habits header (inspired by TickTick). */
+export function DailyProgressRing({
+  done,
+  total,
+  date,
+}: {
+  done: number
+  total: number
+  date: string
+}) {
+  const complete = total > 0 && done >= total
+  const ratio = total > 0 ? Math.min(1, done / total) : 0
+  const tip =
+    total > 0
+      ? `${done} of ${total} habits done · ${formatDay(date)}`
+      : `No habits due · ${formatDay(date)}`
+  return (
+    <AppTooltip label={tip}>
+      <span
+        className={`habit-daily-ring${complete ? ' is-complete' : ''}${total === 0 ? ' is-empty' : ''}`}
+        role="img"
+        aria-label={tip}
+      >
+        {complete ? (
+          <Check aria-hidden="true" />
+        ) : (
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <circle className="habit-daily-ring-track" cx="10" cy="10" r="8" />
+            {ratio > 0 && (
+              <circle
+                className="habit-daily-ring-value"
+                cx="10"
+                cy="10"
+                r="8"
+                strokeDasharray={`${ratio * dailyRingCircumference} ${dailyRingCircumference}`}
+              />
+            )}
+          </svg>
+        )}
+      </span>
+    </AppTooltip>
   )
 }
 

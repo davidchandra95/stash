@@ -11,6 +11,7 @@ import * as Dropdown from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
 import CalendarOptions, { readCalendarOptions } from './CalendarOptions'
 import CalendarDraft from './CalendarDraft'
+import { useCalendarSplit, type CalendarDropTarget } from './CalendarSplit'
 import { CalendarAgenda, CalendarBoard, CalendarYear } from './CalendarViews'
 import {
   Calendar,
@@ -18,6 +19,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Ellipsis,
   Flag,
   Minus,
   Plus,
@@ -26,7 +28,10 @@ import AppTooltip from '../components/AppTooltip'
 import CalendarViewSheet from '../mobile/CalendarViewSheet'
 import { DateCalendar } from '../components/DateField'
 import { notebookColorValue } from '../notebookColors'
-import { moveDueMarker, saveTaskSchedule, toggleTask, type Notify } from './actions'
+import { holdDragCursor } from '../dragCursor'
+import { library } from '../storage/useLibrary'
+import { moveDueMarker, saveTaskSchedule, toggleTask, toggleTaskDoing, type Notify } from './actions'
+import { createTaskDragGhost, type TaskDragGhost } from './taskDrag'
 import {
   allDayBars,
   calendarItems,
@@ -66,6 +71,9 @@ interface Props {
   onSelect: (id: string | null) => void
   notify: Notify
   mobile?: boolean
+  /** Compact side-by-side mode rendered beside the task list. */
+  split?: boolean
+  onCloseSplit?: () => void
 }
 const clockLabel = (minute: number) =>
   `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
@@ -79,12 +87,22 @@ const viewNames: [CalendarView, string, string][] = [
 ]
 const spanLimits = { days: [2, 14], weeks: [2, 8] } as const
 const spanLabel = (count: number, unit: 'Day' | 'Week') => `${count} ${unit}s`
-// The phone keeps its own view and span so the two apps never change each other's.
-const viewKey = (mobile: boolean) => (mobile ? 'stash-calendar-view-mobile' : 'stash-calendar-view')
-const spanKey = (mobile: boolean) => (mobile ? 'stash-calendar-span-mobile' : 'stash-calendar-span')
-const readView = (mobile: boolean): CalendarView => {
+// The phone and side-by-side split keep their own view and span so none changes the others.
+const viewKey = (mobile: boolean, split: boolean) =>
+  split
+    ? 'stash-calendar-view-split'
+    : mobile
+      ? 'stash-calendar-view-mobile'
+      : 'stash-calendar-view'
+const spanKey = (mobile: boolean, split: boolean) =>
+  split
+    ? 'stash-calendar-span-split'
+    : mobile
+      ? 'stash-calendar-span-mobile'
+      : 'stash-calendar-span'
+const readView = (mobile: boolean, split: boolean): CalendarView => {
   try {
-    const saved = localStorage.getItem(viewKey(mobile))
+    const saved = localStorage.getItem(viewKey(mobile, split))
     if (saved === 'three') return 'days'
     if (saved === 'day' || saved === 'days') return saved
     if (saved === 'week' || saved === 'month' || saved === 'year' || saved === 'agenda') return saved
@@ -92,22 +110,22 @@ const readView = (mobile: boolean): CalendarView => {
   } catch {
     /* Use the default. */
   }
-  return mobile ? 'day' : 'week'
+  return mobile || split ? 'day' : 'week'
 }
-const readSpans = (mobile: boolean): CalendarSpans => {
+const readSpans = (mobile: boolean, split: boolean): CalendarSpans => {
   try {
-    const saved = JSON.parse(localStorage.getItem(spanKey(mobile)) ?? '{}')
+    const saved = JSON.parse(localStorage.getItem(spanKey(mobile, split)) ?? '{}')
     const count = (value: unknown, [low, high]: readonly [number, number], fallback: number) =>
       Number.isInteger(value) && (value as number) >= low && (value as number) <= high
         ? (value as number)
         : fallback
-    const legacy = localStorage.getItem(viewKey(mobile)) === 'three'
+    const legacy = localStorage.getItem(viewKey(mobile, split)) === 'three'
     return {
-      days: count(saved.days, spanLimits.days, legacy || mobile ? 3 : 5),
+      days: count(saved.days, spanLimits.days, legacy || mobile || split ? 3 : 5),
       weeks: count(saved.weeks, spanLimits.weeks, 2),
     }
   } catch {
-    return { days: mobile ? 3 : 5, weeks: 2 }
+    return { days: mobile || split ? 3 : 5, weeks: 2 }
   }
 }
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -119,6 +137,16 @@ interface Ghost {
   timed?: { day: string; start: number; end: number }[]
   days?: [string, string]
   label: string
+  /** Task title displayed while dragging (instead of only showing a timestamp). */
+  title?: string
+  /** Source task id so board previews don't duplicate an unchanged item on its origin day. */
+  taskId?: string
+  /** Start minute of day (0–1439) for chronological auto-sorting in Month/Multi-Week cells. */
+  startMinute?: number
+  /** Project color tint matching the task's calendar chip. */
+  color?: string
+  /** True for task drags (false/omitted for new-task drafts). */
+  dragging?: boolean
 }
 const dayRangeLabel = (first: string, last: string) =>
   first === last ? 'All day' : `${formatDate(first)} – ${formatDate(last)}`
@@ -137,8 +165,13 @@ export default function TaskCalendar({
   onSelect,
   notify,
   mobile = false,
+  split = false,
+  onCloseSplit,
 }: Props) {
+  const splitCtx = useCalendarSplit()
+  const suppressClick = useRef(false)
   const [date, setDate] = useState(() => {
+    if (split) return today()
     try {
       const saved = localStorage.getItem('stash-calendar-date')
       if (saved) {
@@ -153,8 +186,8 @@ export default function TaskCalendar({
   const [options, setOptions] = useState(readCalendarOptions)
   // Each half-hour slot is at least 48px tall on touch screens.
   const zoom = options.zoom + (mobile ? 56 : 0)
-  const [mode, setMode] = useState<CalendarView>(() => readView(mobile))
-  const [spans, setSpans] = useState(() => readSpans(mobile))
+  const [mode, setMode] = useState<CalendarView>(() => readView(mobile, split))
+  const [spans, setSpans] = useState(() => readSpans(mobile, split))
   const [viewOpen, setViewOpen] = useState(false)
   const [jumpOpen, setJumpOpen] = useState(false)
   const [optionsOpen, setOptionsOpen] = useState(false)
@@ -209,12 +242,13 @@ export default function TaskCalendar({
     .filter((t) => filter === '*' || (t.projectId ?? '') === filter)
 
   useEffect(() => {
+    if (split) return
     try {
       localStorage.setItem('stash-calendar-date', date)
     } catch {
       /* Session still works. */
     }
-  }, [date])
+  }, [date, split])
   useEffect(() => {
     try {
       localStorage.setItem('stash-calendar-options', JSON.stringify(options))
@@ -235,18 +269,18 @@ export default function TaskCalendar({
   }, [])
   useEffect(() => {
     try {
-      localStorage.setItem(viewKey(mobile), mode)
+      localStorage.setItem(viewKey(mobile, split), mode)
     } catch {
       /* Session still works. */
     }
-  }, [mode, mobile])
+  }, [mode, mobile, split])
   useEffect(() => {
     try {
-      localStorage.setItem(spanKey(mobile), JSON.stringify(spans))
+      localStorage.setItem(spanKey(mobile, split), JSON.stringify(spans))
     } catch {
       /* Session still works. */
     }
-  }, [spans, mobile])
+  }, [spans, mobile, split])
   useEffect(() => setError(''), [start, daysCount])
   // Now, a third of the way down, when it's on screen; otherwise the start of a working day.
   const scrollToNow = (visible: boolean) => {
@@ -279,7 +313,25 @@ export default function TaskCalendar({
   }
   const openDraft = (schedule: TaskSchedule | null, trigger?: HTMLElement | null) =>
     openDraftFields(scheduleDraft(schedule, zone), trigger ?? undefined)
-  const openPoint = (day: string, minute: number, trigger?: HTMLElement) =>
+  const openPoint = (day: string, minute: number, trigger?: HTMLElement) => {
+    const appearance = library.getSnapshot().appearance
+    if (appearance.defaultTaskDateMode === 'range') {
+      const duration = appearance.defaultTaskDuration || 60
+      const endTotal = minute + duration
+      const extraDays = Math.floor(endTotal / 1440)
+      openDraftFields(
+        {
+          ...scheduleDraft(null, zone),
+          kind: 'range',
+          date: day,
+          time: clockLabel(minute),
+          endDate: extraDays > 0 ? addDays(day, extraDays) : day,
+          endTime: clockLabel(endTotal % 1440),
+        },
+        trigger,
+      )
+      return
+    }
     openDraftFields(
       {
         ...scheduleDraft(null, zone),
@@ -290,6 +342,7 @@ export default function TaskCalendar({
       },
       trigger,
     )
+  }
   const selectTask = (id: string, trigger: HTMLElement, schedule = false) => {
     detailTrigger.current = trigger
     onSelect(id)
@@ -406,23 +459,28 @@ export default function TaskCalendar({
     )
   }
   const planGhost = (task: Task, data: DragData, plan: DropPlan): Ghost => {
+    const color = notebookColorValue(projects.find((p) => p.id === task.projectId)?.color)
+    const meta = { title: task.title, taskId: task.id, color, dragging: true }
     if (plan.kind === 'deadline')
-      return { days: [plan.day, plan.day], label: `Due ${formatDate(plan.day)}` }
+      return { days: [plan.day, plan.day], label: `Due ${formatDate(plan.day)}`, ...meta }
     if (plan.kind === 'allDay') {
       const last = addDays(plan.end, -1)
-      return { days: [plan.start, last], label: dayRangeLabel(plan.start, last) }
+      return { days: [plan.start, last], label: dayRangeLabel(plan.start, last), ...meta }
     }
     const schedule = data.marker ? null : calendarSchedule(task, zone)
     if (schedule?.kind !== 'range')
-      return timedGhost(plan.day, plan.minute, 30, clockLabel(plan.minute))
+      return {
+        ...timedGhost(plan.day, plan.minute, 30, clockLabel(plan.minute)),
+        ...meta,
+        startMinute: plan.minute,
+      }
     const minutes = (schedule.end - schedule.start) / 60_000
     const end = (plan.minute + minutes) % 1440
-    return timedGhost(
-      plan.day,
-      plan.minute,
-      minutes,
-      `${clockLabel(plan.minute)}–${clockLabel(end)}`,
-    )
+    return {
+      ...timedGhost(plan.day, plan.minute, minutes, `${clockLabel(plan.minute)}–${clockLabel(end)}`),
+      ...meta,
+      startMinute: plan.minute,
+    }
   }
   const showDrop = (day: string, top: number | null) => {
     const data = dragging.current
@@ -434,6 +492,143 @@ export default function TaskCalendar({
       showGhost(null)
     }
   }
+  const externalSchedulePlan = (
+    task: Task,
+    x: number,
+    y: number,
+  ): { schedule: TaskSchedule; ghost: Ghost; spoken: string } | null => {
+    if (disabled || mode === 'year' || mode === 'agenda') return null
+    const timed = gridView && overTimeGrid(x, y)
+    const at = locate(x, y, timed)
+    if (!at) return null
+    if (!timed) {
+      const existing = calendarSchedule(task, zone)
+      const color = notebookColorValue(projects.find((p) => p.id === task.projectId)?.color)
+      const meta = { title: task.title, taskId: task.id, color, dragging: true }
+      if (board && existing && existing.kind !== 'allDay') {
+        const startMin = Math.floor(minuteAt(existing.start, zone))
+        const next = moveSchedule(existing, at.day, startMin, zone)
+        return {
+          schedule: next,
+          ghost: {
+            days: [at.day, at.day],
+            label: `${clockLabel(startMin)} ${task.title}`,
+            ...meta,
+            startMinute: startMin,
+          },
+          spoken: `Schedule ${task.title} on ${formatDate(at.day)} at ${clockLabel(startMin)}`,
+        }
+      }
+      const length =
+        existing?.kind === 'allDay'
+          ? Math.max(1, calendarDate(existing.start).until(calendarDate(existing.end)).days)
+          : 1
+      const end = addDays(at.day, length)
+      const last = addDays(end, -1)
+      return {
+        schedule: { kind: 'allDay', start: at.day, end },
+        ghost: { days: [at.day, last], label: dayRangeLabel(at.day, last), ...meta },
+        spoken: `Schedule ${task.title} on ${formatDate(at.day)}`,
+      }
+    }
+    const color = notebookColorValue(projects.find((p) => p.id === task.projectId)?.color)
+    const meta = { title: task.title, taskId: task.id, color, dragging: true }
+    const minute = at.minute ?? firstMinute
+    const existing = calendarSchedule(task, zone)
+    const appearance = library.getSnapshot().appearance
+    let durationMinutes = 30
+    let schedule: TaskSchedule
+    if (existing?.kind === 'range') {
+      durationMinutes = Math.max(15, Math.round((existing.end - existing.start) / 60_000))
+      schedule = moveSchedule(existing, at.day, minute, zone)
+    } else if (appearance.defaultTaskDateMode === 'range') {
+      durationMinutes = Math.max(15, appearance.defaultTaskDuration || 60)
+      const start = moveSchedule(null, at.day, minute, zone)
+      schedule =
+        start.kind === 'point'
+          ? {
+              kind: 'range',
+              start: start.start,
+              end: start.start + durationMinutes * 60_000,
+              timeZone: zone,
+            }
+          : start
+    } else {
+      schedule = moveSchedule(null, at.day, minute, zone)
+    }
+    const endLabel = clockLabel((minute + durationMinutes) % 1440)
+    const label =
+      schedule.kind === 'range'
+        ? `${clockLabel(minute)}–${endLabel}`
+        : clockLabel(minute)
+    return {
+      schedule,
+      ghost: {
+        ...timedGhost(at.day, minute, durationMinutes, label),
+        ...meta,
+        startMinute: minute,
+      },
+      spoken: `Schedule ${task.title} on ${formatDate(at.day)} at ${label}`,
+    }
+  }
+  const externalHandlersRef = useRef<CalendarDropTarget>({
+    contains: () => false,
+    preview: () => {},
+    clear: () => {},
+    drop: () => false,
+    edgeScroll: () => false,
+  })
+  externalHandlersRef.current = {
+    contains: (x, y) => {
+      const box = scroll.current?.getBoundingClientRect()
+      if (!box || mode === 'year' || mode === 'agenda') return false
+      return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
+    },
+    preview: (task, x, y) => {
+      try {
+        const plan = externalSchedulePlan(task, x, y)
+        showGhost(plan?.ghost ?? null, plan?.spoken ?? '')
+      } catch {
+        showGhost(null)
+      }
+    },
+    clear: () => showGhost(null),
+    drop: (task, x, y) => {
+      try {
+        const plan = externalSchedulePlan(task, x, y)
+        showGhost(null)
+        if (!plan) return false
+        void saveTaskSchedule(task, plan.schedule, notify)
+        setAnnouncement(plan.spoken)
+        return true
+      } catch (err) {
+        showGhost(null)
+        report(err)
+        return false
+      }
+    },
+    edgeScroll: (y) => {
+      const step = edgeScrollStep(y)
+      if (!step || !scroll.current) return false
+      const prev = scroll.current.scrollTop
+      scroll.current.scrollTop += step * 10
+      return scroll.current.scrollTop !== prev
+    },
+  }
+  useEffect(() => {
+    if (!split || !splitCtx) return
+    const target = {
+      contains: (x: number, y: number) => externalHandlersRef.current.contains(x, y),
+      preview: (task: Task, x: number, y: number) => externalHandlersRef.current.preview(task, x, y),
+      clear: () => externalHandlersRef.current.clear(),
+      drop: (task: Task, x: number, y: number) => externalHandlersRef.current.drop(task, x, y),
+      edgeScroll: (y: number) => externalHandlersRef.current.edgeScroll(y),
+    }
+    splitCtx.calendarRef.current = target
+    return () => {
+      if (splitCtx.calendarRef.current === target) splitCtx.calendarRef.current = null
+    }
+  }, [split, splitCtx])
   const edgeScrollStep = (y: number) => {
     const box = scroll.current?.getBoundingClientRect()
     const header = scroll.current?.querySelector('.calendar-sticky')?.getBoundingClientRect()
@@ -656,7 +851,7 @@ export default function TaskCalendar({
       ? dragTop(data.block.top, data.block.grabOffset, end.exact, firstMinute, lastMinute)
       : Math.max(firstMinute, Math.min(lastMinute - 15, Math.floor(end.exact / 15) * 15))
   }
-  /** Phone: hold a block to pick it up and drag it; letting go without moving selects it for resizing. */
+  /** Phone (and desktop split mode): drag a block with pointer events so drags can cross panes. */
   const beginMove = (
     event: React.PointerEvent<HTMLElement>,
     item: CalendarItem,
@@ -665,6 +860,7 @@ export default function TaskCalendar({
   ) => {
     if (disabled || draftDirty.current || event.button !== 0) return
     const box = event.currentTarget.getBoundingClientRect()
+    const sourceEl = event.currentTarget
     const data: DragData = {
       id: item.task.id,
       marker: item.marker,
@@ -685,6 +881,137 @@ export default function TaskCalendar({
     const run = (x: number, y: number) => {
       dragging.current = data
       if (touch) setDraggingId(data.id)
+      const listDrop = split && !mobile ? splitCtx?.listRef.current : null
+      let ghostEl: TaskDragGhost | null = null
+      let releaseCursor: (() => void) | null = null
+      let overList = false
+      let lastPoint = { x, y }
+      let scrollFrame = 0
+
+      const cleanupCross = () => {
+        if (scrollFrame) {
+          cancelAnimationFrame(scrollFrame)
+          scrollFrame = 0
+        }
+        ghostEl?.remove()
+        ghostEl = null
+        releaseCursor?.()
+        releaseCursor = null
+        listDrop?.clear()
+        if (split && !mobile) splitCtx?.setExternalDragTask(null)
+      }
+
+      const tickListScroll = () => {
+        if (overList && listDrop) {
+          const scrolled = listDrop.edgeScroll(lastPoint.x, lastPoint.y)
+          if (scrolled) listDrop.preview(item.task, lastPoint.x, lastPoint.y)
+          scrollFrame = requestAnimationFrame(tickListScroll)
+        } else {
+          scrollFrame = 0
+        }
+      }
+
+      const activeCleanup = () => {
+        cleanupCross()
+        cancelGesture.current = null
+        dragging.current = null
+        unlockTouch.current?.()
+        showGhost(null)
+        setDraggingId(null)
+      }
+
+      if (split && !mobile) {
+        cancelGesture.current?.()
+        let moved = false
+        let cancelled = false
+        let end = locate(x, y, overTimeGrid(x, y))
+        let calFrame = 0
+
+        const refreshCalendar = () => {
+          end = locate(lastPoint.x, lastPoint.y, overTimeGrid(lastPoint.x, lastPoint.y)) ?? end
+          if (end) showDrop(end.day, landing(data, end, lastPoint.y))
+        }
+
+        const tickCal = () => {
+          if (moved && !overList && overTimeGrid(lastPoint.x, lastPoint.y)) {
+            const step = edgeScrollStep(lastPoint.y)
+            if (step && scroll.current) {
+              scroll.current.scrollTop += step * 8
+              refreshCalendar()
+            }
+          }
+          calFrame = requestAnimationFrame(tickCal)
+        }
+
+        const move = (next: PointerEvent) => {
+          lastPoint = { x: next.clientX, y: next.clientY }
+          if (!moved) {
+            if (Math.hypot(next.clientX - x, next.clientY - y) < 6) return
+            moved = true
+            releaseCursor = holdDragCursor()
+            setDraggingId(data.id)
+            splitCtx?.setExternalDragTask(item.task)
+            ghostEl = createTaskDragGhost(sourceEl, lastPoint.x, lastPoint.y, 'card', x, y)
+          }
+          ghostEl?.move(lastPoint.x, lastPoint.y)
+          const inList = !!listDrop?.contains(lastPoint.x, lastPoint.y)
+          if (inList) {
+            if (!overList) {
+              overList = true
+              showGhost(null)
+              if (!scrollFrame) scrollFrame = requestAnimationFrame(tickListScroll)
+            }
+            listDrop!.preview(item.task, lastPoint.x, lastPoint.y)
+          } else {
+            if (overList) {
+              overList = false
+              listDrop?.clear()
+            }
+            refreshCalendar()
+          }
+        }
+
+        const done = () => {
+          cancelAnimationFrame(calFrame)
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          window.removeEventListener('pointercancel', cancel)
+          window.removeEventListener('keydown', key, true)
+          activeCleanup()
+        }
+        const cancel = () => {
+          cancelled = true
+          done()
+        }
+        const up = (next: PointerEvent) => {
+          const point = { x: next.clientX, y: next.clientY }
+          const dropInList = moved && !!listDrop?.contains(point.x, point.y)
+          const released = locate(point.x, point.y, overTimeGrid(point.x, point.y))
+          done()
+          if (!moved || cancelled) return
+          suppressClick.current = true
+          if (dropInList && listDrop) {
+            listDrop.drop(item.task, point.x, point.y)
+            return
+          }
+          const task = tasks.find((t) => t.id === data.id)
+          if (task && released) void apply(task, released.day, landing(data, released, point.y), data)
+        }
+        const key = (next: KeyboardEvent) => {
+          if (next.key === 'Escape') {
+            next.preventDefault()
+            cancel()
+          }
+        }
+        cancelGesture.current = cancel
+        calFrame = requestAnimationFrame(tickCal)
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+        window.addEventListener('pointercancel', cancel)
+        window.addEventListener('keydown', key, true)
+        return
+      }
+
       gesture(
         x,
         y,
@@ -768,7 +1095,7 @@ export default function TaskCalendar({
     dragging.current = data
     event.dataTransfer.setData(dragType, JSON.stringify(data))
     event.dataTransfer.effectAllowed = 'move'
-    if (data.block && blankDragImage) event.dataTransfer.setDragImage(blankDragImage, 0, 0)
+    if (!board && data.block && blankDragImage) event.dataTransfer.setDragImage(blankDragImage, 0, 0)
     // After this frame, so the browser captures the drag image undimmed.
     requestAnimationFrame(() => {
       if (dragging.current === data) setDraggingId(data.id)
@@ -840,8 +1167,8 @@ export default function TaskCalendar({
         data-marker={marker}
         data-calendar-first={firstDay}
         data-calendar-last={lastDay}
-        draggable={!disabled && !mobile}
-        onPointerDown={mobile ? (event) => beginMove(event, item, timed, chip) : undefined}
+        draggable={!disabled && !mobile && !split}
+        onPointerDown={mobile || split ? (event) => beginMove(event, item, timed, chip) : undefined}
         onContextMenu={mobile ? (event) => event.preventDefault() : undefined}
         onDragStart={(event) => {
           const box = event.currentTarget.getBoundingClientRect()
@@ -882,10 +1209,11 @@ export default function TaskCalendar({
         <button
           className="calendar-complete"
           role="checkbox"
-          aria-checked={task.status === 'done'}
+          aria-checked={task.status === 'done' ? true : task.status === 'doing' ? 'mixed' : false}
           aria-label={`${task.status === 'done' ? 'Reopen' : 'Complete'} ${task.title}`}
           disabled={disabled}
-          onClick={() => toggleTask(task)}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => (event.shiftKey ? toggleTaskDoing(task) : toggleTask(task))}
         >
           <span className={`task-check is-${task.status}`}>
             {task.status === 'done' && <Check aria-hidden="true" className="ui-icon" />}
@@ -895,7 +1223,13 @@ export default function TaskCalendar({
           <button
             className="calendar-item-open"
             disabled={disabled}
-            onClick={(event) => selectTask(task.id, event.currentTarget)}
+            onClick={(event) => {
+              if (suppressClick.current) {
+                suppressClick.current = false
+                return
+              }
+              selectTask(task.id, event.currentTarget)
+            }}
             aria-label={`Open ${task.title}, ${item.label}, ${projectName(task)}`}
           >
             <strong>
@@ -968,7 +1302,7 @@ export default function TaskCalendar({
   const rangeLabel =
     mode === 'year'
       ? date.slice(0, 4)
-      : mode === 'month'
+      : mode === 'month' || (split && mode === 'day')
         ? calendarDate(date).toLocaleString('en-US', { month: 'long', year: 'numeric' })
         : `${formatDate(start)}${daysCount > 1 ? ` – ${formatDate(days.at(-1)!)}` : ''}`
   // A block armed for resizing stays so until the next touch lands elsewhere or the view changes.
@@ -988,9 +1322,11 @@ export default function TaskCalendar({
       if (draft || cancelGesture.current) return
       const target = event.target as HTMLElement
       const arrow = event.key.startsWith('Arrow')
-      const inCalendar = target === document.body || !!target.closest?.('.task-calendar')
+      const inCalendar = split
+        ? !!target.closest?.('.task-calendar')
+        : target === document.body || !!target.closest?.('.task-calendar')
       if (
-        (arrow && !inCalendar) ||
+        ((arrow || split) && !inCalendar) ||
         target.isContentEditable ||
         target.closest?.('input, textarea, select, [role="dialog"], [role="menu"]')
       )
@@ -1024,7 +1360,7 @@ export default function TaskCalendar({
   })
   return (
     <div
-      className={`task-calendar ${mobile ? 'is-mobile' : ''}`}
+      className={`task-calendar${mobile ? ' is-mobile' : ''}${split ? ' is-split' : ''}${daysCount === 1 && gridView ? ' is-single-day' : ''}`}
       style={
         {
           '--calendar-days': daysCount,
@@ -1035,12 +1371,19 @@ export default function TaskCalendar({
       }
       aria-label="Task calendar"
     >
-      <div className="calendar-toolbar" data-tauri-drag-region>
-        <Calendar className="ui-icon" aria-hidden="true" />
-        <h1>Calendar</h1>
+      <div className={`calendar-toolbar${split ? ' is-compact' : ''}`} data-tauri-drag-region>
+        {!split && (
+          <>
+            <Calendar className="ui-icon" aria-hidden="true" />
+            <h1>Calendar</h1>
+          </>
+        )}
         <Popover.Root open={jumpOpen} onOpenChange={setJumpOpen}>
           <Popover.Trigger asChild>
-            <button className="btn btn-plain calendar-range" aria-label="Jump to a date">
+            <button
+              className={`btn btn-plain calendar-range${split ? ' is-split-title' : ''}`}
+              aria-label="Jump to a date"
+            >
               {rangeLabel}
             </button>
           </Popover.Trigger>
@@ -1064,6 +1407,21 @@ export default function TaskCalendar({
           </Popover.Portal>
         </Popover.Root>
         <span className="pane-spacer" data-tauri-drag-region />
+        {split && (
+          <AppTooltip label="New task (N)" instant>
+            <button
+              ref={draftRef}
+              className="icon-btn calendar-split-add"
+              aria-label="Add task"
+              disabled={disabled}
+              onClick={(event) =>
+                openDraft({ kind: 'allDay', start: date, end: addDays(date, 1) }, event.currentTarget)
+              }
+            >
+              <Plus className="ui-icon" />
+            </button>
+          </AppTooltip>
+        )}
         {mobile ? (
           <button
             className="btn btn-plain calendar-view-trigger"
@@ -1191,35 +1549,66 @@ export default function TaskCalendar({
             </button>
           </AppTooltip>
         </div>
-        <div className="calendar-tools">
-          <button
-            className="btn btn-plain"
-            aria-expanded={arrange}
-            onClick={() => setArrange(!arrange)}
-          >
-            Arrange tasks
-          </button>
-          <button
-            ref={optionsRef}
-            className="btn btn-plain"
-            onClick={() => setOptionsOpen(true)}
-          >
-            View options
-          </button>
-          <AppTooltip label="New task (N)">
+        {split ? (
+          <Dropdown.Root>
+            <AppTooltip label="Calendar options" instant>
+              <Dropdown.Trigger asChild>
+                <button
+                  ref={optionsRef}
+                  className="icon-btn"
+                  aria-label="Calendar options"
+                >
+                  <Ellipsis aria-hidden="true" />
+                </button>
+              </Dropdown.Trigger>
+            </AppTooltip>
+            <Dropdown.Portal>
+              <Dropdown.Content className="menu" align="end" sideOffset={6} collisionPadding={8}>
+                <Dropdown.Item className="menu-item" onSelect={() => setOptionsOpen(true)}>
+                  <span className="menu-text">View options…</span>
+                </Dropdown.Item>
+                {onCloseSplit && (
+                  <>
+                    <Dropdown.Separator className="menu-separator" />
+                    <Dropdown.Item className="menu-item" onSelect={onCloseSplit}>
+                      <span className="menu-text">Hide calendar</span>
+                    </Dropdown.Item>
+                  </>
+                )}
+              </Dropdown.Content>
+            </Dropdown.Portal>
+          </Dropdown.Root>
+        ) : (
+          <div className="calendar-tools">
             <button
-              ref={draftRef}
-              className="btn"
-              disabled={disabled}
-              onClick={(event) =>
-                openDraft({ kind: 'allDay', start: date, end: addDays(date, 1) }, event.currentTarget)
-              }
+              className="btn btn-plain"
+              aria-expanded={arrange}
+              onClick={() => setArrange(!arrange)}
             >
-              <Plus className="ui-icon" />
-              Add task
+              Arrange tasks
             </button>
-          </AppTooltip>
-        </div>
+            <button
+              ref={optionsRef}
+              className="btn btn-plain"
+              onClick={() => setOptionsOpen(true)}
+            >
+              View options
+            </button>
+            <AppTooltip label="New task (N)">
+              <button
+                ref={draftRef}
+                className="btn"
+                disabled={disabled}
+                onClick={(event) =>
+                  openDraft({ kind: 'allDay', start: date, end: addDays(date, 1) }, event.currentTarget)
+                }
+              >
+                <Plus className="ui-icon" />
+                Add task
+              </button>
+            </AppTooltip>
+          </div>
+        )}
       </div>
       {viewOpen && (
         <CalendarViewSheet
@@ -1312,7 +1701,7 @@ export default function TaskCalendar({
               selectedId={selectedId}
               projects={projects}
               onSelect={selectTask}
-              onToggle={toggleTask}
+              onToggle={(task, shiftKey) => (shiftKey ? toggleTaskDoing(task) : toggleTask(task))}
             />
           )}
           {gridView && (
@@ -1388,7 +1777,7 @@ export default function TaskCalendar({
                       gridColumn: `${ghostDays.from + 2} / span ${ghostDays.to - ghostDays.from + 1}`,
                     }}
                   >
-                    {shownGhost?.label}
+                    {shownGhost?.title || shownGhost?.label}
                   </div>
                 )}
               </div>
@@ -1485,7 +1874,7 @@ export default function TaskCalendar({
                           height: ((segment.end - segment.start) / 60) * zoom,
                         }}
                       >
-                        {segment === shownGhost.timed?.[0] && shownGhost.label}
+                        {segment === shownGhost.timed?.[0] && (shownGhost.title || shownGhost.label)}
                       </div>
                     ))}
                   {day === current &&

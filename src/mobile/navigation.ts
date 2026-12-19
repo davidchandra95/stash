@@ -3,7 +3,13 @@ import type { PdfNavigation } from '../pdf/model'
 import type { TaskGroup, TaskListView } from '../projects/model'
 /** A smart list, a task tag's page, or a saved filter (`filter:<id>`). */
 export type TaskDateView = TaskListView | `filter:${string}`
-export type SettingsCategory = 'appearance' | 'typography' | 'editor' | 'notifications' | 'sync'
+export type SettingsCategory =
+  | 'appearance'
+  | 'typography'
+  | 'editor'
+  | 'defaults'
+  | 'notifications'
+  | 'sync'
 export type MobileRoute =
   | { kind: 'list'; view: View; query: string; scroll: number; sortTitle: boolean }
   | { kind: 'note'; id: string; focusTitle?: boolean; scroll: number }

@@ -1,30 +1,56 @@
 /*
- * Density (<html data-density>, desktop only): Compact, Default or Comfortable. It changes row
- * and control heights and the padding around rows, never type sizes or the app and pane bars.
- * Android keeps its touch sizes. Area stylesheets read these tokens; Default keeps the values
- * the rest of DESIGN.md describes.
+ * Density (<html data-density>, desktop only) and Interface text size (<html data-ui-text>,
+ * desktop only). Density changes row, task-list and control geometry; text size changes the
+ * UI type scale independently (note content keeps its own typography settings). Android keeps
+ * its touch sizes. Area stylesheets read these tokens; Default uses the values in tokens.css.
  */
 
 :root {
-  --note-row-pad-y: 9px;
-  --menu-row: 26px;
-  --settings-row: 44px;
+  --note-row-pad-y: 10px;
+  --menu-row: 28px;
+  --settings-row: 48px;
 }
 
 :root[data-density='compact']:not([data-platform='mobile']) {
-  --row: 24px;
-  --control: 24px;
-  --control-sm: 20px;
-  --note-row-pad-y: 5px;
-  --menu-row: 22px;
-  --settings-row: 36px;
+  --row: 28px;
+  --side-gap: 1px;
+  --task-row: 36px;
+  --task-group-gap: 10px;
+  --control: 26px;
+  --control-sm: 22px;
+  --note-row-pad-y: 6px;
+  --menu-row: 24px;
+  --settings-row: 40px;
 }
 
 :root[data-density='comfortable']:not([data-platform='mobile']) {
-  --row: 32px;
-  --control: 30px;
-  --control-sm: 24px;
-  --note-row-pad-y: 13px;
-  --menu-row: 30px;
-  --settings-row: 52px;
+  --row: 38px;
+  --side-gap: 3px;
+  --task-row: 48px;
+  --task-group-gap: 24px;
+  --control: 34px;
+  --control-sm: 26px;
+  --note-row-pad-y: 14px;
+  --menu-row: 32px;
+  --settings-row: 56px;
+}
+
+:root[data-ui-text='small']:not([data-platform='mobile']) {
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 18px;
+  --text-page-title: 20px;
+  --leading: 19px;
+}
+
+:root[data-ui-text='large']:not([data-platform='mobile']) {
+  --text-xs: 14px;
+  --text-sm: 15px;
+  --text-md: 16px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-page-title: 26px;
+  --leading: 23px;
 }

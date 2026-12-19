@@ -110,7 +110,14 @@ const setLibraryState = (patch: Partial<LibraryState>) =>
 
 it('opens on Appearance with the search focused and switches between categories', async () => {
   await render()
-  expect(categories()).toEqual(['Appearance', 'Typography', 'Editor', 'Notifications', 'Shortcuts'])
+  expect(categories()).toEqual([
+    'Appearance',
+    'Typography',
+    'Editor',
+    'Defaults',
+    'Notifications',
+    'Shortcuts',
+  ])
   expect(title()).toBe('Appearance')
   expect(document.querySelector('[role="dialog"]')?.classList.contains('settings')).toBe(true)
   expect(document.activeElement).toBe(control('Search settings'))
@@ -236,7 +243,7 @@ it('toggles switches with role=switch and aria-checked, changing one preference 
     switches().filter(
       (label) => !label?.endsWith(' in sidebar') || label.startsWith('Show note counts'),
     ),
-  ).toEqual(['Translucent sidebar', 'Show note counts in sidebar', 'Animations'])
+  ).toEqual(['Translucent sidebar', 'Menu bar icon', 'Show note counts in sidebar', 'Animations'])
   const counts = control<HTMLButtonElement>('Show note counts in sidebar')!
   expect(counts.getAttribute('aria-checked')).toBe('true')
   await act(() => counts.click())
@@ -266,6 +273,14 @@ it('switches density', async () => {
   expect(checkedRadios('Density')).toEqual(['Compact'])
 })
 
+it('switches interface text size', async () => {
+  await render()
+  expect(checkedRadios('Interface text')).toEqual(['Default'])
+  await act(() => radio('Interface text', 'Large').click())
+  expect(current).toEqual({ ...defaultAppearance, uiTextSize: 'large' })
+  expect(checkedRadios('Interface text')).toEqual(['Large'])
+})
+
 it('hides sidebar views and sections, reorders sections and resets', async () => {
   await render()
   await act(() => control<HTMLButtonElement>('Show To-do in sidebar')!.click())
@@ -276,9 +291,9 @@ it('hides sidebar views and sections, reorders sections and resets', async () =>
   expect(current.sidebarHidden).toEqual(['todo', 'pdfs', 'tasks:calendar'])
 
   expect(control<HTMLButtonElement>('Move Quick access up')!.disabled).toBe(true)
-  await act(() => control<HTMLButtonElement>('Move Tags up')!.click())
-  expect(current.sidebarOrder).toEqual(['quick', 'notebooks', 'status', 'tags', 'pdfs'])
-  expect(control<HTMLButtonElement>('Move PDFs down')!.disabled).toBe(true)
+  await act(() => control<HTMLButtonElement>('Move PDFs up')!.click())
+  expect(current.sidebarOrder).toEqual(['quick', 'notebooks', 'status', 'pdfs', 'tags'])
+  expect(control<HTMLButtonElement>('Move Tags down')!.disabled).toBe(true)
 
   await act(() => button('Reset')!.click())
   expect(current).toEqual(defaultAppearance)
@@ -424,6 +439,7 @@ it('shows the Sync category only when sync settings are provided', async () => {
     'Appearance',
     'Typography',
     'Editor',
+    'Defaults',
     'Notifications',
     'Shortcuts',
     'Sync',
@@ -467,7 +483,7 @@ it('sets the default notebook, new note title and spelling', async () => {
   })
   try {
     await render()
-    await category('Editor')
+    await category('Defaults')
     const notebook = control<HTMLSelectElement>('Default notebook')!
     expect([...notebook.options].map((option) => option.text)).toEqual([
       'None',
@@ -482,11 +498,38 @@ it('sets the default notebook, new note title and spelling', async () => {
     expect(checkedRadios('New note title')).toEqual(['Title field'])
     await act(() => radio('New note title', 'First line').click())
     expect(current.newNoteTitle).toBe('firstLine')
+    await category('Editor')
     await act(() => control('Check spelling')!.click())
     expect(current.spellcheck).toBe(false)
   } finally {
     await setLibraryState({ notebooks: [] })
   }
+})
+
+it('updates task and note default settings under Defaults', async () => {
+  await render()
+  await category('Defaults')
+  const changeSelect = async (label: string, value: string) => {
+    const select = control<HTMLSelectElement>(label)!
+    await act(() => {
+      select.value = value
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+  }
+  await changeSelect('Default task date', 'today')
+  expect(current.defaultTaskDate).toBe('today')
+  await act(() => radio('Default task date mode', 'Duration').click())
+  expect(current.defaultTaskDateMode).toBe('range')
+  await changeSelect('Default task duration', '30')
+  expect(current.defaultTaskDuration).toBe(30)
+  await changeSelect('Default reminders for timed tasks', '15')
+  expect(current.defaultTaskTimedReminder).toBe(15)
+  await changeSelect('Default reminders for all-day tasks', 'none')
+  expect(current.defaultTaskAllDayReminder).toBeNull()
+  await changeSelect('Default task priority', '3')
+  expect(current.defaultTaskPriority).toBe(3)
+  await changeSelect('Default note status', 'active')
+  expect(current.defaultNoteStatus).toBe('active')
 })
 
 it('chooses an automatic sync interval once sync is connected', async () => {

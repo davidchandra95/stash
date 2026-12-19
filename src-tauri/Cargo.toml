@@ -53,6 +53,7 @@ tempfile = "3"
 tauri = { version = "2", features = ["macos-private-api", "test"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2.4"
 
 [target.'cfg(target_os = "android")'.dependencies]

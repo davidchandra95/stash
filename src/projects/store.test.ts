@@ -124,6 +124,43 @@ it('does not undo a later deadline change over an earlier move', async () => {
   expect(notify.mock.lastCall?.[0].message).toContain('changed again')
 })
 
+it('formats timeline days naturally and notifies with undo on manual date edits and reschedules', async () => {
+  const { projectStore, createTask, formatTimelineDay, updateTaskDate, rescheduleTask } =
+    await load()
+  expect(formatTimelineDay('2026-12-09', '2026-12-09')).toBe('Today')
+  expect(formatTimelineDay('2026-12-10', '2026-12-09')).toBe('Tomorrow')
+  expect(formatTimelineDay('2026-12-12', '2026-12-09')).toBe('Saturday')
+  expect(formatTimelineDay('2026-12-20', '2026-12-09')).toBe('Dec 20')
+
+  const task = createTask(null, 'Ship drag UX', { dueDate: '2026-12-09' })
+  await projectStore.flush()
+
+  const notify = vi.fn()
+  updateTaskDate(task, 'dueDate', '2026-12-12', notify)
+  await projectStore.flush()
+  expect(projectStore.getSnapshot().tasks.find((t) => t.id === task.id)?.dueDate).toBe('2026-12-12')
+  expect(notify).toHaveBeenCalledTimes(1)
+  expect(notify.mock.calls[0][0].message).toBe('Date updated to')
+  expect(notify.mock.calls[0][0].emphasis).toBeTruthy()
+
+  // Undoing restores the previous due date.
+  notify.mock.calls[0][0].undo()
+  await projectStore.flush()
+  expect(projectStore.getSnapshot().tasks.find((t) => t.id === task.id)?.dueDate).toBe('2026-12-09')
+
+  // Rescheduling via drag updates dueDate + sort and offers undo.
+  rescheduleTask(task, '2026-12-13', 42, notify)
+  await projectStore.flush()
+  expect(projectStore.getSnapshot().tasks.find((t) => t.id === task.id)).toMatchObject({
+    dueDate: '2026-12-13',
+    sort: 42,
+  })
+  expect(notify).toHaveBeenCalledTimes(2)
+  notify.mock.calls[1][0].undo()
+  await projectStore.flush()
+  expect(projectStore.getSnapshot().tasks.find((t) => t.id === task.id)?.dueDate).toBe('2026-12-09')
+})
+
 it('deletes a project, moving its tasks to the Inbox, and undoes it', async () => {
   const { projectStore, deleteProject } = await load()
   const project = projectStore.getSnapshot().projects[0]

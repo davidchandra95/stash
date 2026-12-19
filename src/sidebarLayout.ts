@@ -4,15 +4,22 @@
  */
 
 /** Notes sections below the fixed views, in their default order. */
-export const sidebarSections = ['quick', 'notebooks', 'status', 'pdfs', 'tags'] as const
+export const sidebarSections = ['quick', 'notebooks', 'status', 'tags', 'pdfs'] as const
 export type SidebarSection = (typeof sidebarSections)[number]
 export const sidebarSectionLabels: Record<SidebarSection, string> = {
   quick: 'Quick access',
   notebooks: 'Notebooks',
   status: 'Status',
-  pdfs: 'PDFs',
   tags: 'Tags',
+  pdfs: 'PDFs',
 }
+/** Incremented when the default section order changes, so untouched defaults migrate once. */
+export const sidebarOrderVersion = 2
+const legacyDefaultSidebarOrders = [
+  'quick,notebooks,pdfs,tags',
+  'quick,notebooks,pdfs,tags,status',
+  'quick,notebooks,status,pdfs,tags',
+]
 
 /** Notes views that can be hidden, with the section each belongs to (none: the top group). */
 export const notesViewItems = {
@@ -44,10 +51,16 @@ const sidebarItems = new Set<string>([
 ])
 
 /** Saved order with unknown and repeated sections dropped and missing ones appended. */
-export function normalizeSidebarOrder(value: unknown): SidebarSection[] {
+export function normalizeSidebarOrder(value: unknown, version?: unknown): SidebarSection[] {
   const saved = Array.isArray(value)
-    ? value.filter((id): id is SidebarSection => sidebarSections.includes(id as SidebarSection))
+    ? [...new Set(value.filter((id): id is SidebarSection => sidebarSections.includes(id as SidebarSection)))]
     : []
+  if (
+    version !== sidebarOrderVersion &&
+    (saved.length === 0 || legacyDefaultSidebarOrders.includes(saved.join(',')))
+  ) {
+    return [...sidebarSections]
+  }
   return [...new Set([...saved, ...sidebarSections])]
 }
 

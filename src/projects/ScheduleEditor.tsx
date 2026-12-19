@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import DateField from '../components/DateField'
+import { TimeSelect } from './SmartDatePicker'
 import {
   addDays,
   clockAt,
   dayAt,
   displayZone,
+  getDefaultTaskDuration,
   localTime,
   resolveWallTime,
   validateSchedule,
@@ -87,12 +89,13 @@ export function scheduleFromDraft(draft: ScheduleDraft): TaskSchedule | null {
   return schedule
 }
 
-const oneHourLater = (date: string, time: string) => {
+const durationLater = (date: string, time: string, minutes: number) => {
   const [hour, minute] = time.split(':').map(Number)
-  const end = hour * 60 + minute + 60
+  const end = hour * 60 + minute + minutes
+  const days = Math.floor(end / 1440)
   return {
-    endDate: end >= 1440 ? addDays(date, 1) : date,
-    endTime: `${String(Math.floor(end / 60) % 24).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+    endDate: days > 0 ? addDays(date, days) : date,
+    endTime: `${String(Math.floor(end / 60) % 24).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`,
   }
 }
 /** A new kind starts from a valid end, so changing it never shows an error by itself. */
@@ -101,7 +104,8 @@ function withKind(value: ScheduleDraft, kind: ScheduleDraft['kind']): ScheduleDr
   if (kind !== 'range' || !value.time) return { ...ended, kind }
   const valid =
     ended.endDate > value.date || (ended.endDate === value.date && ended.endTime > value.time)
-  return { ...ended, kind, ...(valid ? {} : oneHourLater(value.date, value.time)) }
+  const duration = getDefaultTaskDuration()
+  return { ...ended, kind, ...(valid ? {} : durationLater(value.date, value.time, duration)) }
 }
 
 export function ScheduleFields({
@@ -140,24 +144,22 @@ export function ScheduleFields({
       />
     </div>
   )
-  const field = (key: 'time' | 'endTime' | 'zone', label: string, type: string) => (
+  const timeField = (key: 'time' | 'endTime', label: string) => (
     <label className="field-label" htmlFor={`${id}-${key}`}>
       {label}
-      <input
+      <TimeSelect
         id={`${id}-${key}`}
-        className="field"
-        type={type}
+        ariaLabel={label}
         value={value[key]}
         disabled={disabled}
-        onChange={(event) =>
+        onChange={(nextTime) =>
           onChange({
             ...value,
-            [key]: event.target.value,
-            ...(['time', 'zone'].includes(key) ? { offset: '' } : {}),
-            ...(['endTime', 'zone'].includes(key) ? { endOffset: '' } : {}),
+            zone: displayZone(),
+            [key]: nextTime,
+            ...(key === 'time' ? { offset: '' } : { endOffset: '' }),
           })
         }
-        required
       />
     </label>
   )
@@ -206,16 +208,15 @@ export function ScheduleFields({
       {value.kind !== 'none' && (
         <>
           {dateField('date', 'Day')}
-          {value.kind !== 'allDay' && field('time', 'Start time', 'time')}
+          {value.kind !== 'allDay' && timeField('time', 'Start time')}
           {value.kind !== 'point' && (
             <>
               {dateField('endDate', value.kind === 'allDay' ? 'Last day' : 'End day')}
-              {value.kind === 'range' && field('endTime', 'End time', 'time')}
+              {value.kind === 'range' && timeField('endTime', 'End time')}
             </>
           )}
           {value.kind !== 'allDay' && (
             <>
-              {field('zone', 'Time zone', 'text')}
               {offsetField('offset', value.date, value.time, 'Repeated start time')}
               {value.kind === 'range' &&
                 offsetField('endOffset', value.endDate, value.endTime, 'Repeated end time')}
@@ -304,13 +305,6 @@ export default function ScheduleEditor({
       {error && (
         <p role="alert" className="field-error">
           {error}
-        </p>
-      )}
-      {draft.kind !== 'none' && (
-        <p className="field-help">
-          {draft.kind === 'allDay'
-            ? 'All-day dates stay fixed.'
-            : 'Shown in the calendar’s time zone.'}
         </p>
       )}
     </form>

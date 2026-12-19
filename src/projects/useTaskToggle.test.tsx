@@ -7,7 +7,8 @@ import type { Task } from './model'
 import { TaskRowsMotion, useTaskToggle } from './useTaskToggle'
 
 const toggleTask = vi.hoisted(() => vi.fn())
-vi.mock('./actions', () => ({ toggleTask }))
+const toggleTaskDoing = vi.hoisted(() => vi.fn())
+vi.mock('./actions', () => ({ toggleTask, toggleTaskDoing }))
 
 let root: ReturnType<typeof createRoot>
 let host: HTMLDivElement
@@ -16,6 +17,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   vi.useFakeTimers()
   toggleTask.mockClear()
+  toggleTaskDoing.mockClear()
   beforeChange = vi.fn<() => void>()
   host = document.createElement('div')
   document.body.append(host)
@@ -33,7 +35,7 @@ function Check({ task, animations }: { task: Task; animations: boolean }) {
   useMotionPreference(animations)
   const { status, ticking, toggle } = useTaskToggle(task)
   return (
-    <button data-status={status} data-ticking={ticking} onClick={toggle}>
+    <button data-status={status} data-ticking={ticking} onClick={(e) => toggle(e.shiftKey)}>
       check
     </button>
   )
@@ -84,4 +86,15 @@ it('reopens at once, and completes at once with animations off', async () => {
   await render('todo', false)
   await click()
   expect(toggleTask).toHaveBeenCalledTimes(2)
+})
+
+it('toggles doing immediately on shift-click without a completion hold', async () => {
+  await render('todo')
+  await act(() => {
+    button().dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))
+  })
+  expect(beforeChange).toHaveBeenCalledOnce()
+  expect(toggleTaskDoing).toHaveBeenCalledOnce()
+  expect(toggleTask).not.toHaveBeenCalled()
+  expect(button().dataset.ticking).toBe('false')
 })

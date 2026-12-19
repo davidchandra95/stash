@@ -1,4 +1,4 @@
-import { useMemo, type DragEvent, type PointerEvent, type ReactNode } from 'react'
+import { useMemo, type CSSProperties, type DragEvent, type PointerEvent, type ReactNode } from 'react'
 import { Check, Flag, Plus } from '../icons'
 import { notebookColorValue } from '../notebookColors'
 import {
@@ -17,6 +17,24 @@ const weekdays = (first: string) =>
   )
 const className = (...names: (string | false)[]) => names.filter(Boolean).join(' ')
 
+const GHOST_ITEM_ID = '__stash-calendar-ghost__'
+
+export interface CalendarBoardGhost {
+  days?: [string, string]
+  timed?: { day: string }[]
+  label: string
+  /** Task title shown instead of the time while dragging. */
+  title?: string
+  /** Source task id so dragging back onto its own unchanged day avoids duplicating a row. */
+  taskId?: string
+  /** Minute of day (0–1439) for auto-sorting timed tasks chronologically in the target cell. */
+  startMinute?: number
+  /** Resolved project color for the ghost chip tint. */
+  color?: string
+  /** True during drag previews; false for new-task drafts. */
+  dragging?: boolean
+}
+
 interface BoardProps {
   days: string[]
   /** The month being shown, as YYYY-MM. Days around it are dimmed. Null for Multi-Week. */
@@ -27,7 +45,7 @@ interface BoardProps {
   zone: string
   showCompleted: boolean
   disabled: boolean
-  ghost: { days?: [string, string]; timed?: { day: string }[]; label: string } | null
+  ghost: CalendarBoardGhost | null
   renderItem: (
     item: CalendarItem,
     timed: boolean,
@@ -64,7 +82,7 @@ export function CalendarBoard({
       Array.from({ length: days.length / 7 }, (_, i) => {
         const week = days.slice(i * 7, i * 7 + 7)
         const { allDay, timed } = calendarItems(tasks, week, zone, showCompleted)
-        return { week, ...boardPlacements(allDay, timed, week) }
+        return { week, allDay, timed }
       }),
     [days, tasks, zone, showCompleted],
   )
@@ -84,9 +102,61 @@ export function CalendarBoard({
           <span key={name}>{name}</span>
         ))}
       </div>
-      {weeks.map(({ week, placements, rows }) => {
+      {weeks.map(({ week, allDay, timed }) => {
         const from = ghostDays ? week.findIndex((day) => day >= ghostDays[0]) : -1
         const to = ghostDays ? week.filter((day) => day <= ghostDays[1]).length - 1 : -1
+        const hasGhost = !!ghost && from >= 0 && to >= from
+        // While dragging a card, only the floating card on the pointer + soft target-day highlight show
+        // (matching TickTick: no duplicate preview row shifting cells around). Drafts still show a row.
+        const showGhostChip = hasGhost && !ghost.dragging
+        let nextAllDay = allDay
+        let nextTimed = timed
+        if (showGhostChip && ghost) {
+          const fakeTask = {
+            id: GHOST_ITEM_ID,
+            title: ghost.title || ghost.label,
+            status: 'todo',
+          } as Task
+          if (ghost.startMinute !== undefined) {
+            nextTimed = [
+              ...timed,
+              {
+                task: fakeTask,
+                day: week[from],
+                marker: false,
+                start: ghost.startMinute,
+                end: ghost.startMinute + 30,
+                lane: 0,
+                lanes: 1,
+                label: ghost.label,
+                clock: '',
+              },
+            ]
+          } else {
+            const occupied = new Set(
+              allDay
+                .filter((item) => item.day >= week[from] && item.day <= week[to])
+                .map((item) => item.lane),
+            )
+            let lane = 0
+            while (occupied.has(lane)) lane++
+            nextAllDay = [
+              ...allDay,
+              ...week.slice(from, to + 1).map((day) => ({
+                task: fakeTask,
+                day,
+                marker: false,
+                start: 0,
+                end: 0,
+                lane,
+                lanes: 1,
+                label: ghost.label,
+                clock: '',
+              })),
+            ]
+          }
+        }
+        const { placements, rows } = boardPlacements(nextAllDay, nextTimed, week)
         return (
           <div
             key={week[0]}
@@ -101,6 +171,7 @@ export function CalendarBoard({
                   'calendar-board-cell',
                   day === current && 'is-today',
                   !!month && day.slice(0, 7) !== month && 'is-outside',
+                  hasGhost && index >= from && index <= to && 'is-drop-target',
                 )}
                 data-calendar-day={day}
                 style={{ gridColumn: index + 1 }}
@@ -127,17 +198,38 @@ export function CalendarBoard({
                 </button>
               </div>
             ))}
-            {placements.map(({ item, ...bar }) =>
-              renderItem(item, false, { ...bar, row: bar.row + 2, days: week }),
-            )}
-            {from >= 0 && to >= from && (
-              <div
-                className="calendar-ghost is-all-day"
-                style={{ gridColumn: `${from + 1} / span ${to - from + 1}` }}
-              >
-                {ghost?.label}
-              </div>
-            )}
+            {placements.map(({ item, ...bar }) => {
+              if (item.task.id === GHOST_ITEM_ID && ghost) {
+                return (
+                  <div
+                    key={GHOST_ITEM_ID}
+                    className={className(
+                      'calendar-item',
+                      'calendar-board-ghost',
+                      !ghost.dragging && 'is-draft',
+                    )}
+                    aria-hidden="true"
+                    style={
+                      {
+                        gridRow: bar.row + 2,
+                        gridColumn: `${bar.from + 1} / span ${bar.span}`,
+                        ...(ghost.color ? { '--item-color': ghost.color } : {}),
+                      } as CSSProperties
+                    }
+                  >
+                    {ghost.dragging && (
+                      <span className="calendar-complete">
+                        <span className="task-check is-todo" />
+                      </span>
+                    )}
+                    <span className="calendar-item-open">
+                      <strong>{ghost.title || ghost.label}</strong>
+                    </span>
+                  </div>
+                )
+              }
+              return renderItem(item, false, { ...bar, row: bar.row + 2, days: week })
+            })}
           </div>
         )
       })}
@@ -232,7 +324,7 @@ export function CalendarAgenda({
   selectedId: string | null
   projects: Project[]
   onSelect: (id: string, trigger: HTMLElement) => void
-  onToggle: (task: Task) => void
+  onToggle: (task: Task, shiftKey?: boolean) => void
 }) {
   const groups = useMemo(() => {
     const seen = new Set<string>()
@@ -284,10 +376,10 @@ export function CalendarAgenda({
                 <button
                   className="calendar-complete"
                   role="checkbox"
-                  aria-checked={task.status === 'done'}
+                  aria-checked={task.status === 'done' ? true : task.status === 'doing' ? 'mixed' : false}
                   aria-label={`${task.status === 'done' ? 'Reopen' : 'Complete'} ${task.title}`}
                   disabled={disabled}
-                  onClick={() => onToggle(task)}
+                  onClick={(event) => onToggle(task, event.shiftKey)}
                 >
                   <span className={`task-check is-${task.status}`}>
                     {task.status === 'done' && <Check aria-hidden="true" className="ui-icon" />}

@@ -17,7 +17,7 @@ interface Target {
 }
 
 const inDateOptions = (target: EventTarget | null) =>
-  target instanceof Element && !!target.closest('.smart-task-options')
+  target instanceof Element && !!target.closest('.smart-task-options, .smart-task-project-menu')
 
 export default function TaskPicker({
   editor,

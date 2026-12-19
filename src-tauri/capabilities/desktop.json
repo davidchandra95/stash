@@ -3,7 +3,8 @@
   "description": "Desktop window controls",
   "windows": [
     "main",
-    "note-*"
+    "note-*",
+    "tray-popover"
   ],
   "platforms": [
     "macOS",

@@ -74,12 +74,16 @@ export function animate(
   frames: Keyframe[],
   duration: number,
   finish?: () => void,
+  fill?: FillMode,
 ) {
   if (!enabled || !element.animate) {
     finish?.()
     return undefined
   }
-  const animation = element.animate(frames, { duration, easing: motionEase })
+  const options: KeyframeAnimationOptions = fill
+    ? { duration, easing: motionEase, fill }
+    : { duration, easing: motionEase }
+  const animation = element.animate(frames, options)
   running.add(animation)
   let settled = false
   const settle = () => {
@@ -205,9 +209,15 @@ export function MotionPresence({
         to.minHeight = '0px'
       }
     }
-    animation.current = animate(element, [from, to], open ? duration : duration * 0.75, () => {
-      if (version === generation.current) setPresent(open)
-    })
+    animation.current = animate(
+      element,
+      [from, to],
+      open ? duration : duration * 0.75,
+      () => {
+        if (version === generation.current) setPresent(open)
+      },
+      open ? undefined : 'forwards',
+    )
   }, [open, active, duration, collapse, initial])
   useLayoutEffect(
     () => () => {

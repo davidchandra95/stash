@@ -139,6 +139,18 @@ describe('normalizeAppearance', () => {
     )
   })
 
+  it.each(['small', 'default', 'large'])('keeps the interface text size %s', (uiTextSize) => {
+    expect(normalizeAppearance(saved({ uiTextSize }), defaultAppearance).uiTextSize).toBe(
+      uiTextSize,
+    )
+  })
+
+  it('replaces an unknown interface text size with the default', () => {
+    expect(
+      normalizeAppearance(saved({ uiTextSize: 'huge' }), defaultAppearance).uiTextSize,
+    ).toBe('default')
+  })
+
   it('keeps valid tag colors under lowercase names and drops the rest', () => {
     expect(
       normalizeAppearance(
@@ -194,6 +206,59 @@ describe('normalizeAppearance', () => {
     expect(
       normalizeAppearance({ layout: 'grid' } as unknown as Saved, defaultAppearance).layout,
     ).toBe('standard')
+  })
+
+  it('validates task and note default settings and falls back for invalid values', () => {
+    expect(
+      normalizeAppearance(
+        saved({
+          defaultNoteStatus: 'active',
+          defaultNoteTag: '  journal ',
+          defaultTaskDate: 'tomorrow',
+          defaultTaskDateMode: 'range',
+          defaultTaskDuration: 30,
+          defaultTaskTimedReminder: 15,
+          defaultTaskAllDayReminder: null,
+          defaultTaskPriority: 2,
+          defaultTaskTag: ' focus ',
+          defaultTaskProjectId: 'proj-1',
+        }),
+        defaultAppearance,
+      ),
+    ).toMatchObject({
+      defaultNoteStatus: 'active',
+      defaultNoteTag: 'journal',
+      defaultTaskDate: 'tomorrow',
+      defaultTaskDateMode: 'range',
+      defaultTaskDuration: 30,
+      defaultTaskTimedReminder: 15,
+      defaultTaskAllDayReminder: null,
+      defaultTaskPriority: 2,
+      defaultTaskTag: 'focus',
+      defaultTaskProjectId: 'proj-1',
+    })
+    expect(
+      normalizeAppearance(
+        saved({
+          defaultNoteStatus: 'unknown',
+          defaultTaskDate: 'yesterday',
+          defaultTaskDateMode: 'weekly',
+          defaultTaskDuration: 25,
+          defaultTaskTimedReminder: 99,
+          defaultTaskAllDayReminder: 15,
+          defaultTaskPriority: 9,
+        }),
+        defaultAppearance,
+      ),
+    ).toMatchObject({
+      defaultNoteStatus: '',
+      defaultTaskDate: 'none',
+      defaultTaskDateMode: 'date',
+      defaultTaskDuration: 60,
+      defaultTaskTimedReminder: 0,
+      defaultTaskAllDayReminder: 0,
+      defaultTaskPriority: 0,
+    })
   })
 
   it('does not mutate the saved object or the defaults', () => {

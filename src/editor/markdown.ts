@@ -14,6 +14,7 @@ import { insertLiteral, pastePlain, canReadClipboard } from './plainPaste'
 import { insertPastedContent } from './pasteContent'
 import { Plugin } from '@tiptap/pm/state'
 import { writingExtensions } from './extensions'
+import { checkboxMarkdownMark } from './checkbox'
 import { MixedList, MixedListItem } from './mixedLists'
 import { markdownContexts } from './markdownContext'
 import { NoteReference, referenceTitle } from './noteReferences'
@@ -285,6 +286,44 @@ function paragraphs(nodes: JSONContent[]): JSONContent[] {
   if (result[0]?.type !== 'paragraph') result.unshift({ type: 'paragraph' })
   return result
 }
+const doingPrefix = /^\[\/\](?:[ \t]+|$)/
+
+function stripDoingPrefix(tokens: MarkdownToken[]): { doing: boolean; tokens: MarkdownToken[] } {
+  const first = tokens[0]
+  if (!first || (first.type !== 'text' && first.type !== 'paragraph')) {
+    return { doing: false, tokens }
+  }
+  const firstText = typeof first.text === 'string' ? first.text : ''
+  const match = doingPrefix.exec(firstText)
+  if (!match) return { doing: false, tokens }
+  const prefixLen = match[0].length
+  let children = first.tokens as MarkdownToken[] | undefined
+  if (children?.length) {
+    const firstChild = children[0]
+    if (firstChild.type === 'text' && typeof firstChild.text === 'string') {
+      const childMatch = doingPrefix.exec(firstChild.text)
+      if (!childMatch) return { doing: false, tokens }
+      const stripped = firstChild.text.slice(childMatch[0].length)
+      const strippedRaw =
+        typeof firstChild.raw === 'string'
+          ? firstChild.raw.slice(childMatch[0].length)
+          : stripped
+      children = stripped
+        ? [{ ...firstChild, text: stripped, raw: strippedRaw }, ...children.slice(1)]
+        : children.slice(1)
+    } else {
+      return { doing: false, tokens }
+    }
+  }
+  const nextFirst: MarkdownToken = {
+    ...first,
+    text: firstText.slice(prefixLen),
+    raw: typeof first.raw === 'string' ? first.raw.slice(prefixLen) : firstText.slice(prefixLen),
+    ...(children !== undefined ? { tokens: children } : {}),
+  }
+  return { doing: true, tokens: [nextFirst, ...tokens.slice(1)] }
+}
+
 const MarkdownList = MixedList.extend({
   markdownTokenName: 'list',
   parseMarkdown(token, helpers) {
@@ -292,23 +331,29 @@ const MarkdownList = MixedList.extend({
     return helpers.createNode(
       'mixedList',
       { start: Number(token.start) || 1 },
-      items.map((item) =>
-        helpers.createNode(
+      items.map((item) => {
+        const rawTokens = (item.tokens ?? []) as MarkdownToken[]
+        const { doing, tokens: itemTokens } =
+          !token.ordered && !item.task
+            ? stripDoingPrefix(rawTokens)
+            : { doing: false, tokens: rawTokens }
+        return helpers.createNode(
           'mixedListItem',
           {
-            kind: item.task ? 'task' : token.ordered ? 'number' : 'bullet',
+            kind: item.task || doing ? 'task' : token.ordered ? 'number' : 'bullet',
             checked: !!item.checked,
+            doing,
           },
           paragraphs(
             helpers.parseChildren(
               // Tight lists use text tokens whose children carry inline formatting.
-              (item.tokens ?? []).map((child) =>
+              itemTokens.map((child) =>
                 child.type === 'text' && child.tokens ? { ...child, type: 'paragraph' } : child,
               ),
             ),
           ),
-        ),
-      ),
+        )
+      }),
     )
   },
   renderMarkdown(node, h) {
@@ -319,7 +364,7 @@ const MarkdownList = MixedList.extend({
           item.attrs?.kind === 'number'
             ? `${number++}. `
             : item.attrs?.kind === 'task'
-              ? `- [${item.attrs.checked ? 'x' : ' '}] `
+              ? `- [${checkboxMarkdownMark({ checked: Boolean(item.attrs.checked), doing: Boolean(item.attrs.doing) })}] `
               : '- '
         const body = h.renderChildren(item.content ?? [], '\n\n').trimEnd()
         return marker + body.replace(/\n/g, '\n' + ' '.repeat(marker.length))

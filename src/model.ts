@@ -1,4 +1,5 @@
 import type { TaskFilter } from './projects/filters'
+import type { Priority } from './projects/model'
 import type { ShortcutOverrides } from './shortcuts'
 import { richWritingFixture } from './editor/fixtures'
 import type { JSONContent } from '@tiptap/react'
@@ -39,7 +40,7 @@ export const noteStatuses: readonly { id: NoteStatus; label: string; tone: strin
   { id: 'active', label: 'Active', tone: 'blue' },
   { id: 'onHold', label: 'On Hold', tone: 'gold' },
   { id: 'completed', label: 'Completed', tone: 'green' },
-  { id: 'dropped', label: 'Dropped', tone: 'pink' },
+  { id: 'dropped', label: 'Dropped', tone: 'red' },
 ]
 export const noteStatusLabel = (status: NoteStatus) =>
   noteStatuses.find((entry) => entry.id === status)!.label
@@ -105,6 +106,8 @@ export type AccentColor =
 export type SurfaceColor = 'neutral' | 'tinted' | 'vivid'
 /** Desktop row and control heights; Android keeps its touch sizes. */
 export type Density = 'compact' | 'default' | 'comfortable'
+/** Desktop interface text scale; Android keeps its touch sizes and editor text keeps its own size. */
+export type UiTextSize = 'small' | 'default' | 'large'
 
 export interface Appearance extends CursorSettings {
   shortcuts?: ShortcutOverrides
@@ -121,14 +124,20 @@ export interface Appearance extends CursorSettings {
   themePresets: ThemePreset[]
   /** Desktop only. */
   density: Density
+  /** Desktop only. Interface typography scale. */
+  uiTextSize: UiTextSize
   /** Desktop only. Order of the notes sidebar sections. */
   sidebarOrder: SidebarSection[]
+  /** Schema version of `sidebarOrder`, so untouched legacy defaults migrate once. */
+  sidebarOrderVersion?: number
   /** Desktop only. Sidebar views and sections that are hidden. */
   sidebarHidden: SidebarItem[]
   /** Desktop only. Saved task filters, shown under Filters in the Projects sidebar. */
   taskFilters: TaskFilter[]
   /** Desktop macOS only. Lets the desktop show through the sidebar. */
   translucentSidebar: boolean
+  /** Desktop only. Keeps Stash in the menu bar for quick access when the window is closed. */
+  showMenuBarIcon: boolean
   /** Desktop only. Cards puts the sidebar and notes list on one rounded panel, the editor on another. */
   layout: WindowLayout
   sidebarCounts: boolean
@@ -146,8 +155,28 @@ export interface Appearance extends CursorSettings {
   showFormattingToolbar: boolean
   /** Notebook for notes created outside a notebook view; '' leaves them uncategorized. */
   defaultNotebookId: string
+  /** Status for notes created outside a status view; '' leaves them without a status. */
+  defaultNoteStatus: NoteStatus | ''
+  /** Tag automatically added to new notes; '' adds no tag. */
+  defaultNoteTag: string
   /** `firstLine` starts new notes in the body and titles them from their first line. */
   newNoteTitle: NewNoteTitle
+  /** Due date applied to new tasks when no date is typed or implied by the view. */
+  defaultTaskDate: DefaultTaskDate
+  /** Whether new timed tasks default to a single due/start point or a duration range. */
+  defaultTaskDateMode: DefaultTaskDateMode
+  /** Default duration in minutes for new ranged tasks and calendar drafts. */
+  defaultTaskDuration: number
+  /** Default reminder offset in minutes for timed tasks; null turns them off by default. */
+  defaultTaskTimedReminder: number | null
+  /** Default reminder offset in minutes for all-day tasks; null turns them off by default. */
+  defaultTaskAllDayReminder: number | null
+  /** Priority applied to new tasks when none is specified. */
+  defaultTaskPriority: Priority
+  /** Tag automatically added to new tasks; '' adds no tag. */
+  defaultTaskTag: string
+  /** Project for tasks created outside a project view; '' puts them in Inbox. */
+  defaultTaskProjectId: string
   spellcheck: boolean
   /** Date and time smart recognition in task creation fields. Device preference. */
   smartTaskDates: boolean
@@ -156,6 +185,8 @@ export interface Appearance extends CursorSettings {
   autoSyncMinutes: number
 }
 export type NewNoteTitle = 'field' | 'firstLine'
+export type DefaultTaskDate = 'none' | 'today' | 'tomorrow' | 'nextWeek'
+export type DefaultTaskDateMode = 'date' | 'range'
 /** A named look: the appearance settings it carries are applied together. */
 export type ThemePreset = {
   id: string

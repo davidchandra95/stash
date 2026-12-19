@@ -33,7 +33,13 @@ function Notices() {
   const blocked = useBlocked()
   const { notebookMove, actionError, drag, library } = app
   const stack = useRef<HTMLDivElement>(null)
+  const [noticePaused, setNoticePaused] = useState(false)
   useSlidingChildren(stack, motion.notice)
+  useEffect(() => {
+    if (!app.projectNotice || noticePaused) return
+    const timer = window.setTimeout(() => app.setProjectNotice(null), 6000)
+    return () => window.clearTimeout(timer)
+  }, [app.projectNotice, noticePaused])
   return (
     <div className="notices" ref={stack}>
       <SaveFeedback syncNow={app.syncNow} />
@@ -99,11 +105,27 @@ function Notices() {
         </div>
       )}
       {app.projectNotice && (
-        <div className="notice" role="status" aria-live="polite">
-          <span>{app.projectNotice.message}</span>
+        <div
+          className="notice is-toast"
+          role="status"
+          aria-live="polite"
+          onPointerEnter={() => setNoticePaused(true)}
+          onPointerLeave={() => setNoticePaused(false)}
+          onFocus={() => setNoticePaused(true)}
+          onBlur={() => setNoticePaused(false)}
+        >
+          <span className="notice-message">
+            {app.projectNotice.message}
+            {app.projectNotice.emphasis && (
+              <>
+                {' '}
+                <span className="notice-emphasis">{app.projectNotice.emphasis}</span>
+              </>
+            )}
+          </span>
           {app.projectNotice.undo && (
             <button
-              className="btn"
+              className="btn notice-undo"
               disabled={blocked}
               onClick={() => {
                 app.projectNotice?.undo?.()
@@ -114,7 +136,7 @@ function Notices() {
             </button>
           )}
           <button
-            className="icon-btn icon-btn-sm"
+            className="icon-btn icon-btn-sm notice-close"
             aria-label="Dismiss notice"
             onClick={() => app.setProjectNotice(null)}
           >

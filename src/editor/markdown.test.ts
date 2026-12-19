@@ -48,7 +48,7 @@ describe('Markdown block boundaries', () => {
 })
 
 describe('file-backed Markdown', () => {
-  it.each(['*', '-', '1.', '- [x]'])(
+  it.each(['*', '-', '1.', '- [x]', '- [/]'])(
     'renders links and inline formatting in tight %s list items',
     (marker) => {
       const source = `${marker} [Guide](https://example.com/guide) with **bold**, *italic*, and \`code\`\n`
@@ -60,12 +60,29 @@ describe('file-backed Markdown', () => {
         expect(item.querySelector('strong')?.textContent).toBe('bold')
         expect(item.querySelector('em')?.textContent).toBe('italic')
         expect(item.querySelector('code')?.textContent).toBe('code')
+        if (marker === '- [/]') {
+          expect(item.dataset.kind).toBe('task')
+          expect(item.dataset.doing).toBe('true')
+          expect(item.dataset.checked).toBe('false')
+        }
         expect(serializeMarkdown(editor.getJSON(), source)).toBe(source)
       } finally {
         editor.destroy()
       }
     },
   )
+
+  it('serializes edited doing checklist items as - [/]', () => {
+    const source = '- [ ] Draft spec\n'
+    const editor = new Editor({ extensions: markdownExtensions, content: parseMarkdown(source) })
+    try {
+      const marker = editor.view.dom.querySelector<HTMLButtonElement>('[data-kind="task"] > .list-marker')!
+      marker.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))
+      expect(serializeMarkdown(editor.getJSON(), source)).toBe('- [/] Draft spec')
+    } finally {
+      editor.destroy()
+    }
+  })
 
   it('renders links in nested and loose list paragraphs', () => {
     const source =

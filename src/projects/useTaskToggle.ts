@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { motion, motionEnabled } from '../motion'
-import { toggleTask } from './actions'
+import { toggleTask, toggleTaskDoing } from './actions'
 import type { Task } from './model'
 
 /** A task list provides this so its rows slide when a checkbox commits a change. */
@@ -30,11 +30,17 @@ export function useTaskToggle(task: Task) {
     },
     [],
   )
-  const toggle = () => {
+  const toggle = (shiftKey?: boolean) => {
+    const isShift = shiftKey === true
     if (timer.current !== undefined) {
       window.clearTimeout(timer.current)
       timer.current = undefined
       setTicking(false)
+      if (!isShift) return
+    }
+    if (isShift) {
+      beforeChange?.()
+      toggleTaskDoing(task)
       return
     }
     if (task.status === 'done' || !motionEnabled()) return commit.current()

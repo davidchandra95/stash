@@ -48,6 +48,11 @@ export default function ProjectDialog({
       nameInput.current?.focus()
       return
     }
+    if (/^\p{Nd}/u.test(name)) {
+      setError('Project names cannot start with a number.')
+      nameInput.current?.focus()
+      return
+    }
     if (fields.startDate && fields.endDate && fields.endDate < fields.startDate) {
       setError('The end date is before the start date.')
       return
@@ -88,7 +93,7 @@ export default function ProjectDialog({
                 className="field"
                 maxLength={200}
                 value={fields.name}
-                aria-invalid={!!error && !fields.name.trim()}
+                aria-invalid={!!error && (!fields.name.trim() || /^\p{Nd}/u.test(fields.name.trim()))}
                 onChange={(event) => set({ name: event.target.value })}
               />
               <label htmlFor="project-description">Description</label>

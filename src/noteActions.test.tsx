@@ -640,15 +640,44 @@ it('sets, switches and clears a status from the list menu, the editor chip and t
   await click('Remove status', 'menuitem')
   expect(noteById('a').status).toBeNull()
 
-  // The sidebar lists each status with the notes that have it.
+  // The sidebar lists each status as a compact icon button with its semantic color tone and count.
   const row = (label: string) =>
-    [...document.querySelectorAll<HTMLButtonElement>('button.side-row')].find((el) =>
-      el.textContent?.startsWith(label),
+    [...document.querySelectorAll<HTMLButtonElement>('.side-status-row button.side-row')].find(
+      (el) => el.getAttribute('aria-label') === label,
     )!
-  expect(row('On Hold').textContent).toContain('1')
-  expect(row('Active').textContent).toBe('Active')
+  expect(row('Active').classList.contains('is-status')).toBe(true)
+  expect(row('Active').getAttribute('data-tone')).toBe('blue')
+  expect(row('On Hold').getAttribute('data-tone')).toBe('gold')
+  expect(row('Completed').getAttribute('data-tone')).toBe('green')
+  expect(row('Dropped').getAttribute('data-tone')).toBe('red')
+  expect(row('On Hold').textContent).toBe('1')
+  expect(row('Active').textContent).toBe('')
   await act(async () => row('On Hold').click())
   expect(row('On Hold').getAttribute('aria-current')).toBe('page')
+  expect(
+    document.querySelector('.list-title .list-title-status')?.getAttribute('data-tone'),
+  ).toBe('gold')
   expect(document.querySelector('.note-row[data-note-id="b"]')).toBeTruthy()
   expect(document.querySelector('.note-row[data-note-id="a"]')).toBeNull()
+
+  // Sections follow the default order (Status, Tags, PDFs after Notebooks) and scope scrolling per section.
+  const sectionTitles = [...document.querySelectorAll('.side-section-toggle span')].map(
+    (el) => el.textContent,
+  )
+  expect(sectionTitles).toEqual(['Quick access', 'Notebooks', 'Status', 'Tags', 'PDFs'])
+  expect(document.querySelector('.side-section--notebooks.is-scrollable .side-section-body')).toBeTruthy()
+  expect(document.querySelector('.side-section--tags.is-scrollable .side-section-body')).toBeTruthy()
+})
+
+it('applies default note status and default note tag when creating a new note', async () => {
+  await mount()
+  library.setAppearance({
+    ...library.getSnapshot().appearance,
+    defaultNoteStatus: 'active',
+    defaultNoteTag: 'inbox',
+  })
+  await click('New note')
+  const created = library.getSnapshot().notes[0]
+  expect(created.status).toBe('active')
+  expect(created.tags).toEqual(['inbox'])
 })

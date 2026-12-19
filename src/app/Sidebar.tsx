@@ -3,9 +3,12 @@ import { checkinId, isDue, liveHabits } from '../habits/model'
 import {
   Fragment,
   useCallback,
+  useEffect,
   useId,
+  useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type HTMLAttributes,
   type ReactNode,
   type Ref,
@@ -14,11 +17,14 @@ import { isTauri } from '@tauri-apps/api/core'
 import * as Dialog from '@radix-ui/react-dialog'
 import AppTooltip from '../components/AppTooltip'
 import NotebookTree from '../components/NotebookTree'
+import { filterNotebooks } from '../notebooks'
 import { NotebookIconGlyph } from '../notebookIcons'
 import { libraryProjection } from '../storage/librarySelectors'
 import { library as libraryStore, useLibrarySelector } from '../storage/useLibrary'
 import { pdfStore } from '../pdf/store'
 import { NewTaskForm } from '../projects/NewTask'
+import RambleDialog from '../projects/RambleDialog'
+import { supported as dictationSupported } from '../dictation/client'
 import ProjectRing from '../projects/ProjectRing'
 import { copyFilter, filterView, openFilterCount } from '../projects/filters'
 import { newId } from '../projects/store'
@@ -46,6 +52,7 @@ import {
 import type { LibraryState } from '../storage/library'
 import {
   Activity,
+  AudioLines,
   CalendarDays,
   ChevronRight,
   FileText,
@@ -67,6 +74,7 @@ import {
   Target,
   Pencil,
   Copy,
+  X,
 } from '../icons'
 import { trackApp, useApp, useBlocked } from './context'
 import { SidebarToggle } from './WindowControls'
@@ -74,19 +82,87 @@ import { SidebarToggle } from './WindowControls'
 function Section({
   title,
   action,
+  search,
   onHide,
+  className,
+  style,
   children,
 }: {
   title: string
   action?: ReactNode
+  /** Inline filter bar replacing the header when activated. */
+  search?: {
+    query: string
+    onChange: (value: string) => void
+    label: string
+    placeholder: string
+  }
   /** Adds Hide Section and Customize Sidebar to the header's context menu. */
   onHide?: () => void
+  className?: string
+  style?: CSSProperties
   children: ReactNode
 }) {
   const app = useApp()
   const [expanded, setExpanded] = useState(true)
+  const [searching, setSearching] = useState(false)
   const contentId = useId()
-  const header = (
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const searchTriggerRef = useRef<HTMLButtonElement>(null)
+  const showSearch = Boolean(search && (searching || search.query))
+
+  useEffect(() => {
+    if (searching) searchInputRef.current?.focus()
+  }, [searching])
+
+  const closeSearch = (returnFocus = false) => {
+    search?.onChange('')
+    setSearching(false)
+    if (returnFocus) requestAnimationFrame(() => searchTriggerRef.current?.focus())
+  }
+
+  const header = showSearch && search ? (
+    <div
+      className="side-section-header is-searching"
+      onBlur={(event) => {
+        if (
+          !search.query.trim() &&
+          !event.currentTarget.contains(event.relatedTarget as Node | null)
+        ) {
+          setSearching(false)
+        }
+      }}
+    >
+      <div className="field-shell side-section-search">
+        <Search aria-hidden="true" />
+        <input
+          ref={searchInputRef}
+          type="text"
+          value={search.query}
+          placeholder={search.placeholder}
+          aria-label={search.label}
+          onChange={(event) => search.onChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              event.stopPropagation()
+              closeSearch(true)
+            }
+          }}
+        />
+        <AppTooltip instant label="Close filter">
+          <button
+            type="button"
+            className="icon-btn icon-btn-sm side-section-search-clear"
+            aria-label="Close filter"
+            onClick={() => closeSearch(true)}
+          >
+            <X aria-hidden="true" />
+          </button>
+        </AppTooltip>
+      </div>
+    </div>
+  ) : (
     <div className="side-section-header">
       <button
         type="button"
@@ -98,12 +174,35 @@ function Section({
         <span>{title}</span>
         <ChevronRight size={11} aria-hidden="true" />
       </button>
-      {action}
+      {(search || action) && (
+        <span className="side-section-actions">
+          {search && (
+            <AppTooltip instant label={search.label}>
+              <button
+                ref={searchTriggerRef}
+                type="button"
+                className="icon-btn icon-btn-sm side-section-action"
+                aria-label={search.label}
+                onClick={() => {
+                  setExpanded(true)
+                  setSearching(true)
+                }}
+              >
+                <Search aria-hidden="true" />
+              </button>
+            </AppTooltip>
+          )}
+          {action}
+        </span>
+      )}
     </div>
   )
   return (
-    <section className="side-section">
-      {onHide ? (
+    <section
+      className={['side-section', className, !expanded && 'is-collapsed'].filter(Boolean).join(' ')}
+      style={style}
+    >
+      {onHide && !showSearch ? (
         <NoteContextMenu
           disabled={false}
           actions={[
@@ -120,7 +219,7 @@ function Section({
       ) : (
         header
       )}
-      <div id={contentId} hidden={!expanded}>
+      <div id={contentId} className="side-section-body" hidden={!expanded}>
         {children}
       </div>
     </section>
@@ -198,6 +297,9 @@ export default trackApp(function Sidebar({
   }
   const pdfDisabled = app.pdfImporting || !pdfs.ready || blocked
 
+  const [notebookQuery, setNotebookQuery] = useState('')
+  const [tagQuery, setTagQuery] = useState('')
+
   const hidden = app.appearance.sidebarHidden
   const shows = (id: SidebarItem) => !hidden.includes(id)
   const hide = (id: SidebarItem) => () =>
@@ -219,27 +321,48 @@ export default trackApp(function Sidebar({
           )}
       </Section>
     ),
-    notebooks: () => (
-      <Section
-        title="Notebooks"
-        onHide={hide('notebooks')}
-        action={
-          <AppTooltip instant label="New notebook" disabled={blocked}>
-            <button
-              className="icon-btn icon-btn-sm side-section-action"
-              aria-label="New notebook"
-              disabled={blocked}
-              onClick={newNotebook}
-            >
-              <Plus aria-hidden="true" />
-            </button>
-          </AppTooltip>
-        }
-      >
+    notebooks: () => {
+      const filteredNotebooks = filterNotebooks(notebooks, notebookQuery)
+      const filteringNotebooks = notebookQuery.trim().length > 0
+      const rootCount = filteredNotebooks.filter((book) => !book.parentId).length
+      return (
+        <Section
+          title="Notebooks"
+          onHide={hide('notebooks')}
+          className={rootCount > 0 ? 'side-section--notebooks is-scrollable' : 'side-section--notebooks'}
+          style={
+            rootCount > 0
+              ? ({ '--section-min-rows': Math.min(rootCount, 3) } as CSSProperties)
+              : undefined
+          }
+          search={
+            notebooks.length > 0 || notebookQuery.length > 0
+              ? {
+                  query: notebookQuery,
+                  onChange: setNotebookQuery,
+                  label: 'Filter notebooks',
+                  placeholder: 'Filter notebooks…',
+                }
+              : undefined
+          }
+          action={
+            <AppTooltip instant label="New notebook" disabled={blocked}>
+              <button
+                className="icon-btn icon-btn-sm side-section-action"
+                aria-label="New notebook"
+                disabled={blocked}
+                onClick={newNotebook}
+              >
+                <Plus aria-hidden="true" />
+              </button>
+            </AppTooltip>
+          }
+        >
         <NotebookTree
-          books={notebooks}
+          books={filteredNotebooks}
           dropTarget={app.drag.target}
           active={view}
+          forceExpand={filteringNotebooks}
           renderBook={(book) => {
             const id = `book:${book.id}` as View
             const total = count(id)
@@ -277,7 +400,11 @@ export default trackApp(function Sidebar({
           reselect={(id) => void app.locateFolder(id)}
           disabled={blocked}
         />
-        {!notebooks.length && <p className="side-hint">No notebooks yet.</p>}
+        {!notebooks.length ? (
+          <p className="side-hint">No notebooks yet.</p>
+        ) : (
+          !filteredNotebooks.length && <p className="side-hint">No matching notebooks.</p>
+        )}
         {app.folderBusy && (
           <p role="status" className="side-hint">
             Refreshing folder…
@@ -316,32 +443,61 @@ export default trackApp(function Sidebar({
           </div>
         )}
       </Section>
-    ),
+      )
+    },
     status: () => (
       <Section title="Status" onHide={hide('status')}>
-        {noteStatuses.map(({ id, label, tone }) => {
-          const Icon = noteStatusIcons[id]
-          return row(`status:${id}`, <Icon aria-hidden="true" />, label, tone)
-        })}
+        <div className="side-status-row" role="group" aria-label="Status">
+          {noteStatuses.map(({ id, label, tone }) => {
+            const viewId = `status:${id}` as View
+            const Icon = noteStatusIcons[id]
+            const total = count(viewId)
+            return (
+              <AppTooltip instant key={id} label={total > 0 ? `${label} (${total})` : label}>
+                <button
+                  type="button"
+                  className={`side-row is-status ${view === viewId ? 'is-selected' : ''}`}
+                  data-tone={tone}
+                  aria-label={label}
+                  aria-current={view === viewId ? 'page' : undefined}
+                  onClick={() => select(viewId)}
+                >
+                  <Icon aria-hidden="true" />
+                  {showCounts && total > 0 && (
+                    <span className="count">{total.toLocaleString('en-US')}</span>
+                  )}
+                </button>
+              </AppTooltip>
+            )
+          })}
+        </div>
       </Section>
     ),
-    pdfs: () => (
-      <Section
-        title="PDFs"
-        onHide={hide('pdfs')}
-        action={
-          <AppTooltip instant label="Open PDF" disabled={pdfDisabled}>
-            <button
-              className="icon-btn icon-btn-sm side-section-action"
-              aria-label="Open PDF"
-              disabled={pdfDisabled}
-              onClick={openPdf}
-            >
-              <Plus aria-hidden="true" />
-            </button>
-          </AppTooltip>
-        }
-      >
+    pdfs: () => {
+      const pdfCount = pdfs.documents.length
+      return (
+        <Section
+          title="PDFs"
+          onHide={hide('pdfs')}
+          className={pdfCount > 0 ? 'side-section--pdfs is-scrollable' : 'side-section--pdfs'}
+          style={
+            pdfCount > 0
+              ? ({ '--section-min-rows': Math.min(pdfCount, 2) } as CSSProperties)
+              : undefined
+          }
+          action={
+            <AppTooltip instant label="Open PDF" disabled={pdfDisabled}>
+              <button
+                className="icon-btn icon-btn-sm side-section-action"
+                aria-label="Open PDF"
+                disabled={pdfDisabled}
+                onClick={openPdf}
+              >
+                <Plus aria-hidden="true" />
+              </button>
+            </AppTooltip>
+          }
+        >
         <input
           hidden
           ref={app.pdfInput}
@@ -389,44 +545,82 @@ export default trackApp(function Sidebar({
           </div>
         )}
       </Section>
-    ),
-    tags: () =>
-      app.tags.length > 0 && (
-        <Section title="Tags" onHide={hide('tags')}>
-          <div className="side-tags">
-            {app.tags.map((tag) => (
-              <TagChip
-                key={tag}
-                tag={tag}
-                selected={view === `tag:${tag}`}
-                appearance={app.appearance}
-                setAppearance={app.setAppearance}
-                onSelect={() => select(`tag:${tag}`)}
-              />
-            ))}
-          </div>
+      )
+    },
+    tags: () => {
+      if (app.tags.length === 0) return false
+      const tagTerm = tagQuery.trim().replace(/^#+/, '').toLowerCase()
+      const filteredTags = tagTerm
+        ? app.tags.filter((tag) => tag.toLowerCase().includes(tagTerm))
+        : app.tags
+      return (
+        <Section
+          title="Tags"
+          onHide={hide('tags')}
+          className={filteredTags.length > 0 ? 'side-section--tags is-scrollable' : 'side-section--tags'}
+          search={{
+            query: tagQuery,
+            onChange: setTagQuery,
+            label: 'Filter tags',
+            placeholder: 'Filter tags…',
+          }}
+        >
+          {filteredTags.length > 0 ? (
+            <div className="side-tags">
+              {filteredTags.map((tag) => (
+                <TagChip
+                  key={tag}
+                  tag={tag}
+                  selected={view === `tag:${tag}`}
+                  appearance={app.appearance}
+                  setAppearance={app.setAppearance}
+                  onSelect={() => select(`tag:${tag}`)}
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="side-hint">No matching tags.</p>
+          )}
         </Section>
-      ),
+      )
+    },
   }
 
   const [quickAddOpen, setQuickAddOpen] = useState(false)
   const [quickAddOptionsOpen, setQuickAddOptionsOpen] = useState(false)
+  const [rambleOpen, setRambleOpen] = useState(false)
+  const canRamble = dictationSupported()
 
   return (
     <aside {...presence} className="sidebar" id="notebook-sidebar" aria-label="Sidebar">
       <div className="side-quick-add-wrap">
         {app.domain === 'projects' ? (
-          <button
-            type="button"
-            className="side-quick-add"
-            disabled={blocked || !app.projects.ready}
-            onClick={() => setQuickAddOpen(true)}
-          >
-            <span className="side-quick-add-badge" aria-hidden="true">
-              <Plus />
-            </span>
-            <span className="side-quick-add-label">Add task</span>
-          </button>
+          <div className="side-quick-add-row">
+            <button
+              type="button"
+              className="side-quick-add"
+              disabled={blocked || !app.projects.ready}
+              onClick={() => setQuickAddOpen(true)}
+            >
+              <span className="side-quick-add-badge" aria-hidden="true">
+                <Plus />
+              </span>
+              <span className="side-quick-add-label">Add task</span>
+            </button>
+            {canRamble && (
+              <AppTooltip instant label="Ramble — speak tasks">
+                <button
+                  type="button"
+                  className="icon-btn side-ramble-btn"
+                  aria-label="Ramble"
+                  disabled={blocked || !app.projects.ready}
+                  onClick={() => setRambleOpen(true)}
+                >
+                  <AudioLines />
+                </button>
+              </AppTooltip>
+            )}
+          </div>
         ) : (
           <button
             type="button"
@@ -446,7 +640,7 @@ export default trackApp(function Sidebar({
           </button>
         )}
       </div>
-      <div className="sidebar-scroll">
+      <div className={`sidebar-scroll is-${app.domain}`}>
         <div key={app.domain} className={`sidebar-domain-view is-${app.domain}`}>
           {app.domain === 'projects' ? (
             <ProjectsNavigation />
@@ -506,6 +700,18 @@ export default trackApp(function Sidebar({
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+      {canRamble && (
+        <RambleDialog
+          open={rambleOpen}
+          onOpenChange={setRambleOpen}
+          projects={app.projects.projects}
+          notify={app.setProjectNotice}
+          onOpenSettings={() => {
+            app.setSettingsCategory('editor')
+            app.setAppearanceOpen(true)
+          }}
+        />
+      )}
     </aside>
   )
 })
@@ -517,6 +723,9 @@ function ProjectsNavigation() {
   const [othersOpen, setOthersOpen] = useState(false)
   const { projects, tasks, ready, error } = app.projects
   const showCounts = app.appearance.sidebarCounts
+  const [notebookQuery, setNotebookQuery] = useState('')
+  const [tagQuery, setTagQuery] = useState('')
+
   const hidden = app.appearance.sidebarHidden
   const live = projects.filter((project) => project.deletedAt === null)
   const tasksOf = new Map<string | null, Task[]>()

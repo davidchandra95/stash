@@ -5,10 +5,11 @@ import {
   normalizeSidebarOrder,
   sectionVisible,
   setSidebarItemHidden,
+  sidebarOrderVersion,
 } from './sidebarLayout'
 
 describe('sidebar layout', () => {
-  it('keeps a saved order, dropping unknown and repeated sections and adding missing ones', () => {
+  it('keeps a custom saved order, dropping unknown and repeated sections and adding missing ones', () => {
     expect(normalizeSidebarOrder(['tags', 'pdfs', 'tags', 'trash'])).toEqual([
       'tags',
       'pdfs',
@@ -16,7 +17,34 @@ describe('sidebar layout', () => {
       'notebooks',
       'status',
     ])
-    expect(normalizeSidebarOrder('tags')).toEqual(['quick', 'notebooks', 'status', 'pdfs', 'tags'])
+    expect(normalizeSidebarOrder('tags')).toEqual(['quick', 'notebooks', 'status', 'tags', 'pdfs'])
+  })
+
+  it('migrates untouched legacy default orders once while preserving versioned custom orders', () => {
+    expect(normalizeSidebarOrder(['quick', 'notebooks', 'pdfs', 'tags'])).toEqual([
+      'quick',
+      'notebooks',
+      'status',
+      'tags',
+      'pdfs',
+    ])
+    expect(normalizeSidebarOrder(['quick', 'notebooks', 'pdfs', 'tags', 'status'])).toEqual([
+      'quick',
+      'notebooks',
+      'status',
+      'tags',
+      'pdfs',
+    ])
+    expect(normalizeSidebarOrder(['quick', 'notebooks', 'status', 'pdfs', 'tags'])).toEqual([
+      'quick',
+      'notebooks',
+      'status',
+      'tags',
+      'pdfs',
+    ])
+    expect(
+      normalizeSidebarOrder(['quick', 'notebooks', 'status', 'pdfs', 'tags'], sidebarOrderVersion),
+    ).toEqual(['quick', 'notebooks', 'status', 'pdfs', 'tags'])
   })
 
   it('keeps known hidden items once', () => {
@@ -29,9 +57,9 @@ describe('sidebar layout', () => {
 
   it('moves sections one place and keeps the ends', () => {
     const order = normalizeSidebarOrder([])
-    expect(moveSection(order, 'pdfs', -1)).toEqual(['quick', 'notebooks', 'pdfs', 'status', 'tags'])
+    expect(moveSection(order, 'tags', -1)).toEqual(['quick', 'notebooks', 'tags', 'status', 'pdfs'])
     expect(moveSection(order, 'quick', -1)).toBe(order)
-    expect(moveSection(order, 'tags', 1)).toBe(order)
+    expect(moveSection(order, 'pdfs', 1)).toBe(order)
   })
 
   it('toggles items without repeats', () => {

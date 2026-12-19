@@ -1,30 +1,32 @@
-import { useId, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { DateCalendar } from '../components/DateField'
 import {
   Calendar,
   CalendarClock,
-  CalendarDays,
+  Check,
+  ChevronLeft,
+  ChevronRight,
   Repeat,
-  Sun,
   X,
 } from '../icons'
-import { formatDate } from './model'
+import { dayNumber, formatDate } from './model'
 import type { TaskRepeat } from './repeat'
 import { addDays, calendarDate } from './schedule'
 import { recognizeDates, recognizeTimes } from './smartInput'
 
-function shortWeekday(iso: string) {
-  const [y, m, d] = iso.split('-').map(Number)
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short' })
+const shortWeekdayFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' })
+const shortDayMonthFmt = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'UTC',
+})
+
+function shortWeekday(iso: string): string {
+  return shortWeekdayFmt.format(new Date(dayNumber(iso) * 86_400_000))
 }
 
-function shortWeekdayAndDate(iso: string) {
-  const [y, m, d] = iso.split('-').map(Number)
-  const date = new Date(y, m - 1, d)
-  const wk = date.toLocaleDateString(undefined, { weekday: 'short' })
-  const dayNum = date.getDate()
-  const mon = date.toLocaleDateString(undefined, { month: 'short' })
-  return `${wk} ${dayNum} ${mon}`
+function shortDayMonth(iso: string): string {
+  return shortDayMonthFmt.format(new Date(dayNumber(iso) * 86_400_000))
 }
 
 function weekendDate(current: string) {
@@ -36,6 +38,19 @@ function weekendDate(current: string) {
 function nextWeekMonday(current: string) {
   const dow = calendarDate(current).dayOfWeek
   return addDays(current, 8 - dow)
+}
+
+/** Computes a "Later" time ~2 hours from now rounded to the nearest 15-minute slot. */
+function laterTimeSlot(): { hhmm: string; label: string } {
+  const now = new Date()
+  const raw = now.getHours() * 60 + now.getMinutes() + 120
+  const rounded = Math.min(23 * 60 + 45, Math.ceil(raw / 15) * 15)
+  const h = Math.floor(rounded / 60)
+  const m = rounded % 60
+  const hhmm = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+  const suffix = h >= 12 ? 'pm' : 'am'
+  const h12 = h % 12 || 12
+  return { hhmm, label: `${h12}:${String(m).padStart(2, '0')} ${suffix}` }
 }
 
 const repeatPresets: { label: string; value: TaskRepeat | null }[] = [
@@ -57,14 +72,90 @@ export function repeatShortLabel(repeat: TaskRepeat | null): string | null {
   return `Every ${repeat.interval} ${repeat.unit}s`
 }
 
+export function formatTime12(hhmm: string): string {
+  const [hStr, mStr] = hhmm.split(':')
+  const h = Number(hStr)
+  const m = Number(mStr)
+  if (Number.isNaN(h) || Number.isNaN(m)) return hhmm
+  const suffix = h >= 12 ? 'PM' : 'AM'
+  const h12 = h % 12 || 12
+  return `${h12}:${String(m).padStart(2, '0')} ${suffix}`
+}
+
+const BASE_TIME_SLOTS: { value: string; label: string }[] = Array.from({ length: 96 }, (_, i) => {
+  const h = Math.floor(i / 4)
+  const m = (i % 4) * 15
+  const value = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+  return { value, label: formatTime12(value) }
+})
+
+export function minutesAfter(hhmm: string, minutes: number): string {
+  const [h, m] = hhmm.split(':').map(Number)
+  if (Number.isNaN(h) || Number.isNaN(m)) return '10:00'
+  const total = (h * 60 + m + minutes) % 1440
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+}
+
+export function oneHourAfter(hhmm: string): string {
+  return minutesAfter(hhmm, 60)
+}
+
+/** Shared themed 15-minute time dropdown (avoids unstyled native browser time inputs). */
+export function TimeSelect({
+  id,
+  value,
+  disabled,
+  ariaLabel,
+  onChange,
+  className = '',
+}: {
+  id?: string
+  value: string
+  disabled?: boolean
+  ariaLabel: string
+  onChange: (next: string) => void
+  className?: string
+}) {
+  const options = useMemo(() => {
+    if (!value || BASE_TIME_SLOTS.some((slot) => slot.value === value)) return BASE_TIME_SLOTS
+    return [...BASE_TIME_SLOTS, { value, label: formatTime12(value) }].sort((a, b) =>
+      a.value.localeCompare(b.value),
+    )
+  }, [value])
+
+  return (
+    <select
+      id={id}
+      className={`field smart-date-time-select ${className}`.trim()}
+      aria-label={ariaLabel}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      {options.map((slot) => (
+        <option key={slot.value} value={slot.value}>
+          {slot.label}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+type TimeMode = 'allDay' | 'point' | 'range'
+
 export default function SmartDatePicker({
   current,
   dueDate,
   dueTime,
   endTime,
-  repeat,
-  disabled,
+  startDate = null,
+  repeat = null,
+  disabled = false,
+  showStartTab = false,
+  showRepeat = true,
+  defaultDuration = 60,
   onScheduleChange,
+  onStartDateChange,
   onRepeatChange,
   onClose,
 }: {
@@ -72,81 +163,233 @@ export default function SmartDatePicker({
   dueDate: string | null
   dueTime: string | null
   endTime: string | null
-  repeat: TaskRepeat | null
-  disabled: boolean
+  startDate?: string | null
+  repeat?: TaskRepeat | null
+  disabled?: boolean
+  showStartTab?: boolean
+  showRepeat?: boolean
+  defaultDuration?: number
   onScheduleChange: (next: {
     date: string | null
     time: string | null
     endTime?: string | null
   }) => void
-  onRepeatChange: (next: TaskRepeat | null) => void
+  onStartDateChange?: (next: string | null) => void
+  onRepeatChange?: (next: TaskRepeat | null) => void
   onClose: () => void
 }) {
-  const [query, setQuery] = useState('')
-  const [panel, setPanel] = useState<'none' | 'time' | 'repeat'>('none')
+  const hasStart = showStartTab && !!onStartDateChange
+  const [activeField, setActiveField] = useState<'start' | 'due'>('due')
+  const [startQuery, setStartQuery] = useState('')
+  const [dueQuery, setDueQuery] = useState('')
+  const [repeatView, setRepeatView] = useState(false)
+  const startInputRef = useRef<HTMLInputElement>(null)
+  const dueInputRef = useRef<HTMLInputElement>(null)
   const id = useId()
 
   const tomorrow = addDays(current, 1)
-  const weekend = weekendDate(current)
+  const thisWeekend = weekendDate(current)
   const nextMonday = nextWeekMonday(current)
+  const nextWeekend = addDays(thisWeekend, 7)
+  const twoWeeks = addDays(current, 14)
+  const fourWeeks = addDays(current, 28)
+  const later = useMemo(() => laterTimeSlot(), [current])
 
-  const parsedDate = query.trim() ? recognizeDates(query, current).at(-1) ?? null : null
-  const parsedTime = query.trim() ? recognizeTimes(query).at(-1) ?? null : null
+  const activeQuery = activeField === 'start' ? startQuery : dueQuery
+  const parsedDate = activeQuery.trim() ? recognizeDates(activeQuery, current).at(-1) ?? null : null
+  const parsedTime =
+    activeField === 'due' && activeQuery.trim() ? recognizeTimes(activeQuery).at(-1) ?? null : null
   const hasParsed = !!(parsedDate || parsedTime)
+
+  const activeDate = activeField === 'start' ? startDate : dueDate
+  const timeMode: TimeMode = !dueTime ? 'allDay' : endTime ? 'range' : 'point'
 
   const applyParsed = () => {
     if (!hasParsed) return
-    onScheduleChange({
-      date: parsedDate?.date ?? dueDate ?? current,
-      time: parsedTime?.time ?? dueTime,
-      endTime: parsedTime?.endTime ?? endTime,
-    })
-    setQuery('')
-    onClose()
+    if (activeField === 'start' && onStartDateChange) {
+      if (parsedDate?.date) onStartDateChange(parsedDate.date)
+      setStartQuery('')
+      setActiveField('due')
+      dueInputRef.current?.focus()
+    } else {
+      onScheduleChange({
+        date: parsedDate?.date ?? dueDate ?? current,
+        time: parsedTime?.time ?? dueTime,
+        endTime: parsedTime?.endTime ?? endTime,
+      })
+      setDueQuery('')
+      onClose()
+    }
   }
 
-  const pickDay = (date: string | null) => {
+  const pickDay = (date: string | null, opts?: { time?: string | null; close?: boolean }) => {
+    if (activeField === 'start' && onStartDateChange) {
+      onStartDateChange(date)
+      setStartQuery('')
+      if (date && !dueDate) {
+        setActiveField('due')
+        dueInputRef.current?.focus()
+      }
+      if (opts?.close) onClose()
+      return
+    }
+    const nextTime = opts && 'time' in opts ? (opts.time ?? null) : date ? dueTime : null
+    const nextEnd =
+      opts && 'time' in opts ? null : date && nextTime ? endTime : null
     onScheduleChange({
       date,
-      time: date ? dueTime : null,
-      endTime: date ? endTime : null,
+      time: nextTime,
+      endTime: nextEnd,
     })
-    onClose()
+    setDueQuery('')
+    if (opts?.close) onClose()
   }
 
+  const setTimeMode = (mode: TimeMode) => {
+    const targetDate = dueDate ?? current
+    if (mode === 'allDay') {
+      onScheduleChange({ date: targetDate, time: null, endTime: null })
+    } else if (mode === 'point') {
+      onScheduleChange({ date: targetDate, time: dueTime ?? '09:00', endTime: null })
+    } else {
+      const start = dueTime ?? '09:00'
+      const end = endTime && endTime > start ? endTime : minutesAfter(start, defaultDuration)
+      onScheduleChange({ date: targetDate, time: start, endTime: end })
+    }
+  }
+
+  const dueDisplay = dueDate
+    ? `${formatDate(dueDate, current)}${dueTime ? ` · ${formatTime12(dueTime)}${endTime ? `–${formatTime12(endTime)}` : ''}` : ''}`
+    : ''
+  const startDisplay = startDate ? formatDate(startDate, current) : ''
   const repeatText = repeatShortLabel(repeat)
 
+  const presets: {
+    id: string
+    label: string
+    hint: string
+    date: string
+    time?: string | null
+  }[] = [
+    { id: 'today', label: 'Today', hint: shortWeekday(current), date: current },
+    {
+      id: 'later',
+      label: 'Later',
+      hint: later.label,
+      date: current,
+      time: activeField === 'due' ? later.hhmm : undefined,
+    },
+    { id: 'tomorrow', label: 'Tomorrow', hint: shortWeekday(tomorrow), date: tomorrow },
+    {
+      id: 'this-weekend',
+      label: 'This weekend',
+      hint: shortWeekday(thisWeekend),
+      date: thisWeekend,
+    },
+    { id: 'next-week', label: 'Next week', hint: shortWeekday(nextMonday), date: nextMonday },
+    {
+      id: 'next-weekend',
+      label: 'Next weekend',
+      hint: shortDayMonth(nextWeekend),
+      date: nextWeekend,
+    },
+    { id: '2-weeks', label: '2 weeks', hint: shortDayMonth(twoWeeks), date: twoWeeks },
+    { id: '4-weeks', label: '4 weeks', hint: shortDayMonth(fourWeeks), date: fourWeeks },
+  ]
+
   return (
-    <div className="smart-date-picker">
-      <div className="smart-date-input-wrap">
-        <input
-          type="text"
-          className="smart-date-input"
-          aria-label="Type a date"
-          placeholder="Type a date"
-          value={query}
-          disabled={disabled}
-          autoFocus
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && hasParsed) {
-              event.preventDefault()
-              applyParsed()
-            }
-          }}
-        />
-        {query && (
-          <button
-            type="button"
-            className="icon-btn icon-btn-sm"
-            aria-label="Clear date search"
-            onClick={() => setQuery('')}
+    <div className={`smart-date-picker${hasStart ? ' has-start-field' : ''}`}>
+      {/* Top header: Start date & Due date inputs */}
+      <div className="smart-date-header">
+        {hasStart && (
+          <div
+            className={`smart-date-field-box${activeField === 'start' ? ' is-active' : ''}`}
+            onClick={() => {
+              setActiveField('start')
+              startInputRef.current?.focus()
+            }}
           >
-            <X aria-hidden="true" />
-          </button>
+            <Calendar className="ui-icon smart-date-field-icon" aria-hidden="true" />
+            <input
+              ref={startInputRef}
+              type="text"
+              className={`smart-date-field-input${!startQuery && startDate ? ' has-value' : ''}`}
+              aria-label="Start date"
+              placeholder={startDisplay || 'Start date'}
+              value={startQuery}
+              disabled={disabled}
+              onFocus={() => setActiveField('start')}
+              onChange={(event) => setStartQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && hasParsed) {
+                  event.preventDefault()
+                  applyParsed()
+                }
+              }}
+            />
+            {(startQuery || startDate) && (
+              <button
+                type="button"
+                className="smart-date-field-clear"
+                aria-label="Clear start date"
+                disabled={disabled}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  if (startQuery) setStartQuery('')
+                  else onStartDateChange?.(null)
+                }}
+              >
+                <X aria-hidden="true" />
+              </button>
+            )}
+          </div>
         )}
+
+        <div
+          className={`smart-date-field-box${activeField === 'due' ? ' is-active' : ''}`}
+          onClick={() => {
+            setActiveField('due')
+            dueInputRef.current?.focus()
+          }}
+        >
+          <Calendar className="ui-icon smart-date-field-icon" aria-hidden="true" />
+          <input
+            ref={dueInputRef}
+            type="text"
+            className={`smart-date-field-input${!dueQuery && dueDate ? ' has-value' : ''}`}
+            aria-label="Due date"
+            placeholder={dueDisplay || 'Due date'}
+            value={dueQuery}
+            disabled={disabled}
+            autoFocus
+            onFocus={() => setActiveField('due')}
+            onChange={(event) => setDueQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && hasParsed) {
+                event.preventDefault()
+                applyParsed()
+              }
+            }}
+          />
+          {(dueQuery || dueDate) && (
+            <button
+              type="button"
+              className="smart-date-field-clear"
+              aria-label="Clear due date"
+              disabled={disabled}
+              onClick={(event) => {
+                event.stopPropagation()
+                if (dueQuery) setDueQuery('')
+                else onScheduleChange({ date: null, time: null, endTime: null })
+              }}
+            >
+              <X aria-hidden="true" />
+            </button>
+          )}
+        </div>
       </div>
 
+      {/* Live natural-language parse suggestion */}
       {hasParsed && (
         <button
           type="button"
@@ -156,186 +399,212 @@ export default function SmartDatePicker({
         >
           <Calendar className="ui-icon" aria-hidden="true" />
           <span className="smart-date-preset-label">
+            {activeField === 'start' ? 'Start: ' : ''}
             {formatDate(parsedDate?.date ?? dueDate ?? current, current)}
-            {parsedTime?.time ? `, ${parsedTime.time}` : ''}
+            {parsedTime?.time ? ` · ${formatTime12(parsedTime.time)}` : ''}
           </span>
           <span className="smart-date-preset-meta">Enter</span>
         </button>
       )}
 
-      <div className="smart-date-presets">
-        <button
-          type="button"
-          className="smart-date-preset"
-          disabled={disabled}
-          onClick={() => pickDay(current)}
-        >
-          <Calendar className="ui-icon smart-date-tone-today" aria-hidden="true" />
-          <span className="smart-date-preset-label">Today</span>
-          <span className="smart-date-preset-meta">{shortWeekday(current)}</span>
-        </button>
-        <button
-          type="button"
-          className="smart-date-preset"
-          disabled={disabled}
-          onClick={() => pickDay(tomorrow)}
-        >
-          <Sun className="ui-icon smart-date-tone-tomorrow" aria-hidden="true" />
-          <span className="smart-date-preset-label">Tomorrow</span>
-          <span className="smart-date-preset-meta">{shortWeekday(tomorrow)}</span>
-        </button>
-        <button
-          type="button"
-          className="smart-date-preset"
-          disabled={disabled}
-          onClick={() => pickDay(weekend)}
-        >
-          <CalendarDays className="ui-icon smart-date-tone-weekend" aria-hidden="true" />
-          <span className="smart-date-preset-label">This weekend</span>
-          <span className="smart-date-preset-meta">{shortWeekday(weekend)}</span>
-        </button>
-        <button
-          type="button"
-          className="smart-date-preset"
-          disabled={disabled}
-          onClick={() => pickDay(nextMonday)}
-        >
-          <CalendarClock className="ui-icon smart-date-tone-nextweek" aria-hidden="true" />
-          <span className="smart-date-preset-label">Next week</span>
-          <span className="smart-date-preset-meta">{shortWeekdayAndDate(nextMonday)}</span>
-        </button>
-        {dueDate && (
-          <button
-            type="button"
-            className="smart-date-preset"
-            disabled={disabled}
-            onClick={() => pickDay(null)}
-          >
-            <X className="ui-icon" aria-hidden="true" />
-            <span className="smart-date-preset-label">No date</span>
-          </button>
-        )}
-      </div>
-
-      <div className="smart-date-divider" />
-
-      <div className="smart-date-calendar">
-        <DateCalendar
-          value={dueDate}
-          showTodayDot
-          onChange={(date) => pickDay(date)}
-        />
-      </div>
-
-      <div className="smart-date-divider" />
-
-      <div className="smart-date-footer-split">
-        <button
-          type="button"
-          className={`smart-date-footer-btn${panel === 'time' || dueTime ? ' is-active' : ''}`}
-          aria-expanded={panel === 'time'}
-          disabled={disabled}
-          onClick={() => setPanel((p) => (p === 'time' ? 'none' : 'time'))}
-        >
-          <CalendarClock className="ui-icon" aria-hidden="true" />
-          <span>{dueTime ?? 'Time'}</span>
-        </button>
-        <button
-          type="button"
-          className={`smart-date-footer-btn${panel === 'repeat' || repeat ? ' is-active' : ''}`}
-          aria-expanded={panel === 'repeat'}
-          disabled={disabled}
-          onClick={() => setPanel((p) => (p === 'repeat' ? 'none' : 'repeat'))}
-        >
-          <Repeat className="ui-icon" aria-hidden="true" />
-          <span>{repeatText ?? 'Repeat'}</span>
-        </button>
-      </div>
-
-      {panel === 'time' && (
-        <div className="smart-date-subpanel">
-          <div className="smart-date-time-row">
-            <label className="field-label" htmlFor={`${id}-time`}>
-              Time
-            </label>
-            <input
-              id={`${id}-time`}
-              className="field"
-              type="time"
-              value={dueTime ?? ''}
-              disabled={disabled}
-              onChange={(event) =>
-                onScheduleChange({
-                  date: dueDate ?? current,
-                  time: event.target.value || null,
-                  endTime,
-                })
-              }
-            />
-            {dueTime && (
+      {/* Two-column body: Presets + Recurring on left, Calendar + Time on right */}
+      <div className="smart-date-body">
+        <div className="smart-date-left">
+          {repeatView && showRepeat && onRepeatChange ? (
+            <div className="smart-date-repeat-panel">
               <button
                 type="button"
-                className="btn btn-plain btn-sm"
-                disabled={disabled}
-                onClick={() => onScheduleChange({ date: dueDate, time: null, endTime: null })}
+                className="smart-date-repeat-back"
+                onClick={() => setRepeatView(false)}
               >
-                Clear
+                <ChevronLeft className="ui-icon" aria-hidden="true" />
+                <span>Set Recurring</span>
               </button>
-            )}
+              <div className="smart-date-repeat-options">
+                {repeatPresets.map((preset) => {
+                  const selected =
+                    (!preset.value && !repeat) ||
+                    (!!preset.value &&
+                      !!repeat &&
+                      preset.value.unit === repeat.unit &&
+                      preset.value.interval === repeat.interval)
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      className={`smart-date-preset-row${selected ? ' is-active' : ''}`}
+                      disabled={disabled}
+                      onClick={() => {
+                        onRepeatChange(preset.value)
+                        if (preset.value && !dueDate) {
+                          onScheduleChange({ date: current, time: dueTime, endTime })
+                        }
+                        setRepeatView(false)
+                      }}
+                    >
+                      <span className="smart-date-preset-name">{preset.label}</span>
+                      {selected && <Check className="ui-icon smart-date-preset-check" aria-hidden="true" />}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="smart-date-presets">
+                {presets.map((preset) => {
+                  const isActive =
+                    preset.id === 'later'
+                      ? activeField === 'due' && dueDate === preset.date && dueTime === preset.time
+                      : activeDate === preset.date && (preset.id !== 'today' || !dueTime)
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className={`smart-date-preset-row${isActive ? ' is-active' : ''}`}
+                      disabled={disabled}
+                      onClick={() =>
+                        pickDay(preset.date, {
+                          ...(preset.time !== undefined ? { time: preset.time } : {}),
+                          close: activeField === 'due' && !hasStart,
+                        })
+                      }
+                    >
+                      <span className="smart-date-preset-name">{preset.label}</span>
+                      <span className="smart-date-preset-hint">{preset.hint}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {showRepeat && onRepeatChange && (
+                <div className="smart-date-recurring-footer">
+                  <button
+                    type="button"
+                    className={`smart-date-recurring-btn${repeat ? ' is-set' : ''}`}
+                    disabled={disabled}
+                    onClick={() => setRepeatView(true)}
+                  >
+                    {repeat && <Repeat className="ui-icon" aria-hidden="true" />}
+                    <span className="smart-date-preset-name">
+                      {repeatText ? `Repeats ${repeatText}` : 'Set Recurring'}
+                    </span>
+                    <ChevronRight className="ui-icon smart-date-recurring-chevron" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="smart-date-right">
+          <div className="smart-date-calendar">
+            <DateCalendar
+              value={activeDate}
+              showTodayDot
+              navStyle="vertical"
+              weekdayFormat="twoLetter"
+              dimPast
+              rangeStart={startDate}
+              rangeEnd={dueDate}
+              onJumpToday={() => pickDay(current)}
+              onChange={(date) => pickDay(date)}
+            />
           </div>
-          {dueTime && (
-            <div className="smart-date-time-row">
-              <label className="field-label" htmlFor={`${id}-end`}>
-                End
-              </label>
-              <input
-                id={`${id}-end`}
-                className="field"
-                type="time"
-                value={endTime ?? ''}
-                disabled={disabled}
-                onChange={(event) =>
-                  onScheduleChange({
-                    date: dueDate,
-                    time: dueTime,
-                    endTime: event.target.value || null,
-                  })
-                }
-              />
+
+          {activeField === 'due' && (
+            <div className="smart-date-time-bar">
+              {timeMode === 'allDay' ? (
+                <button
+                  type="button"
+                  className="smart-date-add-time-btn"
+                  disabled={disabled}
+                  onClick={() => setTimeMode('point')}
+                >
+                  <CalendarClock className="ui-icon" aria-hidden="true" />
+                  <span>Add time</span>
+                </button>
+              ) : (
+                <div className="smart-date-time-editor">
+                  <div className="smart-date-time-row">
+                    <div className="smart-date-segmented" role="group" aria-label="Time mode">
+                      <button
+                        type="button"
+                        aria-pressed={timeMode === 'point'}
+                        className={`smart-date-seg-btn${timeMode === 'point' ? ' is-active' : ''}`}
+                        disabled={disabled}
+                        onClick={() => setTimeMode('point')}
+                      >
+                        At time
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={timeMode === 'range'}
+                        className={`smart-date-seg-btn${timeMode === 'range' ? ' is-active' : ''}`}
+                        disabled={disabled}
+                        onClick={() => setTimeMode('range')}
+                      >
+                        Range
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="smart-date-field-clear"
+                      aria-label="Remove time"
+                      title="All day"
+                      disabled={disabled}
+                      onClick={() => setTimeMode('allDay')}
+                    >
+                      <X aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="smart-date-time-inputs">
+                    <TimeSelect
+                      id={`${id}-time`}
+                      ariaLabel="Start time"
+                      value={dueTime ?? '09:00'}
+                      disabled={disabled}
+                      onChange={(nextTime) => {
+                        const nextEnd =
+                          timeMode === 'range'
+                            ? endTime && endTime > nextTime
+                              ? endTime
+                              : oneHourAfter(nextTime)
+                            : null
+                        onScheduleChange({
+                          date: dueDate ?? current,
+                          time: nextTime,
+                          endTime: nextEnd,
+                        })
+                      }}
+                    />
+                    {timeMode === 'range' && (
+                      <>
+                        <span className="smart-date-time-arrow" aria-hidden="true">
+                          →
+                        </span>
+                        <TimeSelect
+                          id={`${id}-end`}
+                          ariaLabel="End time"
+                          value={endTime ?? oneHourAfter(dueTime ?? '09:00')}
+                          disabled={disabled}
+                          onChange={(nextEnd) =>
+                            onScheduleChange({
+                              date: dueDate ?? current,
+                              time: dueTime ?? '09:00',
+                              endTime: nextEnd,
+                            })
+                          }
+                        />
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
-      )}
-
-      {panel === 'repeat' && (
-        <div className="smart-date-subpanel smart-date-repeat-list">
-          {repeatPresets.map((preset) => {
-            const selected =
-              (!preset.value && !repeat) ||
-              (!!preset.value &&
-                !!repeat &&
-                preset.value.unit === repeat.unit &&
-                preset.value.interval === repeat.interval)
-            return (
-              <button
-                key={preset.label}
-                type="button"
-                className={`smart-date-repeat-chip${selected ? ' is-selected' : ''}`}
-                disabled={disabled}
-                onClick={() => {
-                  onRepeatChange(preset.value)
-                  if (preset.value && !dueDate) {
-                    onScheduleChange({ date: current, time: dueTime, endTime })
-                  }
-                  setPanel('none')
-                }}
-              >
-                {preset.label}
-              </button>
-            )
-          })}
-        </div>
-      )}
+      </div>
     </div>
   )
 }

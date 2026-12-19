@@ -15,6 +15,7 @@ import {
   FolderDown,
 } from '../icons'
 import type { Notebook } from '../model'
+import { notebookColorValue } from '../notebookColors'
 import { notebookPath } from '../notebooks'
 import MenuActionContent from './MenuActionContent'
 import { showNativeContextMenu, usesNativeContextMenu } from '../nativeContextMenu'
@@ -38,6 +39,7 @@ export default function NotebookTree({
   exportNotebook,
   disabled,
   dropTarget,
+  forceExpand,
 }: {
   dropTarget?: { id: string; allowed: boolean; hint: string } | null
   books: Notebook[]
@@ -55,6 +57,8 @@ export default function NotebookTree({
   /** Exports the notebook and its sub-notebooks as Markdown files. */
   exportNotebook?: (book: Notebook) => void
   disabled?: boolean
+  /** Keeps branches expanded (e.g. while filtering) without altering saved collapse state. */
+  forceExpand?: boolean
 }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [openBookId, setOpenBookId] = useState<string | null>(null)
@@ -151,7 +155,7 @@ export default function NotebookTree({
       .filter((b) => (b.parentId ?? null) === parent)
       .map((book) => {
         const children = books.some((b) => b.parentId === book.id)
-        const expanded = !collapsed.has(book.id)
+        const expanded = Boolean(forceExpand) || !collapsed.has(book.id)
         const selected = active === `book:${book.id}`
         const drop = dropTarget?.id === book.id ? dropTarget : null
         return (
@@ -168,7 +172,12 @@ export default function NotebookTree({
                   .filter(Boolean)
                   .join(' ')}
                 data-notebook-drop-id={book.id}
-                style={{ '--depth': depth } as React.CSSProperties}
+                style={
+                  {
+                    '--depth': depth,
+                    '--tone': notebookColorValue(book.color) ?? 'var(--tone-slate)',
+                  } as React.CSSProperties
+                }
                 onContextMenu={(event) => {
                   event.preventDefault()
                   openNativeMenu(book, event.currentTarget, { x: event.clientX, y: event.clientY })

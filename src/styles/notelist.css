@@ -29,6 +29,9 @@
   width: 15px;
   height: 15px;
 }
+.list-title > .list-title-status {
+  color: var(--tone, var(--text-2));
+}
 .list-title .count {
   font-weight: 400;
 }

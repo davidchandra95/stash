@@ -186,4 +186,48 @@ describe('task mention chip metadata', () => {
     expect(refs[2].querySelector<HTMLElement>('.task-ref-meta')!.textContent).toBe('Task not found')
     editor.destroy()
   })
+
+  it('toggles doing status on shift-click and completes on normal click inside a note', async () => {
+    await projectStore.open()
+    const item = task('shift-1', 'Draft release notes', { status: 'todo' })
+    await projectStore.save({ tasks: [item] })
+    const editor = new Editor({
+      extensions: writingExtensions,
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [{ type: 'taskReference', attrs: { taskId: 'shift-1', fallbackTitle: 'Draft' } }],
+          },
+        ],
+      },
+    })
+    editors.push(editor)
+    const ref = editor.view.dom.querySelector<HTMLElement>('.task-ref')!
+    const check = ref.querySelector<HTMLButtonElement>('.task-check')!
+    const shiftClick = () =>
+      check.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))
+
+    // todo -> shift-click -> doing
+    shiftClick()
+    expect(ref.dataset.status).toBe('doing')
+    expect(check.getAttribute('aria-checked')).toBe('mixed')
+
+    // doing -> shift-click -> todo
+    shiftClick()
+    expect(ref.dataset.status).toBe('todo')
+    expect(check.getAttribute('aria-checked')).toBe('false')
+
+    // doing -> normal click -> done
+    shiftClick()
+    check.click()
+    expect(ref.dataset.status).toBe('done')
+    expect(check.getAttribute('aria-checked')).toBe('true')
+
+    // done -> shift-click -> doing
+    shiftClick()
+    expect(ref.dataset.status).toBe('doing')
+    expect(check.getAttribute('aria-checked')).toBe('mixed')
+  })
 })

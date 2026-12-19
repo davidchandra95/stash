@@ -90,3 +90,29 @@ it('uses captured initial formatting for new titles, including stored marks on a
   applyLink(e.chain(), target, 'Title', 'https://example.com').run()
   expect(e.getHTML()).toContain('<strong>Title</strong>')
 })
+
+it.each([
+  ['https://example.com/test.', 'https://example.com/test', '.'],
+  ['https://example.com/test,', 'https://example.com/test', ','],
+  ['https://example.com/test;', 'https://example.com/test', ';'],
+  ['https://example.com/test!', 'https://example.com/test', '!'],
+  ['(https://example.com/test).', 'https://example.com/test', ').'],
+])('autolinks %s on space and leaves trailing punctuation outside the link', (typed, href, suffix) => {
+  const e = make()
+  e.commands.setTextSelection(1)
+  e.view.dispatch(e.state.tr.insertText(typed))
+  e.view.dispatch(e.state.tr.insertText(' '))
+  const link = e.view.dom.querySelector('a')
+  expect(link?.getAttribute('href')).toBe(href)
+  expect(link?.textContent).toBe(href)
+  expect(e.getText()).toBe(`${typed} `)
+  expect(e.getHTML()).toContain(`</a>${suffix} `)
+})
+
+it('does not autolink URLs inside code blocks or inline code', () => {
+  const e = make('<pre><code></code></pre>')
+  e.commands.setTextSelection(1)
+  e.view.dispatch(e.state.tr.insertText('https://example.com/test.'))
+  e.view.dispatch(e.state.tr.insertText(' '))
+  expect(e.view.dom.querySelector('a')).toBeNull()
+})

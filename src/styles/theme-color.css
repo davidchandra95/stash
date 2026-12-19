@@ -61,17 +61,13 @@
 /* ───────── Vivid: the accent marks the current place ───────── */
 
 :root[data-surface='vivid'] .side-row.is-selected,
-:root[data-surface='vivid'] .side-row.is-selected:hover {
+:root[data-surface='vivid'] .side-row.is-selected:hover,
+:root[data-surface='vivid'] .settings-category.is-selected,
+:root[data-surface='vivid'] .settings-category.is-selected:hover {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
   color: var(--accent-text);
 }
 :root[data-surface='vivid'] .window.is-inactive .side-row.is-selected {
   background: var(--fill-3);
   color: var(--text);
-}
-:root[data-surface='vivid'] .side-row[data-tone] > .ui-icon,
-:root[data-surface='vivid'] .side-row[data-tone].is-selected > .ui-icon:not(.is-muted),
-:root[data-surface='vivid'] .window.is-inactive .side-row[data-tone].is-selected > .ui-icon {
-  background: var(--tone);
-  color: #ffffff;
 }

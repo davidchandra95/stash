@@ -84,6 +84,16 @@ button {
   cursor: grabbing !important;
 }
 
+:root[data-resize-cursor='nwse'],
+:root[data-resize-cursor='nwse'] * {
+  cursor: nwse-resize !important;
+}
+
+:root[data-resize-cursor='nesw'],
+:root[data-resize-cursor='nesw'] * {
+  cursor: nesw-resize !important;
+}
+
 a {
   color: var(--link);
 }

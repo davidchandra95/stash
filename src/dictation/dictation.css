@@ -158,6 +158,15 @@
   align-items: center;
   gap: var(--space-3);
 }
+.dictation-key-control,
+.dictation-key-form {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.dictation-key-input {
+  width: 170px;
+}
 .dictation-settings {
   display: grid;
 }

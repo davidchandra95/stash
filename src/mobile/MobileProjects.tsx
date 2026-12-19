@@ -125,10 +125,10 @@ function TaskCheck({ task, disabled }: { task: Task; disabled: boolean }) {
       type="button"
       className={`task-check is-${status}${ticking ? ' is-ticking' : ''}`}
       role="checkbox"
-      aria-checked={done}
+      aria-checked={done ? true : status === 'doing' ? 'mixed' : false}
       aria-label={done ? `Reopen “${task.title}”` : `Complete “${task.title}”`}
       disabled={disabled}
-      onClick={toggle}
+      onClick={(event) => toggle(event.shiftKey)}
     >
       {done && <Check aria-hidden="true" />}
     </button>

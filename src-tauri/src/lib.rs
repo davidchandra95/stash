@@ -1,6 +1,7 @@
 mod credentials;
 mod dictation;
 mod export;
+mod ramble;
 #[cfg(target_os = "macos")]
 mod macos_quit;
 mod native_menu;
@@ -8,6 +9,7 @@ mod native_menu;
 mod provision;
 mod reminders;
 mod storage;
+mod tray;
 mod windows;
 use std::sync::Arc;
 use tauri::Manager;
@@ -17,6 +19,9 @@ fn show_startup_window(
     window: tauri::WebviewWindow,
     windows: tauri::State<'_, windows::WindowRegistry>,
 ) -> Result<(), String> {
+    if window.label() == tray::TRAY_POPOVER {
+        return Ok(());
+    }
     // Later theme changes must not reopen a window the user has hidden.
     if windows.mark_shown(window.label()) {
         window.show().map_err(|error| error.to_string())?;
@@ -43,14 +48,19 @@ fn set_window_appearance(
     #[cfg(target_os = "macos")]
     if vibrancy.unwrap_or(false) {
         use tauri::window::{Effect, EffectState, EffectsBuilder};
-        window
-            .set_effects(
-                EffectsBuilder::new()
-                    .effect(Effect::Sidebar)
-                    .state(EffectState::FollowsWindowActiveState)
-                    .build(),
-            )
-            .map_err(|error| error.to_string())?;
+        let effects = if window.label() == tray::TRAY_POPOVER {
+            EffectsBuilder::new()
+                .effect(Effect::Popover)
+                .state(EffectState::Active)
+                .radius(12.0)
+                .build()
+        } else {
+            EffectsBuilder::new()
+                .effect(Effect::Sidebar)
+                .state(EffectState::FollowsWindowActiveState)
+                .build()
+        };
+        window.set_effects(effects).map_err(|error| error.to_string())?;
         return window
             .set_background_color(Some(tauri::window::Color(0, 0, 0, 0)))
             .map_err(|error| error.to_string());
@@ -166,6 +176,7 @@ pub fn run() {
         .setup(|app| {
             app.manage(windows::WindowRegistry::default());
             app.manage(dictation::Service::default());
+            app.manage(tray::TrayState::default());
             // Mobile keeps its normal startup visibility.
             #[cfg(mobile)]
             if let Some(window) = app.get_webview_window(windows::MAIN) {
@@ -195,6 +206,8 @@ pub fn run() {
             reminders::install(app.handle());
             #[cfg(target_os = "macos")]
             macos_quit::install(app.handle())?;
+            #[cfg(desktop)]
+            tray::install(app.handle())?;
             Ok(())
         })
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -272,7 +285,14 @@ pub fn run() {
             windows::cancel_quit,
             windows::open_note_window,
             windows::close_note_window,
-            windows::set_window_title
+            windows::set_window_title,
+            tray::set_tray_visible,
+            tray::hide_tray_popover,
+            tray::tray_open_main,
+            ramble::deepseek_key_status,
+            ramble::save_deepseek_key,
+            ramble::delete_deepseek_key,
+            ramble::ramble_parse_tasks
         ])
         .build(tauri::generate_context!())
         .expect("Could not start Stash")
@@ -287,16 +307,27 @@ pub fn run() {
             #[cfg(desktop)]
             tauri::RunEvent::WindowEvent {
                 label,
+                event: tauri::WindowEvent::Focused(false),
+                ..
+            } if label == tray::TRAY_POPOVER => {
+                tray::on_popover_focus_lost(_app);
+            }
+            #[cfg(desktop)]
+            tauri::RunEvent::WindowEvent {
+                label,
                 event: tauri::WindowEvent::CloseRequested { api, .. },
                 ..
             } => {
                 let registry = _app.state::<windows::WindowRegistry>();
-                if windows::is_note_window(&label) {
-                    // Closing a note window saves it first; closing main still quits.
-                    let exiting = _app
-                        .state::<Arc<storage::bridge::Service>>()
-                        .exiting
-                        .load(std::sync::atomic::Ordering::SeqCst);
+                let exiting = _app
+                    .state::<Arc<storage::bridge::Service>>()
+                    .exiting
+                    .load(std::sync::atomic::Ordering::SeqCst);
+                if label == tray::TRAY_POPOVER {
+                    api.prevent_close();
+                    tray::hide_popover(_app);
+                } else if windows::is_note_window(&label) {
+                    // Closing a note window saves it first; closing main hides to tray or quits.
                     if registry.is_ready(&label) && !exiting {
                         api.prevent_close();
                         if let Err(error) = tauri::Emitter::emit_to(
@@ -308,12 +339,27 @@ pub fn run() {
                             eprintln!("Could not ask {label} to save before closing: {error}");
                         }
                     }
+                } else if label == windows::MAIN
+                    && !exiting
+                    && _app.state::<tray::TrayState>().is_enabled()
+                {
+                    api.prevent_close();
+                    if let Some(window) = _app.get_webview_window(windows::MAIN) {
+                        let _ = window.hide();
+                    }
                 } else {
                     dictation::cancel_all(&_app.state::<dictation::Service>());
                     if storage::bridge::request_quit(_app) {
                         api.prevent_close();
                     }
                 }
+            }
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => {
+                tray::show_main_window(_app);
             }
             #[cfg(desktop)]
             tauri::RunEvent::WindowEvent {

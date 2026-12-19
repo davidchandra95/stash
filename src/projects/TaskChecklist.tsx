@@ -1,6 +1,13 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react'
 import AppTooltip from '../components/AppTooltip'
-import { Check, ListChecks, X } from '../icons'
+import { Check, ListChecks, Plus, X } from '../icons'
 import { editChecklist } from './actions'
 import {
   checklistProgress,
@@ -70,14 +77,25 @@ export default function TaskChecklist({
 
   return (
     <>
-      <h3 className={headingClassName} id={`subtasks-${task.id}`}>
-        Subtasks{' '}
+      <div className="subtasks-header">
+        <h3 className={headingClassName} id={`subtasks-${task.id}`}>
+          Subtasks
+          {total > 0 && (
+            <span className="count group-count" aria-label={`${done} of ${total} done`}>
+              {done}/{total}
+            </span>
+          )}
+        </h3>
         {total > 0 && (
-          <span className="count" aria-label={`${done} of ${total} done`}>
-            {done}/{total}
+          <span
+            className={`progress-track subtasks-progress${done === total ? ' is-complete' : ''}`}
+            aria-hidden="true"
+            style={{ '--done': `${(done / total) * 100}%` } as CSSProperties}
+          >
+            <i />
           </span>
         )}
-      </h3>
+      </div>
       <ul className="subtasks" ref={listRef} aria-labelledby={`subtasks-${task.id}`}>
         {list.map((item, index) => (
           <Subtask
@@ -105,37 +123,40 @@ export default function TaskChecklist({
           />
         ))}
       </ul>
-      <input
-        ref={addRef}
-        className="field subtask-add"
-        aria-label="Add subtask"
-        placeholder={full ? 'This task has 100 subtasks' : 'Add subtask'}
-        maxLength={maxChecklistTitle}
-        disabled={disabled || full}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onPaste={(event: ClipboardEvent<HTMLInputElement>) => {
-          const text = event.clipboardData.getData('text/plain')
-          if (!/[\r\n]/.test(text)) return
-          event.preventDefault()
-          add((draft + text).split(/\r?\n|\r/))
-          setDraft('')
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+      <div className="subtask-add">
+        <Plus aria-hidden="true" />
+        <input
+          ref={addRef}
+          className="subtask-add-input"
+          aria-label="Add subtask"
+          placeholder={full ? 'This task has 100 subtasks' : 'Add subtask…'}
+          maxLength={maxChecklistTitle}
+          disabled={disabled || full}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onPaste={(event: ClipboardEvent<HTMLInputElement>) => {
+            const text = event.clipboardData.getData('text/plain')
+            if (!/[\r\n]/.test(text)) return
             event.preventDefault()
+            add((draft + text).split(/\r?\n|\r/))
+            setDraft('')
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              add([draft])
+              setDraft('')
+            } else if (event.key === 'Escape' && draft) {
+              event.stopPropagation()
+              setDraft('')
+            }
+          }}
+          onBlur={() => {
             add([draft])
             setDraft('')
-          } else if (event.key === 'Escape' && draft) {
-            event.stopPropagation()
-            setDraft('')
-          }
-        }}
-        onBlur={() => {
-          add([draft])
-          setDraft('')
-        }}
-      />
+          }}
+        />
+      </div>
     </>
   )
 }

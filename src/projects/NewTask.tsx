@@ -1,4 +1,3 @@
-import { DateCalendar } from '../components/DateField'
 import {
   addDays,
   calendarDate,
@@ -132,7 +131,6 @@ export function NewTaskForm({
   const imeComposing = () => !platform.mobile && composing.current
   const id = useId()
   const current = useToday()
-  const tomorrow = addDays(current, 1)
   const mentionTrigger =
     focused && !disabled && !saving && caret >= 0 ? findProjectMention(draft, caret) : null
   const mentionCandidates =
@@ -192,15 +190,29 @@ export function NewTaskForm({
     )
       ? rawPriorityMatch
       : null
-  const effectivePriority: Priority = priority ?? priorityMatch?.priority ?? 0
+  const explicitOrParsedPriority: Priority | null = priority ?? priorityMatch?.priority ?? null
+  const effectivePriority: Priority = explicitOrParsedPriority ?? appearance.defaultTaskPriority
   const matches: InputSpan[] = [
     ...scheduleMatches,
     ...tagMatches,
     ...(priorityMatch ? [priorityMatch] : []),
   ].sort((a, b) => a.start - b.start)
+  const defaultDueDate = (() => {
+    if (dueToday) return current
+    switch (appearance.defaultTaskDate) {
+      case 'today':
+        return current
+      case 'tomorrow':
+        return addDays(current, 1)
+      case 'nextWeek':
+        return addDays(current, 8 - calendarDate(current).dayOfWeek)
+      default:
+        return null
+    }
+  })()
   const dueDate = explicit
     ? explicit.date
-    : (dateMatch?.date ?? (timeMatch || dueToday ? current : null))
+    : (dateMatch?.date ?? (timeMatch ? current : defaultDueDate))
   const dueTime = dueDate ? (explicit ? explicit.time : (timeMatch?.time ?? null)) : null
   const dayLabel = dueDate
     ? daysBetween(current, dueDate) === 0
@@ -374,8 +386,13 @@ export function NewTaskForm({
   }
 
   const quickAdd = variant === 'quickAdd'
-  const expanded = quickAdd && (draft.length > 0 || showDescription || effectivePriority > 0)
+  const expanded =
+    quickAdd && (draft.length > 0 || showDescription || (explicitOrParsedPriority ?? 0) > 0)
   const liveProjects = projects.filter((p) => p.deletedAt === null)
+  const defaultProject =
+    projectId === null && appearance.defaultTaskProjectId
+      ? (liveProjects.find((p) => p.id === appearance.defaultTaskProjectId) ?? null)
+      : null
   const destinationOption =
     pickedOption ??
     (projectId
@@ -383,7 +400,9 @@ export function NewTaskForm({
           const proj = liveProjects.find((p) => p.id === projectId)
           return proj ? { id: proj.id, name: proj.name, project: proj } : null
         })()
-      : null) ?? { id: null, name: 'Inbox', project: null }
+      : defaultProject
+        ? { id: defaultProject.id, name: defaultProject.name, project: defaultProject }
+        : null) ?? { id: null, name: 'Inbox', project: null }
 
   useEffect(() => {
     onOptionsOpenChange?.(
@@ -536,19 +555,28 @@ export function NewTaskForm({
           if (dueDate && dueTime) {
             const zone = displayZone()
             const start = resolveWallTime(dueDate, dueTime, zone, offset || undefined)
-            schedule = endTime
-              ? {
-                  kind: 'range',
-                  start,
-                  end: resolveWallTime(
-                    endTime < dueTime ? addDays(dueDate, 1) : dueDate,
-                    endTime,
-                    zone,
-                    offset || undefined,
-                  ),
-                  timeZone: zone,
-                }
-              : { kind: 'point', start, timeZone: zone }
+            if (endTime) {
+              schedule = {
+                kind: 'range',
+                start,
+                end: resolveWallTime(
+                  endTime < dueTime ? addDays(dueDate, 1) : dueDate,
+                  endTime,
+                  zone,
+                  offset || undefined,
+                ),
+                timeZone: zone,
+              }
+            } else if (appearance.defaultTaskDateMode === 'range') {
+              schedule = {
+                kind: 'range',
+                start,
+                end: start + (appearance.defaultTaskDuration || 60) * 60_000,
+                timeZone: zone,
+              }
+            } else {
+              schedule = { kind: 'point', start, timeZone: zone }
+            }
           }
           setSaving(true)
           // Keeping date words never keeps a tag or priority token: they live on the task instead.
@@ -558,12 +586,21 @@ export function NewTaskForm({
               ? [...tagMatches, ...(priorityMatch ? [priorityMatch] : [])]
               : matches,
           )
-          const targetProjectId = pickedOption ? pickedOption.id : projectId
+          const targetProjectId = pickedOption
+            ? pickedOption.id
+            : (projectId ?? defaultProject?.id ?? null)
+          const defaultTag = appearance.defaultTaskTag.trim()
           const created = await createTaskConfirmed(targetProjectId, title, {
             description: description.trim(),
             priority: effectivePriority,
             repeat,
-            tags: [...new Set([...tags, ...tagMatches.map((match) => match.tag)])].slice(0, 20),
+            tags: [
+              ...new Set([
+                ...tags,
+                ...(defaultTag ? [defaultTag] : []),
+                ...tagMatches.map((match) => match.tag),
+              ]),
+            ].slice(0, 20),
             dueDate: schedule ? null : dueDate,
             dueTime: null,
             schedule,
@@ -1006,6 +1043,7 @@ export function NewTaskForm({
                   dueTime={dueTime}
                   endTime={endTime ?? null}
                   repeat={repeat}
+                  defaultDuration={appearance.defaultTaskDuration}
                   disabled={disabled || saving}
                   onScheduleChange={setScheduleWithToken}
                   onRepeatChange={setRepeat}
@@ -1014,142 +1052,63 @@ export function NewTaskForm({
               </Popover.Content>
             ) : (
             <Popover.Content
-              className="popover smart-task-options"
+              className="popover smart-date-popover"
               align="end"
               sideOffset={6}
               collisionPadding={8}
               aria-label="Task date and smart input"
             >
-              <div className="date-picker is-inline" role="group" aria-label="Due date">
-                <DateCalendar
-                  value={dueDate}
-                  onChange={(date) => {
-                    if (!disabled && !saving) setExplicit({ date, time: dueTime, endTime })
-                  }}
-                />
-              </div>
-              <label className="field-label" htmlFor={`${id}-time`}>
-                Scheduled time
-              </label>
-              <div className="smart-task-shortcuts">
-                <input
-                  id={`${id}-time`}
-                  className="field smart-task-time"
-                  type="time"
-                  value={dueTime ?? ''}
-                  disabled={disabled || saving}
-                  onChange={(event) =>
-                    setExplicit({
-                      date: dueDate ?? current,
-                      time: event.target.value || null,
-                      endTime,
-                    })
-                  }
-                />
-                {dueTime && (
+              <SmartDatePicker
+                current={current}
+                dueDate={dueDate}
+                dueTime={dueTime}
+                endTime={endTime ?? null}
+                repeat={repeat}
+                showRepeat={false}
+                defaultDuration={appearance.defaultTaskDuration}
+                disabled={disabled || saving}
+                onScheduleChange={(next) => {
+                  if (!disabled && !saving) setExplicit(next)
+                }}
+                onClose={() => setOptionsOpen(false)}
+              />
+              <div className="smart-date-inline-prefs">
+                {explicit && (
                   <button
                     type="button"
-                    className="btn btn-plain btn-sm"
+                    className="btn-link"
                     disabled={disabled || saving}
-                    onClick={() => setExplicit({ date: dueDate, time: null })}
+                    onClick={() => {
+                      setExplicit(null)
+                      setDismissed([])
+                    }}
                   >
-                    Clear time
+                    Use date and time from text
                   </button>
                 )}
-              </div>
-              {dueTime && (
-                <>
-                  <label className="field-label" htmlFor={`${id}-end-time`}>
-                    End time (optional)
-                  </label>
+                <label className="smart-task-option">
                   <input
-                    id={`${id}-end-time`}
-                    className="field"
-                    type="time"
-                    value={endTime ?? ''}
+                    type="checkbox"
+                    checked={enabled}
                     disabled={disabled || saving}
                     onChange={(event) =>
-                      setExplicit({
-                        date: dueDate,
-                        time: dueTime,
-                        endTime: event.target.value || null,
-                      })
+                      onAppearance({ ...appearance, smartTaskDates: event.target.checked })
                     }
                   />
-                </>
-              )}
-              <div className="smart-task-shortcuts">
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  disabled={disabled || saving}
-                  onClick={() => setExplicit({ date: current, time: dueTime, endTime })}
-                >
-                  Today
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  disabled={disabled || saving}
-                  onClick={() =>
-                    setExplicit({
-                      date: tomorrow,
-                      time: dueTime,
-                      endTime,
-                    })
-                  }
-                >
-                  Tomorrow
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-plain btn-sm"
-                  disabled={disabled || saving}
-                  onClick={() => setExplicit({ date: null, time: null })}
-                >
-                  No date
-                </button>
+                  Recognize dates and times
+                </label>
+                <label className="smart-task-option">
+                  <input
+                    type="checkbox"
+                    checked={keepDateWords}
+                    disabled={disabled || !enabled}
+                    onChange={(event) =>
+                      onAppearance({ ...appearance, keepTaskDateWords: event.target.checked })
+                    }
+                  />
+                  Keep recognized words in title
+                </label>
               </div>
-              {explicit && (
-                <button
-                  type="button"
-                  className="btn-link"
-                  disabled={disabled || saving}
-                  onClick={() => {
-                    setExplicit(null)
-                    setDismissed([])
-                  }}
-                >
-                  Use date and time from text
-                </button>
-              )}
-              <div className="menu-separator" />
-              <label className="smart-task-option">
-                <input
-                  type="checkbox"
-                  checked={enabled}
-                  disabled={disabled || saving}
-                  onChange={(event) =>
-                    onAppearance({ ...appearance, smartTaskDates: event.target.checked })
-                  }
-                />
-                Recognize dates and times
-              </label>
-              <label className="smart-task-option">
-                <input
-                  type="checkbox"
-                  checked={keepDateWords}
-                  disabled={disabled || !enabled}
-                  onChange={(event) =>
-                    onAppearance({ ...appearance, keepTaskDateWords: event.target.checked })
-                  }
-                />
-                Keep recognized words in title
-              </label>
-              <p className="field-help">
-                Try “tomorrow @2pm” or “at 14:30”. Type “@” and a letter to pick a project, or
-                “#tag” for tags. Times without a date use today.
-              </p>
             </Popover.Content>
             )}
           </Popover.Portal>

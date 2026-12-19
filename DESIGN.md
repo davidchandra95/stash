@@ -16,12 +16,14 @@ lists what changes for touch. Shared components must keep working on both.
    from the shared tones and the user's Surface color setting (see [Themes](#themes)), never
    from area styles flooding surfaces with the accent. Other themes (see [Themes](#themes)) drop the macOS materials instead of
    mixing them with their own look.
-2. **Compact by default.** 28px rows and controls, 2/4/6/8/12/16px spacing. Don't add padding
+2. **Balanced rhythm by default.** 33px sidebar rows, 42px task rows, 30px controls, 2/4/6/8/12/16/20/24px spacing. Don't add padding
    to make something look important. Settings › Appearance › Density (desktop only,
-   `theme-density.css`, `<html data-density>`) swaps these for Compact (24px rows, 22px menu
-   items, 5px note-row padding) or Comfortable (32px rows, 30px menu items, 13px note-row
-   padding). It never changes type sizes or the app and pane bars. Size rows with `--row`,
-   `--control`, `--control-sm`, `--menu-row`, `--settings-row` and `--note-row-pad-y` rather
+   `theme-density.css`, `<html data-density>`) swaps these for Compact (28px sidebar rows, 36px task rows, 24px menu
+   items, 6px note-row padding) or Comfortable (38px sidebar rows, 48px task rows, 32px menu items, 14px note-row
+   padding). Settings › Appearance › Interface text (desktop only, `<html data-ui-text>`) scales
+   the UI type tokens independently between Small (14px base), Default (15px base) and Large (16px base),
+   leaving editor typography to its own settings. Neither setting changes the app and pane bars. Size rows with `--row`,
+   `--side-gap`, `--task-row`, `--task-group-gap`, `--control`, `--control-sm`, `--menu-row`, `--settings-row` and `--note-row-pad-y` rather
    than fixed pixels, so they follow the setting.
 3. **One way to do each thing.** Tokens and shared classes own geometry and color. Area
    stylesheets own layout only.
@@ -41,6 +43,7 @@ lists what changes for touch. Shared components must keep working on both.
 | Notes list               | `src/app/NoteListPane.tsx`, `components/VirtualNoteRows`                 | `src/styles/notelist.css`                           |
 | Editor chrome            | `src/app/EditorPane.tsx`, `NoteDocument.tsx`                             | `src/styles/editor.css`                             |
 | Note windows             | `src/app/NoteWindow.tsx`, `src/noteWindow.ts`, `src-tauri/src/windows.rs` | `src/styles/note-window.css`                        |
+| Menu bar companion       | `src/app/TrayPopover.tsx`, `src/trayWindow.ts`, `src-tauri/src/tray.rs`  | `src/styles/tray-popover.css`                       |
 | Note content             | `src/editor/*`, `components/NoteEditor.tsx`                              | `src/styles/document.css`                           |
 | Writing tools and menus  | `components/DesktopWritingToolbar.tsx`, editor menus                     | `src/styles/writing.css`                            |
 | Command palette          | `components/CommandPalette.tsx`                                          | `src/styles/palette.css`                            |
@@ -60,11 +63,11 @@ during render (pass a function such as `() => app.actionsFor(note)` to menus ins
 Defined in `src/styles/tokens.css`. Never hard-code a color or size in a component stylesheet
 when a token exists.
 
-- **Type:** `--text-xs` 12 (counts, dates, section headers), `--text-sm` 13 (secondary),
-  `--text-md` 14 (default UI), `--text-lg` 16, `--text-xl` 18 (palette input).
-  `--font-ui` is the system font. The interface font is not configurable.
-- **Geometry:** `--app-bar` 34px (the global app bar), `--bar` 36px (pane title bars), `--rail` 44px (activity rail), `--row` 28px (sidebar rows), `--control` 28px
-  (buttons, fields, icon buttons), `--control-sm` 22px, `--icon` 19px, `--icon-sm` 16px.
+- **Type:** `--text-xs` 13 (counts, dates, section headers), `--text-sm` 14 (secondary, task group headers),
+  `--text-md` 15 (default UI), `--text-lg` 17, `--text-xl` 20 (palette input), `--text-page-title` 24 (project page titles).
+  `--font-ui` is the system font; the interface font family is not configurable, while its scale follows `data-ui-text` (`small` / `default` / `large`) on desktop.
+- **Geometry:** `--app-bar` 34px (the global app bar), `--bar` 36px (pane title bars), `--rail` 44px (activity rail), `--row` 33px (sidebar rows), `--side-gap` 2px, `--task-row` 42px, `--task-group-gap` 20px, `--control` 30px
+  (buttons, fields, icon buttons), `--control-sm` 24px, `--icon` 19px, `--icon-sm` 16px.
 - **Spacing:** `--space-1…8` = 2, 4, 6, 8, 12, 16, 20, 24px.
 - **Radii:** `--radius-xs` 4 (menu items), `-sm` 5 (rows), `-md` 6 (controls), `-lg` 8 (groups,
   menus), `-xl` 10 (popovers), `-2xl` 12 (dialogs, palette, settings).
@@ -122,15 +125,15 @@ Settings › Appearance › Theme. Native is the default.
   automatic accent, kept for selection, focus and primary buttons. Floating surfaces are opaque
   and bordered (no blur); notices are navy `#1e2433`; field errors sit on `--danger-soft`;
   search marks use gold `#f2b01e`.
-  Desktop UI type drops to 13px; Android keeps its touch sizes. It turns off vibrancy (the
+  It turns off vibrancy (the
   Translucent sidebar setting is disabled) and native context menus, so the themed Radix menus
   show instead.
 - **Color tones** (every theme, defined in `tokens.css`):
-  `--tone-indigo|blue|teal|green|gold|orange|pink|purple|slate`, picked with `data-tone`. Sidebar
+  `--tone-indigo|blue|teal|green|gold|orange|red|pink|purple|slate`, picked with `data-tone`. Sidebar
   view icons and activity rail area switches use bare outline glyphs at rest (`--text-2`) and
   switch to their filled active variant (`--accent` on `--accent-soft`, with `--accent-text` label)
-  when selected—no solid badge containers. Notebook icons keep their chosen notebook color as bare
-  glyphs. Tags get a stable
+  when selected—no solid badge containers. Notebook icons and sidebar status icons keep their color
+  as bare glyphs. Tags get a stable
   tone from `tagTone()` (`src/tags.ts`) in the sidebar and in note text. Right-clicking a sidebar
   tag picks another tone (or Automatic); picks live in `Appearance.tagColors` and apply through a
   generated `#tag-colors` stylesheet matching `data-tag` / `data-body-tag`, so give every tag
@@ -201,7 +204,8 @@ Settings › Appearance › Theme. Native is the default.
   disabled ones fall back to `default`. Text stays `text`; body tags only switch to `pointer`
   while Command is held. During an active note or tab drag the whole window shows `grabbing`
   (`dragCursor.ts` sets `data-drag-cursor` on the root; avoid window-wide `:has()`, which WebKit
-  rechecks while typing). Splitters keep `col-resize`.
+  rechecks while typing). Image resize handles show `nwse-resize` / `nesw-resize` and hold the
+  matching `data-resize-cursor` across the window while dragging. Splitters keep `col-resize`.
 - Keyboard focus: a 2px `--focus-ring` outline. Text fields show focus with an accent border and
   a soft accent ring instead.
 - A row whose context menu is open gets an inset accent outline.
@@ -226,8 +230,13 @@ Settings › Appearance › Theme. Native is the default.
   The panes and the content card start below it.
 - The sidebar leads with a Todoist-style Quick Add button (`.side-quick-add`: accent circle `+`
   badge + `"New note"` in Notes or `"Add task"` opening the shared `NewTaskForm` dialog in
-  Projects). Switching areas animates both the AppBar area label and the sidebar navigation view
-  (disabled under reduced motion and `data-motion='off'`).
+  Projects). On macOS in Projects, a compact `.side-ramble-btn` (`AudioLines` icon) sits beside
+  `"Add task"` and opens the **Ramble** voice-to-tasks modal (`.ramble-dialog`, `src/projects/RambleDialog.tsx`):
+  it transcribes speech locally with Whisper, sends the transcript to DeepSeek (`src-tauri/src/ramble.rs`,
+  API key stored in macOS Keychain under Settings › Editor › Dictation), and presents editable task
+  cards (title, project, `DateField` due date/time, priority, tags) before creating them in one
+  batch with an Undo toast. Switching areas animates both the AppBar area label and the sidebar
+  navigation view (disabled under reduced motion and `data-motion='off'`).
 - Each other pane has a 36px `.pane-bar`. App and pane bars are window drag regions
   (`data-tauri-drag-region` on the bar and on empty filler elements).
 - Notes bar: view title, count, "Sort and view options" menu, New note. Editor bar: tabs, note
@@ -250,13 +259,26 @@ Settings › Appearance › Theme. Native is the default.
   reopens the project page last open there (Today by default).
 - The sidebar is customizable (`src/sidebarLayout.ts`, Settings › Appearance › Sidebar and
   Projects sidebar). Today, To-do, Uncategorized, Pinned notes, Quick Access, the task views and
-  the task Tags section can be hidden; the Quick access, Notebooks, PDFs and Tags sections can be
-  hidden and moved up or down (`Appearance.sidebarOrder` / `sidebarHidden`, desktop only). All
+  the task Tags section can be hidden; the Quick access, Notebooks, Status, Tags and PDFs sections
+  can be hidden and moved up or down (`Appearance.sidebarOrder` / `sidebarHidden`, desktop only;
+  default order is Quick access, Notebooks, Status, Tags, PDFs). In the Notes sidebar, Notebooks,
+  Tags and PDFs cap their heights and scroll within their own section bodies (shrinking within the
+  sidebar before falling back to outer scroll on very short windows), keeping the rest of the
+  sidebar anchored. Hovering the Notebooks or Tags header reveals a Search action that turns the
+  header into a compact inline `.field-shell` filter (`.side-section-search`); typing filters
+  notebooks/sub-notebooks (keeping ancestor paths and expanding collapsed matches) or tags in place,
+  and Escape, Close, or blurring while empty restores the header. All
   notes, All projects, the Projects list and Completed/Trash always show. Quick access hides itself
   once both its views are hidden. Right-clicking a section header offers Hide Section and Customize
   Sidebar…; a new sidebar section goes in `sidebarSections` so it can be ordered and hidden too.
 - A project page replaces the notes list and editor; opening any notes view, note or PDF leaves
-  it and returns to Notes. Selecting a task adds a detail panel on the right.
+  it and returns to Notes. Selecting a task or habit opens a resizable detail panel on the right
+  that animates open and closed (`motion.contents`, width + opacity reveal with fixed inner width,
+  disabled under reduced motion and `data-motion='off'`). Desktop task list views (Today, Next 7
+  Days, Inbox, Summary, Completed, Trash, tags, filters, and project List views) center both their
+  header content and list at `760px` (`--project-content-max`, matching Calendar Agenda), while
+  Board views stay full-width. Habits (`820px`) and Activity (`980px`) also center their header
+  content and body.
 - The top-right Account & workspace dropdown holds workspace sync status, Settings, Recent
   reminders, Trash, and Sync.
 - Settings opens centered and can be dragged by its title bars, staying inside the window; it
@@ -284,10 +306,13 @@ Use the shared classes before writing new CSS:
   with outside days in `--text-4`, today in `--accent-soft` and the selection in `--accent`.
 - Popovers `.popover`; dialogs `.dialog` with `.dialog-header`, `.dialog-title`,
   `.dialog-description`, `.dialog-body`, `.dialog-footer` (buttons right-aligned, primary last).
-- Notices: `.notice` inside `.notices` at the bottom of the window, for errors with Retry,
-  progress, and Undo. When one appears or leaves, the others slide to their new places
-  (`useSlidingChildren`, `motion.notice`). Notices never collapse into a pile, since failures
-  must stay readable.
+- Notices: `.notice` inside `.notices` at the bottom-left of the desktop window (centered above
+  the keyboard on Android), for errors with Retry, progress, and Undo. Project action and
+  timeline-update toasts (`.notice.is-toast`) use a dark high-contrast surface with an underlined
+  target emphasis (e.g. `Date updated to Saturday`), an accent Undo button, a close button, and
+  6s auto-dismiss paused on hover/focus. When one appears or leaves, the others slide to their new
+  places (`useSlidingChildren`, `motion.notice`). Notices never collapse into a pile, since
+  failures must stay readable.
 - Chips `.chip` for tags and notebook memberships; counts `.count`; key hints `kbd`.
 - Icons are Lucide through `src/icons.tsx` (stroke 1.6, sized by CSS). On macOS, note and
   notebook context menus, Note actions and writing action lists use native menus
@@ -359,6 +384,25 @@ it: their saves go through files and fingerprints that each window would race on
 When changing the note editor surface, check it in both the main window and a note window, with
 the same note open in both.
 
+## Menu bar companion
+
+On desktop (macOS), Stash installs a monochrome template menu bar icon (`src-tauri/src/tray.rs`),
+controlled by Settings › Appearance › Window › Menu bar icon (`Appearance.showMenuBarIcon`, on by
+default). When enabled, closing the main window hides it to the menu bar instead of quitting;
+clicking the Dock icon or choosing Show Stash restores it.
+
+- **Hybrid interaction.** Left-clicking the menu bar icon toggles the `tray-popover` window
+  (`index.html?tray=1`, `340×480`, borderless, always-on-top, vibrancy `Effect::Popover` in the
+  Native theme, auto-hides on blur or Escape). Right-clicking opens a compact native menu:
+  Show Stash, Settings…, Hide Menu Bar Icon, Quit Stash.
+- **Views.** A bottom tab bar switches between **Today** (inline smart quick-add task, Overdue,
+  Today's tasks, and Today's due habits — all checkable inline) and **Notes** (inline quick-capture
+  note, Pinned & Quick Access, and Recent notes), with Settings on the right. Clicking any item
+  hides the popover, focuses the main window, and navigates directly to that task, habit, or note.
+- **Sync.** `tray-popover` follows the main window's theme and preferences (`followPreferences`)
+  and stays live-synced across windows via `library-changed`, `projects-changed`, and
+  `habits-changed`.
+
 ## Activity rail
 
 - It is app-level navigation on the window frame, never on a card. All buttons are 32px `.rail-btn`s.
@@ -393,10 +437,12 @@ the same note open in both.
 
 - A note has one optional status: Active, On Hold, Completed or Dropped (none by default). Each has a
   fixed glyph (`noteStatusIcons`: play, pause, check, x circles) and tone (`noteStatuses`: blue, gold,
-  green, pink), shared by every surface. It is app metadata and is never written into Markdown files.
-- The sidebar's Status section follows Notebooks by default (a saved custom order gets it appended)
-  and uses the ordinary `.side-row` with toned icon tile and count; it hides and reorders like the
-  other sections. A status page starts new notes with that status, like a tag page.
+  green, red), shared by every surface. It is app metadata and is never written into Markdown files.
+- The sidebar's Status section follows Notebooks by default (before Tags and PDFs; untouched legacy
+  defaults migrate once via `sidebarOrderVersion`, while saved custom orders stay intact) and
+  renders as a single left-aligned row (`.side-status-row`) of icon-only `.side-row.is-status` buttons
+  with bare toned glyphs, instant tooltips and optional inline counts; it hides and reorders like
+  the other sections. A status page starts new notes with that status, like a tag page.
 - The status chip is the first `.note-chips` item: a toned `.chip` (`.note-status`) when set, else a
   `.chip-add` "Status" ghost. It opens a native or `.menu` list of the four statuses with a check
   and, when set, Remove status. Note menus have no submenus, so the list menu shows four
@@ -479,12 +525,25 @@ the same note open in both.
   through in `--text-3`. Completing a task with the checkbox draws the check (160ms, `motion.tick`)
   and holds the row for 320ms before it moves to Done; clicking again during the hold cancels
   (`useTaskToggle`). Reopening, the Space key and Animations off apply at once.
-- In a project's task list, drops, Option+Up/Down, completion and deletion slide the other
-  rows into place in 120ms (`motion.reorder`); a removed row fades and collapses.
-- Task rows are 36px with inset dividers, collapsible group headers with pill counts, and a
-  hover-revealed status pill (`To do` / `Doing` / `Done`) for quick status cycling; selection uses
-  the notes-list treatment (`--accent-soft` with an accent hairline). Due dates turn `--warning`
-  within two days and `--danger` when late. Priority is three bars; high is `--danger`.
+- In a project's task list, Today, Next 7 Days and Board, dragging a task past 6px lifts an
+  elevated title-only `.task-drag-ghost` card that follows the pointer with a global `grabbing` cursor,
+  edge auto-scrolling and Escape cancellation, leaving a recessed placeholder in place. The drop
+  target is marked by a 2px accent line with a leading 8px hollow circle node. In project lists,
+  tasks can be reordered within or dragged across status groups; in Today and Next 7 Days, tasks
+  can be dragged between day sections (including empty days) to reschedule them. Any timeline or
+  date update (by dragging or manual edit in the inspector or calendar) shows a bottom-left undo
+  toaster. Drops, Option+Up/Down, completion and deletion slide the other rows into place in
+  120ms (`motion.reorder`); a removed row fades and collapses.
+- Task rows are `--task-row` (42px by default) with inset dividers and collapsible group headers (`--text-sm`) with pill counts; selection uses
+  the notes-list treatment (`--accent-soft` with an accent hairline). Each desktop row separates its
+  clickable main region (`.task-row-main`, spanning the title, subtle badges, and empty space up to
+  the actions with `cursor: pointer`) from its right-aligned inline quick actions (`.task-row-actions`,
+  which never open the detail sidebar): hovering reveals bordered quick-action buttons (`+` subtasks
+  popover, `Tag` tags popover, `Pencil` inline title rename saving on Enter or blur and cancelling on
+  Escape) beside interactive Date (`SmartDatePicker`), Priority (searchable flag picker with `⌘1`–`⌘3`
+  / `⌘0`), and Status (searchable grouped pill picker) triggers. Due dates turn `--warning` within two
+  days and `--danger` when late. Priority flags use `--tone-blue` (Low), `--warning` (Medium), and
+  `--danger` (High).
 - The desktop Today header shows a date pill, overdue pill, priority filter (`All` / `High priority`),
   and a compact daily progress strip. Desktop project headers show an inline health badge pill beside
   the title and a compact progress chip (`done/total done`) in the properties row alongside status,
@@ -512,12 +571,24 @@ the same note open in both.
 - `/task` opens a floating `.task-picker` popover at the caret reusing the shared smart-input field
   (`NewTaskForm`), defaulting to Inbox (`projectId: null`). Submitting replaces `/task` with a task
   mention followed by a space (matching `@` mentions); Escape dismisses without creating a task.
-- The task detail panel is an inspector: its top bar shows the current project or Inbox badge, and
-  every field is one 28px row with a 76px label column whose value text aligns cleanly at the 8px
-  left edge and reads as plain text until hovered (`--fill-1`, select chevrons appear) or focused
-  (crisp `1px` accent border and soft ring). Hairlines separate properties, schedule, reminders,
-  subtasks, description and mentions. Boolean options use `.switch`. Its left edge is a pane resizer
-  (280–560px, default 320px, always leaving the main view 360px); the width is saved.
+- The task detail panel is a compact, single-viewport inspector (no vertical scroll for typical
+  tasks): its top bar holds an interactive project/Inbox selector pill (replacing a separate Project
+  row) alongside Delete and Close. Below the checkbox and auto-sizing title sits a horizontal chip
+  strip with a ClickUp-style fixed-width (`92px`) Status split pill (`[ STATUS | ▸ ]` advancing
+  through `Won't do → To do → Doing → Done` with `Next status […]` tooltip and click-to-pick
+  popover) plus a quick-complete `[ ✓ ]` button (turning solid `--success` on hover/done) and a
+  Priority chip. Below
+  that sits a unified bordered "When" card: its top row opens the global `SmartDatePicker`
+  (two-column ClickUp-style popover with side-by-side `Start date` and `Due date` natural-language
+  inputs, left-column quick presets `Today` / `Later` / `Tomorrow` / `This weekend` / `Next week` /
+  `Next weekend` / `2 weeks` / `4 weeks` plus `Set Recurring`, and a right-column 6-week `DateCalendar`
+  with vertical `Today` / `^` / `v` navigation, two-letter weekday headers, range highlight, and compact
+  `Add time` / `At time` / `Range` 15-minute `TimeSelect` controls — always following system time with
+  no time-zone picker), and its bottom row holds compact Repeat and Reminder chips
+  (with a compact `Enable`/`Settings` warning pill when notifications are off). Description and
+  Subtasks sit directly below, followed by a dedicated compact Tags bar above the footer (which
+  pairs Created/Edited timestamps with a Mentions popover button). Its left edge is a pane resizer
+  (280–560px, default 400px, always leaving the main view 360px); the width is saved.
 - Task and project menus are Radix menus on every platform; destructive items use
   `.menu-item.is-danger`.
 - New-task fields sit on an elevated `--bg-control` surface with a crisp `1px solid var(--line-strong)`
@@ -549,9 +620,12 @@ the same note open in both.
   block's tint; resize edges show only a cursor. All-day work is one continuous bar with one
   checkbox. Deadline chips have no fill and a flag: `--warning` within two days,
   `--danger` and "Overdue" when late. A past unfinished block fades instead of turning red, since
-  red means a missed deadline. Completed tasks use the usual strike-through. While dragging, an
-  accent band with the resulting time shows where the block lands and the source dims to 40%;
-  there is no separate preview text. Use the shared task detail panel
+  red means a missed deadline. Completed tasks use the usual strike-through. While dragging on the
+  time grid or all-day row, an accent band with the task title shows where the block lands and the
+  source dims to 40%. On Month and Multi-Week grids, only the floating title-only card glued to the
+  pointer (at the exact grab point) and a soft highlight on the target day cell show while dragging
+  (no full-cell accent border and no duplicate preview row shifting the grid); on drop, the task moves
+  into that day and auto-sorts chronologically if it has a time. Use the shared task detail panel
   for exact date/time edits; its schedule fields save as you edit, with no Apply button, and wait
   until focus leaves before reporting a half-typed field. On desktop a new task opens a compact window
   centred on screen, with no dimming so its draft band stays in view: title, project and a summary
@@ -593,6 +667,19 @@ the same note open in both.
   dropped on the time grid schedules the task and keeps the deadline, or moves only the deadline
   if the task already has a work time or the drop is on the all-day row. Arrange tasks lists open
   work with no work time, including dated tasks.
+- **Side-by-side task list and calendar split** (desktop only, `CalendarSplit.tsx`,
+  `WorkspacePreferences.calendarSplit` / `calendarSplitWidth`): Project, Inbox, Today, Next 7 Days,
+  Tag and Filter headers include a `CalendarDays` toggle (`aria-pressed`, `--accent-soft` when open)
+  that opens a resizable compact `TaskCalendar` (`Day` by default, own saved view/span keys) beside
+  the task list (`320–840px`, default `460px`, always leaving the task list `320px`; when narrower
+  than `1320px`, the task detail inspector overlays the right edge). Its compact toolbar shows the
+  date range, `+`, view switcher, joined `< Today >`, and `…` (`View options…`, `Hide calendar`).
+  Pointer drags cross both panes seamlessly with a floating ghost, edge auto-scrolling and Escape
+  cancellation: dragging a task from the list onto the calendar snaps to 15-minute slots (or all-day
+  row / month cells) and saves via `saveTaskSchedule` with an Undo toast; dragging a calendar block
+  onto Today / Next 7 Days reschedules it, onto a project / Inbox list moves/reorders it (updating
+  project with Undo when crossing projects), and onto the transient dashed `"Drop here to unschedule"`
+  banner (shown only while dragging a scheduled calendar task) clears its schedule with Undo.
 
 ## Writing surface
 

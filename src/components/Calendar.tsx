@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { calendarDate, moveCalendarDate, moveCalendarMonth } from '../editor/datePicker'
-import { ChevronLeft, ChevronRight } from '../icons'
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from '../icons'
 
 const today = () => {
   const now = new Date()
@@ -19,14 +19,28 @@ export default function Calendar({
   onSelect,
   onToday,
   onDayFocus,
+  navStyle = 'horizontal',
+  weekdayFormat = 'short',
+  dimPast = false,
+  rangeStart = null,
+  rangeEnd = null,
 }: {
   day: Date
   selected: Date | null
   onMove: (date: Date) => void
   onSelect: (date: Date) => void
-  /** Renders a center dot button between prev/next month to pick today. */
+  /** Renders a center dot button (or "Today" label in vertical nav) to pick/jump to today. */
   onToday?: () => void
   onDayFocus?: () => void
+  /** 'vertical' uses ClickUp-style [Today] [^] [v] controls in the header. */
+  navStyle?: 'horizontal' | 'vertical'
+  /** 'twoLetter' renders Su Mo Tu We Th Fr Sa. */
+  weekdayFormat?: 'short' | 'twoLetter'
+  /** Marks dates before today with data-past so themes can soften them. */
+  dimPast?: boolean
+  /** Optional range highlight between start and end dates (inclusive). */
+  rangeStart?: Date | null
+  rangeEnd?: Date | null
 }) {
   const grid = useRef<HTMLDivElement>(null)
   const keyed = useRef(false)
@@ -41,45 +55,80 @@ export default function Calendar({
   }
   const first = calendarDate(day.getFullYear(), day.getMonth(), 1)
   const start = moveCalendarDate(first, -first.getDay())
-  const week = Array.from({ length: 7 }, (_, i) =>
-    calendarDate(2023, 0, 1 + i).toLocaleDateString(undefined, { weekday: 'short' }),
-  )
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const label = calendarDate(2023, 0, 1 + i).toLocaleDateString(undefined, { weekday: 'short' })
+    return weekdayFormat === 'twoLetter' ? label.slice(0, 2) : label
+  })
   const current = today()
+  const hasRange = rangeStart !== null && rangeEnd !== null && rangeStart.getTime() <= rangeEnd.getTime()
   return (
     <>
-      <div className="date-picker-header">
-        <span aria-live="polite">
+      <div className={`date-picker-header${navStyle === 'vertical' ? ' is-vertical-nav' : ''}`}>
+        <span aria-live="polite" className="date-picker-month">
           {day.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
         </span>
         <div className="date-picker-nav">
-          <button
-            type="button"
-            aria-label="Previous month"
-            onClick={() => onMove(moveCalendarMonth(day, -1))}
-          >
-            <ChevronLeft />
-          </button>
-          {onToday && (
-            <button
-              type="button"
-              className="date-picker-today-btn"
-              aria-label="Pick today"
-              title="Today"
-              onClick={() => {
-                onMove(current)
-                onToday()
-              }}
-            >
-              <span className="date-picker-today-dot" aria-hidden="true" />
-            </button>
+          {navStyle === 'vertical' ? (
+            <>
+              {onToday && (
+                <button
+                  type="button"
+                  className="date-picker-today-text"
+                  onClick={() => {
+                    onMove(current)
+                    onToday()
+                  }}
+                >
+                  Today
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Previous month"
+                onClick={() => onMove(moveCalendarMonth(day, -1))}
+              >
+                <ChevronUp />
+              </button>
+              <button
+                type="button"
+                aria-label="Next month"
+                onClick={() => onMove(moveCalendarMonth(day, 1))}
+              >
+                <ChevronDown />
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                aria-label="Previous month"
+                onClick={() => onMove(moveCalendarMonth(day, -1))}
+              >
+                <ChevronLeft />
+              </button>
+              {onToday && (
+                <button
+                  type="button"
+                  className="date-picker-today-btn"
+                  aria-label="Pick today"
+                  title="Today"
+                  onClick={() => {
+                    onMove(current)
+                    onToday()
+                  }}
+                >
+                  <span className="date-picker-today-dot" aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Next month"
+                onClick={() => onMove(moveCalendarMonth(day, 1))}
+              >
+                <ChevronRight />
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            aria-label="Next month"
-            onClick={() => onMove(moveCalendarMonth(day, 1))}
-          >
-            <ChevronRight />
-          </button>
         </div>
       </div>
       <div ref={grid} className="date-calendar" role="grid" aria-label="Calendar">
@@ -94,16 +143,27 @@ export default function Calendar({
           <div className="date-calendar-row" role="row" key={row}>
             {Array.from({ length: 7 }, (_, col) => {
               const date = moveCalendarDate(start, row * 7 + col)
+              const time = date.getTime()
+              const isOutside = date.getMonth() !== first.getMonth()
+              const isPast = dimPast && time < current.getTime()
+              const isInRange =
+                hasRange && time > rangeStart!.getTime() && time < rangeEnd!.getTime()
+              const isRangeStart = hasRange && sameDay(date, rangeStart!)
+              const isRangeEnd = hasRange && sameDay(date, rangeEnd!)
               return (
                 <span
                   role="gridcell"
                   aria-selected={selected !== null && sameDay(date, selected)}
+                  data-in-range={isInRange || undefined}
+                  data-range-start={isRangeStart && !isRangeEnd ? true : undefined}
+                  data-range-end={isRangeEnd && !isRangeStart ? true : undefined}
                   key={col}
                 >
                   <button
                     type="button"
                     data-calendar-day
-                    data-outside={date.getMonth() !== first.getMonth() || undefined}
+                    data-outside={isOutside || undefined}
+                    data-past={isPast || undefined}
                     tabIndex={sameDay(date, day) ? 0 : -1}
                     aria-label={date.toLocaleDateString(undefined, {
                       weekday: 'long',

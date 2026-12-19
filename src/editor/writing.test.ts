@@ -196,6 +196,43 @@ describe('writing contracts', () => {
     key(e, 'Enter')
     expect(e.getJSON().content?.[1].type).toBe('paragraph')
   })
+  it('heading Enter before trailing whitespace returns to text instead of a blank heading', () => {
+    const e = make()
+    e.commands.setContent({
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: 'Qs to ask HR ' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'after' }] },
+      ],
+    })
+    e.commands.setTextSelection(1 + 'Qs to ask HR'.length)
+    key(e, 'Enter')
+    expect(e.getJSON().content?.map((n) => n.type)).toEqual(['heading', 'paragraph', 'paragraph'])
+    expect(e.state.doc.child(0).textContent).toBe('Qs to ask HR')
+    expect(e.state.doc.child(1).textContent).toBe('')
+    expect(e.state.selection.$from.parent.type.name).toBe('paragraph')
+  })
+  it('heading Enter with trailing selection before whitespace returns to text and middle split keeps heading', () => {
+    const e = make()
+    e.commands.setContent({
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: 'Qs to ask HR ' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'after' }] },
+      ],
+    })
+    e.commands.setTextSelection({ from: 1 + 'Qs to ask '.length, to: 1 + 'Qs to ask HR'.length })
+    key(e, 'Enter')
+    expect(e.getJSON().content?.map((n) => n.type)).toEqual(['heading', 'paragraph', 'paragraph'])
+    expect(e.state.doc.child(0).textContent).toBe('Qs to ask ')
+    expect(e.state.selection.$from.parent.type.name).toBe('paragraph')
+
+    e.commands.setContent('<h3>Qs to ask HR</h3><p>after</p>')
+    e.commands.setTextSelection(1 + 'Qs to '.length)
+    key(e, 'Enter')
+    expect(e.getJSON().content?.map((n) => n.type)).toEqual(['heading', 'heading', 'paragraph'])
+    expect(e.state.doc.child(1).textContent).toBe('ask HR')
+  })
   it('code keeps repeated newlines and exits explicitly', () => {
     const e = make('<pre><code>x</code></pre>')
     key(e, 'Enter')
@@ -637,13 +674,68 @@ describe('UpNote-style slash navigation and checkboxes', () => {
     const inline = e.view.dom.querySelector<HTMLButtonElement>('.inline-checkbox')!,
       task = e.view.dom.querySelector<HTMLButtonElement>('[data-kind="task"] > .list-marker')!
     expect(inline.querySelector('.checkbox-box svg')).toBeTruthy()
+    expect(inline.querySelector('.checkbox-spinner svg')).toBeTruthy()
     expect(task.querySelector('.checkbox-box svg')).toBeTruthy()
+    expect(task.querySelector('.checkbox-spinner svg')).toBeTruthy()
     inline.click()
     expect(inline.getAttribute('aria-checked')).toBe('true')
     e.commands.undo()
     expect(inline.getAttribute('aria-checked')).toBe('false')
     task.click()
     expect(task.getAttribute('aria-checked')).toBe('true')
+  })
+  it('toggles doing status with shift-click on both checklist items and inline checkboxes', () => {
+    const e = make(
+      '<p><span data-type="inlineCheckbox" data-checked="false">☐</span> Inline</p><ul><li data-kind="task"><p>Task</p></li></ul>',
+    )
+    const inline = e.view.dom.querySelector<HTMLButtonElement>('.inline-checkbox')!,
+      task = e.view.dom.querySelector<HTMLButtonElement>('[data-kind="task"] > .list-marker')!,
+      taskLi = task.parentElement!
+    const shiftClick = (el: HTMLElement) =>
+      el.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))
+
+    // Unchecked -> Shift-click -> doing
+    shiftClick(task)
+    expect(task.dataset.doing).toBe('true')
+    expect(taskLi.dataset.doing).toBe('true')
+    expect(task.dataset.checked).toBe('false')
+    expect(task.getAttribute('aria-checked')).toBe('mixed')
+
+    // Doing -> Shift-click -> unchecked
+    shiftClick(task)
+    expect(task.dataset.doing).toBeUndefined()
+    expect(taskLi.dataset.doing).toBeUndefined()
+    expect(task.dataset.checked).toBe('false')
+    expect(task.getAttribute('aria-checked')).toBe('false')
+
+    // Doing -> normal click -> done
+    shiftClick(task)
+    task.click()
+    expect(task.dataset.doing).toBeUndefined()
+    expect(task.dataset.checked).toBe('true')
+    expect(task.getAttribute('aria-checked')).toBe('true')
+
+    // Done -> Shift-click -> doing
+    shiftClick(task)
+    expect(task.dataset.doing).toBe('true')
+    expect(task.dataset.checked).toBe('false')
+    expect(task.getAttribute('aria-checked')).toBe('mixed')
+
+    // Inline checkbox: unchecked -> doing -> done -> doing -> unchecked
+    shiftClick(inline)
+    expect(inline.dataset.doing).toBe('true')
+    expect(inline.getAttribute('aria-checked')).toBe('mixed')
+    inline.click()
+    expect(inline.dataset.doing).toBeUndefined()
+    expect(inline.dataset.checked).toBe('true')
+    expect(inline.getAttribute('aria-checked')).toBe('true')
+    shiftClick(inline)
+    expect(inline.dataset.doing).toBe('true')
+    expect(inline.getAttribute('aria-checked')).toBe('mixed')
+    shiftClick(inline)
+    expect(inline.dataset.doing).toBeUndefined()
+    expect(inline.dataset.checked).toBe('false')
+    expect(inline.getAttribute('aria-checked')).toBe('false')
   })
 })
 

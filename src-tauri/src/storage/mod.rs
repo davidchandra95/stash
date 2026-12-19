@@ -201,6 +201,10 @@ pub struct WorkspacePreferences {
     /// The open project page: a project ID, "inbox" or "all" (the overview).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_view: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calendar_split: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calendar_split_width: Option<u32>,
     #[serde(default)]
     pub pdf_notes: std::collections::BTreeMap<String, PdfNotesPreferences>,
     #[serde(default)]

@@ -1,6 +1,7 @@
 import { useState, type MutableRefObject } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import MobileSheet from '../mobile/MobileSheet'
+import { library } from '../storage/useLibrary'
 import { createTaskConfirmed } from './actions'
 import { formatDate, type Project } from './model'
 import { ScheduleFields, scheduleFromDraft, type ScheduleDraft } from './ScheduleEditor'
@@ -40,7 +41,13 @@ export default function CalendarDraft({
   onCreated: (title: string) => void
   restoreFocus: () => void
 }) {
-  const [draft, setDraft] = useState({ schedule: initial, title: '', projectId: '' })
+  const appearance = library.getSnapshot().appearance
+  const defaultProjectId =
+    appearance.defaultTaskProjectId &&
+    projects.some((p) => !p.deletedAt && p.id === appearance.defaultTaskProjectId)
+      ? appearance.defaultTaskProjectId
+      : ''
+  const [draft, setDraft] = useState({ schedule: initial, title: '', projectId: defaultProjectId })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [editingTime, setEditingTime] = useState(mobile)
@@ -113,9 +120,12 @@ export default function CalendarDraft({
     try {
       const schedule = scheduleFromDraft(draft.schedule)
       setSaving(true)
+      const defaultTag = appearance.defaultTaskTag.trim()
       const task = await createTaskConfirmed(draft.projectId || null, draft.title, {
         schedule,
         dueLinked: !!schedule,
+        priority: appearance.defaultTaskPriority,
+        ...(defaultTag ? { tags: [defaultTag] } : {}),
       })
       onCreated(task.title)
       onClose()

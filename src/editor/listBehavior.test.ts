@@ -244,10 +244,10 @@ it('double Enter in a nested task list outdents as an unchecked task between sib
   expect(e.isActive('mixedListItem', { kind: 'task', checked: false })).toBe(true)
   expect(e.state.selection.$from.depth).toBe(3)
   expect(items(e)).toEqual([
-    { kind: 'task', checked: true },
-    { kind: 'task', checked: true },
-    { kind: 'task', checked: false },
-    { kind: 'task', checked: false },
+    { kind: 'task', checked: true, doing: false },
+    { kind: 'task', checked: true, doing: false },
+    { kind: 'task', checked: false, doing: false },
+    { kind: 'task', checked: false, doing: false },
   ])
   const afterOutdent = e.getJSON()
   e.commands.undo()
@@ -284,6 +284,69 @@ it('double Enter from mixed nested depth adopts each parent level list kind', ()
   expect(e.isActive('mixedListItem', { kind: 'number' })).toBe(true)
   expect(e.state.selection.$from.depth).toBe(3)
   expect(listItemNumberInfo(e.state.doc, e.state.selection.$from.before(-1))?.current).toBe(2)
+  key(e, 'Enter')
+  expect(e.isActive('mixedListItem')).toBe(false)
+  expect(e.state.selection.$from.depth).toBe(1)
+})
+
+it('double Enter before a trailing space exits a numbered list instead of counting forever', () => {
+  const e = make('<ol start="5"><li><p>Expected salary</p></li></ol>')
+  const end = pos(e, 'Expected salary') + 'Expected salary'.length
+  e.commands.setTextSelection(end)
+  e.commands.insertContent(' ')
+  e.commands.setTextSelection(end)
+  key(e, 'Enter')
+  expect(e.isActive('mixedListItem', { kind: 'number' })).toBe(true)
+  expect(e.state.selection.$from.parent.textContent).toBe(' ')
+  e.view.dispatch(closeHistory(e.state.tr))
+  const beforeExit = e.getJSON()
+  key(e, 'Enter')
+  expect(e.isActive('mixedListItem')).toBe(false)
+  expect(e.state.selection.$from.depth).toBe(1)
+  expect(e.state.selection.$from.parent.textContent).toBe('')
+  expect(e.state.doc.child(0).childCount).toBe(1)
+  e.commands.undo()
+  expect(e.getJSON()).toEqual(beforeExit)
+})
+
+it('double Enter before a trailing hardBreak exits a numbered list cleanly', () => {
+  const e = make('<ol start="5"><li><p>Line one<br>Line two<br></p></li></ol>')
+  e.commands.setTextSelection(pos(e, 'Line two') + 'Line two'.length)
+  key(e, 'Enter')
+  expect(e.isActive('mixedListItem', { kind: 'number' })).toBe(true)
+  key(e, 'Enter')
+  expect(e.isActive('mixedListItem')).toBe(false)
+  expect(e.state.selection.$from.depth).toBe(1)
+  expect(e.state.selection.$from.parent.content.size).toBe(0)
+  expect(e.state.doc.child(0).childCount).toBe(1)
+})
+
+it('double Enter in a numbered item with a nested list exits instead of adding empty numbers', () => {
+  const e = make(
+    '<ol start="5"><li><p>Parent item</p><ul><li><p>Child item</p></li></ul></li></ol>',
+  )
+  e.commands.setTextSelection(pos(e, 'Parent item') + 'Parent item'.length)
+  key(e, 'Enter')
+  expect(e.isActive('mixedListItem', { kind: 'number' })).toBe(true)
+  key(e, 'Enter')
+  expect(e.isActive('mixedListItem')).toBe(false)
+  expect(e.state.selection.$from.depth).toBe(1)
+  expect(e.state.doc.textContent).toContain('Parent item')
+  expect(e.state.doc.textContent).toContain('Child item')
+})
+
+it('Enter on a whitespace-only nested item outdents with the parent kind and then exits', () => {
+  const e = make('<ol start="5"><li><p>Parent</p><ul><li><p>Child</p></li></ul></li></ol>')
+  const end = pos(e, 'Child') + 'Child'.length
+  e.commands.setTextSelection(end)
+  e.commands.insertContent(' ')
+  e.commands.setTextSelection(end)
+  key(e, 'Enter')
+  expect(e.state.selection.$from.parent.textContent).toBe(' ')
+  key(e, 'Enter')
+  expect(e.isActive('mixedListItem', { kind: 'number' })).toBe(true)
+  expect(e.state.selection.$from.depth).toBe(3)
+  expect(listItemNumberInfo(e.state.doc, e.state.selection.$from.before(-1))?.current).toBe(6)
   key(e, 'Enter')
   expect(e.isActive('mixedListItem')).toBe(false)
   expect(e.state.selection.$from.depth).toBe(1)

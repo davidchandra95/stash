@@ -38,7 +38,7 @@ export default function TaskReminders({ task, disabled }: { task: Task; disabled
   const anchor = reminderAnchor(task)
   if (!anchor)
     return <p className="field-help">Set a due date or work time to get reminders.</p>
-  const chosen = [...taskReminders(task)].sort((a, b) => a - b)
+  const chosen = [...taskReminders(task, anchor.kind)].sort((a, b) => a - b)
   const save = (reminders: number[]) => updateTask(task, { reminders })
   const available = reminderChoices(task).filter((minutes) => !chosen.includes(minutes))
   const now = Date.now()
@@ -56,7 +56,7 @@ export default function TaskReminders({ task, disabled }: { task: Task; disabled
               <AppTooltip instant label={`Remove “${label}”`} disabled={disabled}>
                 <button
                   type="button"
-                  className="icon-btn-sm"
+                  className="icon-btn icon-btn-sm"
                   aria-label={`Remove reminder ${label}`}
                   disabled={disabled}
                   onClick={() => save(chosen.filter((value) => value !== minutes))}
@@ -74,7 +74,7 @@ export default function TaskReminders({ task, disabled }: { task: Task; disabled
             <AppTooltip instant label="Cancel snooze" disabled={disabled}>
               <button
                 type="button"
-                className="icon-btn-sm"
+                className="icon-btn icon-btn-sm"
                 aria-label="Cancel snooze"
                 disabled={disabled}
                 onClick={() => void cancelSnooze(snooze.id)}

@@ -1,6 +1,9 @@
 import { documentLinksTo } from '../editor/fileNavigation'
 import type { QueryTerm } from '../search/query'
 import { normalizeAppearance } from '../appearance'
+import { setDefaultReminderOffsets } from '../projects/reminders'
+import { syncReminders } from '../projects/reminderService'
+import { setDefaultTaskDuration } from '../projects/schedule'
 import { normalizeNoteListMode, type NoteListMode } from '../noteListPresentation'
 import { pdfCitationHref } from '../pdf/citations'
 import { copyDrawingIds, replaceDrawingPreview, type DrawingData } from '../drawing/model'
@@ -22,13 +25,14 @@ import { defaultCursorSettings } from '../editor/cursor'
 import { getInitialNotes, initialNotebooks, type Appearance, type Note, type Notebook } from '../model'
 import { notebookDeleteScope } from '../notebooks'
 import { normalizePaneWidths, type PaneWidths } from '../paneLayout'
-import { normalizeContentsWidth, taskDetailLimits } from '../contentsWidth'
+import { calendarSplitLimits, normalizeContentsWidth, taskDetailLimits } from '../contentsWidth'
 import { SaveQueue, type SaveStatus } from './saveQueue'
 import { tagsFromContent } from '../tags'
 import { defaultHeadingStyles, normalizeHeadingStyles } from '../headingStyles'
 import { documentSchema } from '../editor/documentSchema'
 import { recordNotePatch } from './librarySelectors'
 import { defaultNotebookColor } from '../notebookColors'
+import { sidebarOrderVersion, sidebarSections } from '../sidebarLayout'
 import { projectStore } from '../projects/store'
 import { habitStore } from '../habits/store'
 
@@ -56,7 +60,17 @@ function normalizeWorkspacePreferences(
   const paneWidths = normalizePaneWidths(workspace.paneWidths)
   const contentsWidth = normalizeContentsWidth(workspace.contentsWidth)
   const taskDetailWidth = normalizeContentsWidth(workspace.taskDetailWidth, taskDetailLimits)
-  const { paneWidths: _, contentsWidth: __, taskDetailWidth: ___, ...legacyWorkspace } = workspace
+  const calendarSplitWidth = normalizeContentsWidth(
+    workspace.calendarSplitWidth,
+    calendarSplitLimits,
+  )
+  const {
+    paneWidths: _,
+    contentsWidth: __,
+    taskDetailWidth: ___,
+    calendarSplitWidth: ____,
+    ...legacyWorkspace
+  } = workspace
   return {
     ...legacyWorkspace,
     ...(workspace.noteListMode !== undefined
@@ -67,6 +81,7 @@ function normalizeWorkspacePreferences(
     ...(paneWidths ? { paneWidths } : {}),
     ...(contentsWidth ? { contentsWidth } : {}),
     ...(taskDetailWidth ? { taskDetailWidth } : {}),
+    ...(calendarSplitWidth ? { calendarSplitWidth } : {}),
   }
 }
 
@@ -80,10 +95,13 @@ export const defaultAppearance: Appearance = {
   tagColors: {},
   themePresets: [],
   density: 'default',
-  sidebarOrder: ['quick', 'notebooks', 'status', 'pdfs', 'tags'],
+  uiTextSize: 'default',
+  sidebarOrder: [...sidebarSections],
+  sidebarOrderVersion,
   sidebarHidden: [],
   taskFilters: [],
   translucentSidebar: true,
+  showMenuBarIcon: true,
   layout: 'standard',
   sidebarCounts: true,
   titleFont: 'system',
@@ -101,7 +119,17 @@ export const defaultAppearance: Appearance = {
   editorBottomSpace: 112,
   showFormattingToolbar: false,
   defaultNotebookId: '',
+  defaultNoteStatus: '',
+  defaultNoteTag: '',
   newNoteTitle: 'field',
+  defaultTaskDate: 'none',
+  defaultTaskDateMode: 'date',
+  defaultTaskDuration: 60,
+  defaultTaskTimedReminder: 0,
+  defaultTaskAllDayReminder: 0,
+  defaultTaskPriority: 0,
+  defaultTaskTag: '',
+  defaultTaskProjectId: '',
   spellcheck: true,
   smartTaskDates: true,
   keepTaskDateWords: false,
@@ -337,7 +365,18 @@ export class LibraryStore {
   }
   getSnapshot = () => this.state
   private publish(patch: Partial<LibraryState>) {
+    const prev = this.state.appearance
     this.state = { ...this.state, ...patch }
+    if (patch.appearance) {
+      const next = patch.appearance
+      setDefaultReminderOffsets(next.defaultTaskTimedReminder, next.defaultTaskAllDayReminder)
+      setDefaultTaskDuration(next.defaultTaskDuration)
+      if (
+        prev.defaultTaskTimedReminder !== next.defaultTaskTimedReminder ||
+        prev.defaultTaskAllDayReminder !== next.defaultTaskAllDayReminder
+      )
+        void syncReminders()
+    }
     this.listeners.forEach((f) => f())
     if (patch.syncing === false || patch.converting === false || patch.quitting === false)
       this.scheduleCacheTrim()
@@ -1433,6 +1472,21 @@ export class LibraryStore {
       taskDetailWidth,
     })
   }
+  setCalendarSplit = (calendarSplit: boolean) => {
+    if (!!this.state.workspace?.calendarSplit === calendarSplit) return
+    this.setWorkspace({
+      ...(this.state.workspace ?? { tabs: [], activeTabId: null }),
+      calendarSplit,
+    })
+  }
+  setCalendarSplitWidth = (value: number) => {
+    const calendarSplitWidth = normalizeContentsWidth(value, calendarSplitLimits)
+    if (!calendarSplitWidth) return
+    this.setWorkspace({
+      ...(this.state.workspace ?? { tabs: [], activeTabId: null }),
+      calendarSplitWidth,
+    })
+  }
   setRecentNotes = (ids: string[]) => {
     const recentNoteIds = normalizeRecentNotes(ids, this.state.notes)
     this.setWorkspace({
@@ -1478,6 +1532,10 @@ export class LibraryStore {
       workspace = { ...workspace, contentsWidth: this.state.workspace.contentsWidth }
     if (this.state.workspace?.taskDetailWidth && !workspace.taskDetailWidth)
       workspace = { ...workspace, taskDetailWidth: this.state.workspace.taskDetailWidth }
+    if (workspace.calendarSplit === undefined && this.state.workspace?.calendarSplit !== undefined)
+      workspace = { ...workspace, calendarSplit: this.state.workspace.calendarSplit }
+    if (this.state.workspace?.calendarSplitWidth && !workspace.calendarSplitWidth)
+      workspace = { ...workspace, calendarSplitWidth: this.state.workspace.calendarSplitWidth }
     if (
       this.state.syncing ||
       this.state.converting ||

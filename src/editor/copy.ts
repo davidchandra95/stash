@@ -1,5 +1,6 @@
 import { getTextSerializersFromSchema, type Editor, type TextSerializer } from '@tiptap/core'
 import { DOMSerializer, type ResolvedPos } from '@tiptap/pm/model'
+import { checkboxMarkdownMark } from './checkbox'
 
 // Only the clipboard uses tight list HTML. The document schema and saved HTML
 // retain paragraphs so editing, paragraph attributes, and persistence stay intact.
@@ -51,7 +52,10 @@ function listContext(position: ResolvedPos) {
       }
       marker = `${number}. `
     } else {
-      marker = item.attrs.kind === 'task' ? `- [${item.attrs.checked ? 'x' : ' '}] ` : '- '
+      marker =
+        item.attrs.kind === 'task'
+          ? `- [${checkboxMarkdownMark({ checked: Boolean(item.attrs.checked), doing: Boolean(item.attrs.doing) })}] `
+          : '- '
     }
   }
   return { depth, marker, firstParagraph }

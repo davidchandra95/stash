@@ -192,6 +192,7 @@ const categoryNames = {
   appearance: 'Appearance',
   typography: 'Typography',
   editor: 'Editor',
+  defaults: 'Defaults',
   notifications: 'Notifications',
   sync: 'Sync',
 }
@@ -1407,7 +1408,15 @@ export default function MobileApp() {
         {projectNotice && (
           <div className="notices">
             <div className="notice" role="status" aria-live="polite">
-              <span>{projectNotice.message}</span>
+              <span>
+                {projectNotice.message}
+                {projectNotice.emphasis && (
+                  <>
+                    {' '}
+                    <span className="notice-emphasis">{projectNotice.emphasis}</span>
+                  </>
+                )}
+              </span>
               {projectNotice.undo && (
                 <button
                   className="btn btn-sm"

@@ -248,6 +248,10 @@ export default trackApp(function NoteListPane() {
   }
   const preview = app.noteListMode === 'preview'
   const cards = app.appearance.layout === 'cards'
+  const headingStatus = view.startsWith('status:')
+    ? noteStatuses.find((entry) => entry.id === view.slice(7))
+    : undefined
+  const HeadingStatusIcon = headingStatus ? noteStatusIcons[headingStatus.id] : undefined
   return (
     <section
       ref={pane}
@@ -265,6 +269,13 @@ export default trackApp(function NoteListPane() {
               icon={app.headingNotebook.icon}
               color={app.headingNotebook.color}
               aria-hidden={true}
+            />
+          )}
+          {headingStatus && HeadingStatusIcon && (
+            <HeadingStatusIcon
+              aria-hidden="true"
+              className="ui-icon list-title-status"
+              data-tone={headingStatus.tone}
             />
           )}
           <AppTooltip label={app.title}>

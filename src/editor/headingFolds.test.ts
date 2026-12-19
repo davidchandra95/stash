@@ -125,3 +125,64 @@ it('shows an arrow on top-level headings only', () => {
     'false',
   )
 })
+
+it('Backspace at the start of the block after a folded section unfolds it instead of merging', () => {
+  const e = editor('<h1>SectionOne</h1><p>First</p><p>Second</p><h1>SectionTwo</h1><p>Tail</p>')
+  toggleHeadingFold(e, headingPos(e, 'SectionOne'))
+  const before = JSON.stringify(e.getJSON())
+  e.commands.setTextSelection(headingPos(e, 'SectionTwo') + 1)
+  const backspace = new KeyboardEvent('keydown', { key: 'Backspace' })
+  expect(e.view.someProp('handleKeyDown', (handle) => handle(e.view, backspace))).toBe(true)
+  expect(JSON.stringify(e.getJSON())).toBe(before)
+  expect(hiddenText(e)).toEqual([])
+  expect(e.state.selection.$from.parent.textContent).toBe('SectionTwo')
+})
+
+it('Delete at the end of a folded heading unfolds it instead of pulling hidden text into the heading', () => {
+  const e = editor('<h1>SectionOne</h1><p>First</p><p>Second</p><h1>SectionTwo</h1><p>Tail</p>')
+  const one = headingPos(e, 'SectionOne')
+  toggleHeadingFold(e, one)
+  const before = JSON.stringify(e.getJSON())
+  e.commands.setTextSelection(one + 1 + 'SectionOne'.length)
+  const del = new KeyboardEvent('keydown', { key: 'Delete' })
+  expect(e.view.someProp('handleKeyDown', (handle) => handle(e.view, del))).toBe(true)
+  expect(JSON.stringify(e.getJSON())).toBe(before)
+  expect(hiddenText(e)).toEqual([])
+  expect(e.state.selection.$from.parent.textContent).toBe('SectionOne')
+})
+
+it('deleting or typing over a selection across a folded section unfolds it first and preserves hidden content', () => {
+  const e = editor('<h1>SectionOne</h1><p>First</p><p>Second</p><h1>SectionTwo</h1><p>Tail</p>')
+  const one = headingPos(e, 'SectionOne')
+  const two = headingPos(e, 'SectionTwo')
+  toggleHeadingFold(e, one)
+  const before = JSON.stringify(e.getJSON())
+  e.commands.setTextSelection({ from: one + 1, to: two + 4 })
+  expect(e.view.dom.querySelector('.heading-fold-spanned')).not.toBeNull()
+  const backspace = new KeyboardEvent('keydown', { key: 'Backspace' })
+  expect(e.view.someProp('handleKeyDown', (handle) => handle(e.view, backspace))).toBe(true)
+  expect(JSON.stringify(e.getJSON())).toBe(before)
+  expect(hiddenText(e)).toEqual([])
+  expect(e.state.selection.from).toBe(one + 1)
+  expect(e.state.selection.to).toBe(two + 4)
+
+  // Typing over a spanned folded section also unfolds instead of silently deleting hidden text.
+  toggleHeadingFold(e, one)
+  e.commands.setTextSelection({ from: one + 1, to: two + 4 })
+  const handled = e.view.someProp('handleTextInput', (handle) =>
+    handle(e.view, one + 1, two + 4, 'x', () => e.state.tr.insertText('x', one + 1, two + 4)),
+  )
+  expect(handled).toBe(true)
+  expect(JSON.stringify(e.getJSON())).toBe(before)
+  expect(hiddenText(e)).toEqual([])
+})
+
+it('editing inside a folded heading itself still works without unfolding', () => {
+  const e = editor('<h1>SectionOne</h1><p>First</p><h1>SectionTwo</h1>')
+  const one = headingPos(e, 'SectionOne')
+  toggleHeadingFold(e, one)
+  e.commands.setTextSelection({ from: one + 1, to: one + 8 })
+  const backspace = new KeyboardEvent('keydown', { key: 'Backspace' })
+  e.view.someProp('handleKeyDown', (handle) => handle(e.view, backspace))
+  expect(hiddenText(e)).toEqual(['First'])
+})

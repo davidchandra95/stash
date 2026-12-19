@@ -16,10 +16,23 @@ export function DateCalendar({
   value,
   onChange,
   showTodayDot = false,
+  navStyle = 'horizontal',
+  weekdayFormat = 'short',
+  dimPast = false,
+  rangeStart = null,
+  rangeEnd = null,
+  onJumpToday,
 }: {
   value: string | null
   onChange: (date: string) => void
   showTodayDot?: boolean
+  navStyle?: 'horizontal' | 'vertical'
+  weekdayFormat?: 'short' | 'twoLetter'
+  dimPast?: boolean
+  rangeStart?: string | null
+  rangeEnd?: string | null
+  /** Optional override when Today button in header is clicked (defaults to selecting today). */
+  onJumpToday?: () => void
 }) {
   const [day, setDay] = useState(() => parse(value ?? today()))
   useEffect(() => {
@@ -30,7 +43,12 @@ export function DateCalendar({
       day={day}
       selected={value ? parse(value) : null}
       onMove={setDay}
-      onToday={showTodayDot ? () => onChange(today()) : undefined}
+      onToday={showTodayDot ? (onJumpToday ?? (() => onChange(today()))) : undefined}
+      navStyle={navStyle}
+      weekdayFormat={weekdayFormat}
+      dimPast={dimPast}
+      rangeStart={rangeStart ? parse(rangeStart) : null}
+      rangeEnd={rangeEnd ? parse(rangeEnd) : null}
       onSelect={(date) => {
         const year = String(date.getFullYear()).padStart(4, '0')
         const month = String(date.getMonth() + 1).padStart(2, '0')

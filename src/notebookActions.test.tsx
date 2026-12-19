@@ -7,6 +7,7 @@ import { library } from './storage/useLibrary'
 import { defaultAppearance } from './storage/library'
 import { clearSessions } from './editor/session'
 import type { Note, Notebook } from './model'
+import { tagFooterContent } from './tags'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 Element.prototype.scrollIntoView = vi.fn()
@@ -247,4 +248,90 @@ it('deletes the selected notebook, moves its notes to Trash, and navigates away'
     notebookIds: [],
   })
   expect(builtIn('All notes')?.getAttribute('aria-current')).toBe('page')
+})
+
+it('filters notebooks, sub-notebooks and tags from the inline section header search', async () => {
+  await mount()
+  const booksWithChildren: Notebook[] = [
+    ...notebooks,
+    { id: 'job-prep', name: 'Job Prep', color: '#899ab4', icon: 'notebook', parentId: 'work' },
+    { id: 'to-read', name: 'To Read', color: '#82936f', icon: 'notebook', parentId: 'personal' },
+  ]
+  const taggedNote: Note = {
+    ...makeNote('work-note', ['work']),
+    tags: ['jobstreet', 'origin'],
+    content: { type: 'doc', content: [tagFooterContent(['jobstreet', 'origin'])] },
+  }
+  await act(async () => {
+    library.setNotebooks(booksWithChildren)
+    library.setNotes([taggedNote, makeNote('personal-note', ['personal'])])
+  })
+
+  // Collapse Work so we verify filtering expands matching sub-notebooks automatically.
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('[aria-label="Collapse Work"]')!.click()
+  })
+  expect(row('Job Prep')).toBeUndefined()
+
+  // Turn the Notebooks header into a search input and filter by sub-notebook name.
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('[aria-label="Filter notebooks"]')!.click()
+  })
+  const notebookInput = document.querySelector<HTMLInputElement>(
+    'input[aria-label="Filter notebooks"]',
+  )!
+  expect(notebookInput).toBeTruthy()
+  expect(document.activeElement).toBe(notebookInput)
+
+  const setInput = async (input: HTMLInputElement, value: string) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    await act(async () => {
+      setter.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
+  await setInput(notebookInput, 'prep')
+  expect(row('Work')).toBeTruthy()
+  expect(row('Job Prep')).toBeTruthy()
+  expect(row('Personal')).toBeUndefined()
+
+  await setInput(notebookInput, 'does-not-exist')
+  expect(document.querySelector('.side-section--notebooks .side-hint')?.textContent).toBe(
+    'No matching notebooks.',
+  )
+
+  // Escape clears the query and restores the section header and saved collapse state.
+  await act(async () => {
+    notebookInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+  expect(document.querySelector('input[aria-label="Filter notebooks"]')).toBeNull()
+  expect(row('Personal')).toBeTruthy()
+  expect(row('Job Prep')).toBeUndefined()
+
+  // Turn the Tags header into a search input and filter tags (supporting optional # prefix).
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('[aria-label="Filter tags"]')!.click()
+  })
+  const tagInput = document.querySelector<HTMLInputElement>('input[aria-label="Filter tags"]')!
+  expect(tagInput).toBeTruthy()
+
+  await setInput(tagInput, '#job')
+  expect(
+    [...document.querySelectorAll('.side-section--tags .chip')].map((el) => el.textContent),
+  ).toEqual(['#jobstreet'])
+
+  await setInput(tagInput, 'zzz')
+  expect(document.querySelector('.side-section--tags .side-hint')?.textContent).toBe(
+    'No matching tags.',
+  )
+
+  // Clicking Close filter clears and restores all tags.
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('.side-section--tags [aria-label="Close filter"]')!.click()
+  })
+  expect(document.querySelector('input[aria-label="Filter tags"]')).toBeNull()
+  expect(
+    [...document.querySelectorAll('.side-section--tags .chip')].map((el) => el.textContent),
+  ).toEqual(['#jobstreet', '#origin'])
 })

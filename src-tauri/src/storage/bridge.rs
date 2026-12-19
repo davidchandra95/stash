@@ -641,10 +641,14 @@ pub async fn list_projects(service: tauri::State<'_, Arc<Service>>) -> Result<pr
 }
 #[tauri::command]
 pub async fn save_projects(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     changes: projects::ProjectChanges,
     service: tauri::State<'_, Arc<Service>>,
 ) -> Result<projects::ProjectData> {
-    work(service.inner().clone(), move |s| s.save_project_changes(&changes)).await
+    let saved = work(service.inner().clone(), move |s| s.save_project_changes(&changes)).await?;
+    let _ = tauri::Emitter::emit(&app, "projects-changed", window.label());
+    Ok(saved)
 }
 #[tauri::command]
 pub async fn note_versions(
@@ -667,10 +671,14 @@ pub async fn list_habits(service: tauri::State<'_, Arc<Service>>) -> Result<habi
 }
 #[tauri::command]
 pub async fn save_habits(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     changes: habits::HabitChanges,
     service: tauri::State<'_, Arc<Service>>,
 ) -> Result<habits::HabitData> {
-    work(service.inner().clone(), move |s| s.save_habit_changes(&changes)).await
+    let saved = work(service.inner().clone(), move |s| s.save_habit_changes(&changes)).await?;
+    let _ = tauri::Emitter::emit(&app, "habits-changed", window.label());
+    Ok(saved)
 }
 #[tauri::command]
 pub async fn task_mentions(

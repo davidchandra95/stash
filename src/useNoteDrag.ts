@@ -109,10 +109,12 @@ export function useNoteDrag<T extends DragNote>({
         if (s.hint) s.hint.textContent = target ? `↪ ${target.hint}` : 'Drag to a notebook to move'
         s.ghost?.classList.toggle('note-drag-unavailable', !!target && !target.allowed)
       }
-      const sidebar = document.elementFromPoint?.(s.x, s.y)?.closest<HTMLElement>('.sidebar')
-      if (sidebar) {
-        const rect = sidebar.getBoundingClientRect()
-        sidebar.scrollTop +=
+      const scrollTarget = document
+        .elementFromPoint?.(s.x, s.y)
+        ?.closest<HTMLElement>('.side-section.is-scrollable > .side-section-body, .sidebar-scroll, .sidebar')
+      if (scrollTarget) {
+        const rect = scrollTarget.getBoundingClientRect()
+        scrollTarget.scrollTop +=
           s.y < rect.top + 36
             ? -Math.min(12, (rect.top + 36 - s.y) / 3)
             : s.y > rect.bottom - 36

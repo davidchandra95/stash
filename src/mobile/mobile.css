@@ -1415,13 +1415,9 @@ select {
   outline-offset: -2px;
 }
 .mobile-settings-category .settings-category-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius-lg);
-}
-.mobile-settings-category .settings-category-icon .ui-icon {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
+  color: var(--text-2);
 }
 .mobile-settings-category .mobile-chevron {
   width: 18px;
@@ -1780,16 +1776,18 @@ select {
 .mobile-app :is(.mobile-task-row, .mobile-task-title) > .task-check {
   width: 22px;
   height: 22px;
+  border: 1.5px solid var(--line-strong);
   border-radius: 6px;
-  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+  box-shadow: none;
 }
 .mobile-app :is(.mobile-task-row, .mobile-task-title) > .task-check.is-doing {
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+  border-color: var(--accent);
 }
 .mobile-app :is(.mobile-task-row, .mobile-task-title) > .task-check.is-doing::after {
-  inset: 5px 5px 5px 11px;
+  inset: 3.5px 3.5px 3.5px 9.5px;
 }
 .mobile-app :is(.mobile-task-row, .mobile-task-title) > .task-check.is-done {
+  border-color: transparent;
   box-shadow: none;
 }
 .mobile-app :is(.mobile-task-row, .mobile-task-title) > .task-check .ui-icon {
@@ -1912,6 +1910,17 @@ select {
 }
 .mobile-task-page .subtask-add {
   min-height: 44px;
+  padding: 0 var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-input);
+}
+.mobile-task-page .subtask-add > .ui-icon {
+  width: 18px;
+  height: 18px;
+}
+.mobile-task-page .subtask-add-input {
+  height: 42px;
   font-size: 16px;
 }
 .mobile-task-description {
@@ -2053,7 +2062,10 @@ select {
 /* Undo sits above the keyboard, clear of the home indicator. */
 .mobile-app .notices {
   bottom: calc(var(--mobile-bottom, 0px) + var(--space-6) + env(safe-area-inset-bottom));
+  left: 50%;
+  justify-items: center;
   width: calc(100% - var(--space-8));
+  transform: translateX(-50%);
 }
 .mobile-app .notice {
   min-height: var(--target);
@@ -2260,7 +2272,11 @@ button.chip.filter-option {
   flex-wrap: wrap;
   height: auto;
 }
-:is(.mobile-app, .task-picker) .new-task > kbd {
+:is(.mobile-app, .task-picker) .new-task > kbd,
+.task-picker .new-task .smart-task-priority {
+  display: none;
+}
+:is(.mobile-app, .task-picker) .new-task .new-task-submit {
   display: none;
 }
 :is(.mobile-app, .task-picker) .new-task .smart-task-field {
@@ -2274,6 +2290,12 @@ button.chip.filter-option {
   min-height: 0;
   font-size: var(--text-md);
   line-height: var(--target);
+}
+:is(.mobile-app, .task-picker) .new-task .smart-task-project {
+  order: 1;
+  max-width: calc(100% - var(--space-7));
+  margin-left: var(--space-7);
+  margin-bottom: var(--space-2);
 }
 :is(.mobile-app, .task-picker) .new-task:has(.smart-task-date-trigger span) .smart-task-date {
   flex-basis: 100%;

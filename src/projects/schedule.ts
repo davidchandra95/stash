@@ -161,6 +161,15 @@ export function schedulePatch(
   return { schedule, dueLinked: linked, dueDate: linked ? null : task.dueDate, dueTime: null }
 }
 
+let defaultDurationMinutes = 60
+/** Configures the fallback duration in minutes for newly created ranged schedules. */
+export function setDefaultTaskDuration(minutes: number) {
+  defaultDurationMinutes = minutes > 0 ? minutes : 60
+}
+export function getDefaultTaskDuration() {
+  return defaultDurationMinutes
+}
+
 export function weekStart(date: string, firstDay = 1) {
   const day = calendarDate(date).dayOfWeek % 7
   return addDays(date, -((day - firstDay + 7) % 7))

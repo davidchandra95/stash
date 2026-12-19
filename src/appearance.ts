@@ -4,17 +4,23 @@ import { isTagColor, tagColorRules } from './tags'
 import { normalizeSidebarHidden, normalizeSidebarOrder } from './sidebarLayout'
 import { normalizeTaskFilters } from './projects/filters'
 import { BookOpen, Moon, Sun, SunMoon, type IconComponent } from './icons'
-import type {
-  AccentColor,
-  Appearance,
-  ColorMode,
-  Density,
-  InterfaceTheme,
-  NewNoteTitle,
-  SurfaceColor,
-  ThemePreset,
-  WindowLayout,
+import {
+  isNoteStatus,
+  type AccentColor,
+  type Appearance,
+  type ColorMode,
+  type DefaultTaskDate,
+  type DefaultTaskDateMode,
+  type Density,
+  type InterfaceTheme,
+  type NewNoteTitle,
+  type NoteStatus,
+  type SurfaceColor,
+  type ThemePreset,
+  type UiTextSize,
+  type WindowLayout,
 } from './model'
+import type { Priority } from './projects/model'
 
 export const colorModes: Record<ColorMode, string> = {
   light: 'Light',
@@ -64,6 +70,12 @@ export const densities: Record<Density, string> = {
   comfortable: 'Comfortable',
 }
 const densityValues = Object.keys(densities) as Density[]
+export const uiTextSizes: Record<UiTextSize, string> = {
+  small: 'Small',
+  default: 'Default',
+  large: 'Large',
+}
+const uiTextSizeValues = Object.keys(uiTextSizes) as UiTextSize[]
 const hexColor = /^#[0-9a-f]{6}$/i
 
 export const interfaceThemes: Record<InterfaceTheme, string> = {
@@ -87,6 +99,44 @@ export const newNoteTitles: Record<NewNoteTitle, string> = {
   field: 'Title field',
   firstLine: 'First line',
 }
+export const defaultTaskDates: Record<DefaultTaskDate, string> = {
+  none: 'None',
+  today: 'Today',
+  tomorrow: 'Tomorrow',
+  nextWeek: 'Next week',
+}
+const defaultTaskDateValues = Object.keys(defaultTaskDates) as DefaultTaskDate[]
+export const defaultTaskDateModes: Record<DefaultTaskDateMode, string> = {
+  date: 'Date',
+  range: 'Duration',
+}
+const defaultTaskDateModeValues = Object.keys(defaultTaskDateModes) as DefaultTaskDateMode[]
+export const defaultTaskDurations = [15, 30, 45, 60, 90, 120, 180] as const
+export const taskDurationLabel = (minutes: number) => {
+  if (minutes < 60) return `${minutes} min`
+  const hours = minutes / 60
+  return hours === 1 ? '1 hour' : `${hours} hours`
+}
+export const defaultTimedReminderOptions: { value: number | null; label: string }[] = [
+  { value: null, label: 'None' },
+  { value: 0, label: 'On time' },
+  { value: 5, label: '5 minutes before' },
+  { value: 15, label: '15 minutes before' },
+  { value: 30, label: '30 minutes before' },
+  { value: 60, label: '1 hour before' },
+  { value: 120, label: '2 hours before' },
+  { value: 1440, label: '1 day before' },
+]
+const timedReminderValues = defaultTimedReminderOptions.map((o) => o.value)
+export const defaultAllDayReminderOptions: { value: number | null; label: string }[] = [
+  { value: null, label: 'None' },
+  { value: 0, label: 'On the day (9:00 AM)' },
+  { value: 1440, label: '1 day before' },
+  { value: 2880, label: '2 days before' },
+  { value: 10080, label: '1 week before' },
+]
+const allDayReminderValues = defaultAllDayReminderOptions.map((o) => o.value)
+const taskPriorityValues: Priority[] = [0, 1, 2, 3]
 
 /** The appearance settings a preset can carry. Built-in presets leave fonts alone. */
 export const presetKeys = [
@@ -174,7 +224,11 @@ export function normalizeAppearance(
     density: densityValues.includes(rest.density as Density)
       ? (rest.density as Density)
       : defaults.density,
-    sidebarOrder: normalizeSidebarOrder(rest.sidebarOrder),
+    uiTextSize: uiTextSizeValues.includes(rest.uiTextSize as UiTextSize)
+      ? (rest.uiTextSize as UiTextSize)
+      : defaults.uiTextSize,
+    sidebarOrder: normalizeSidebarOrder(rest.sidebarOrder, rest.sidebarOrderVersion),
+    sidebarOrderVersion: defaults.sidebarOrderVersion,
     sidebarHidden: normalizeSidebarHidden(rest.sidebarHidden),
     taskFilters: normalizeTaskFilters(rest.taskFilters),
     surfaceColor: surfaceColorValues.includes(rest.surfaceColor as SurfaceColor)
@@ -184,13 +238,55 @@ export function normalizeAppearance(
       typeof rest.translucentSidebar === 'boolean'
         ? rest.translucentSidebar
         : defaults.translucentSidebar,
+    showMenuBarIcon:
+      typeof rest.showMenuBarIcon === 'boolean'
+        ? rest.showMenuBarIcon
+        : defaults.showMenuBarIcon,
     sidebarCounts:
       typeof rest.sidebarCounts === 'boolean' ? rest.sidebarCounts : defaults.sidebarCounts,
     defaultNotebookId:
       typeof rest.defaultNotebookId === 'string'
         ? rest.defaultNotebookId
         : defaults.defaultNotebookId,
+    defaultNoteStatus:
+      rest.defaultNoteStatus === '' || isNoteStatus(rest.defaultNoteStatus)
+        ? (rest.defaultNoteStatus as NoteStatus | '')
+        : defaults.defaultNoteStatus,
+    defaultNoteTag:
+      typeof rest.defaultNoteTag === 'string' ? rest.defaultNoteTag.trim() : defaults.defaultNoteTag,
     newNoteTitle: rest.newNoteTitle === 'firstLine' ? 'firstLine' : defaults.newNoteTitle,
+    defaultTaskDate: defaultTaskDateValues.includes(rest.defaultTaskDate as DefaultTaskDate)
+      ? (rest.defaultTaskDate as DefaultTaskDate)
+      : defaults.defaultTaskDate,
+    defaultTaskDateMode: defaultTaskDateModeValues.includes(
+      rest.defaultTaskDateMode as DefaultTaskDateMode,
+    )
+      ? (rest.defaultTaskDateMode as DefaultTaskDateMode)
+      : defaults.defaultTaskDateMode,
+    defaultTaskDuration: (defaultTaskDurations as readonly number[]).includes(
+      rest.defaultTaskDuration as number,
+    )
+      ? (rest.defaultTaskDuration as number)
+      : defaults.defaultTaskDuration,
+    defaultTaskTimedReminder:
+      rest.defaultTaskTimedReminder === null ||
+      timedReminderValues.includes(rest.defaultTaskTimedReminder as number)
+        ? (rest.defaultTaskTimedReminder as number | null)
+        : defaults.defaultTaskTimedReminder,
+    defaultTaskAllDayReminder:
+      rest.defaultTaskAllDayReminder === null ||
+      allDayReminderValues.includes(rest.defaultTaskAllDayReminder as number)
+        ? (rest.defaultTaskAllDayReminder as number | null)
+        : defaults.defaultTaskAllDayReminder,
+    defaultTaskPriority: taskPriorityValues.includes(rest.defaultTaskPriority as Priority)
+      ? (rest.defaultTaskPriority as Priority)
+      : defaults.defaultTaskPriority,
+    defaultTaskTag:
+      typeof rest.defaultTaskTag === 'string' ? rest.defaultTaskTag.trim() : defaults.defaultTaskTag,
+    defaultTaskProjectId:
+      typeof rest.defaultTaskProjectId === 'string'
+        ? rest.defaultTaskProjectId
+        : defaults.defaultTaskProjectId,
     spellcheck: typeof rest.spellcheck === 'boolean' ? rest.spellcheck : defaults.spellcheck,
     smartTaskDates:
       typeof rest.smartTaskDates === 'boolean' ? rest.smartTaskDates : defaults.smartTaskDates,
@@ -298,7 +394,10 @@ export function accentValue(
 export function useDocumentTheme(
   appearance: Pick<Appearance, 'colorMode' | 'accent'> &
     Partial<
-      Pick<Appearance, 'interfaceTheme' | 'customAccent' | 'surfaceColor' | 'tagColors' | 'density'>
+      Pick<
+        Appearance,
+        'interfaceTheme' | 'customAccent' | 'surfaceColor' | 'tagColors' | 'density' | 'uiTextSize'
+      >
     >,
 ) {
   const dark = useResolvedDark(appearance.colorMode)
@@ -307,6 +406,7 @@ export function useDocumentTheme(
   const sepia = appearance.colorMode === 'sepia'
   const surface = appearance.surfaceColor ?? 'neutral'
   const density = appearance.density ?? 'default'
+  const uiTextSize = appearance.uiTextSize ?? 'default'
   const { color, ink } = accentValue(
     appearance.accent,
     dark,
@@ -320,13 +420,14 @@ export function useDocumentTheme(
     root.dataset.ui = theme
     root.dataset.surface = surface
     root.dataset.density = density
+    root.dataset.uiText = uiTextSize
     // Sepia is a warm light mode: everything keyed to data-theme treats it as light.
     if (sepia) root.dataset.tint = 'sepia'
     else delete root.dataset.tint
     root.style.colorScheme = dark ? 'dark' : 'light'
     root.style.setProperty('--accent', color)
     root.style.setProperty('--on-accent', ink ?? '#ffffff')
-  }, [dark, sepia, color, ink, theme, surface, density])
+  }, [dark, sepia, color, ink, theme, surface, density, uiTextSize])
   const tagRules = tagColorRules(appearance.tagColors ?? {})
   useLayoutEffect(() => {
     let style = document.getElementById('tag-colors')

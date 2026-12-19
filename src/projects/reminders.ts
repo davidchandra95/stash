@@ -8,6 +8,17 @@ import { type Task } from './model'
  * tracks delivery: only future times are scheduled, and a snooze is a pending notification.
  */
 export const defaultReminders = [0]
+let defaultTimedReminderOffset: number | null = 0
+let defaultAllDayReminderOffset: number | null = 0
+/** Configures the fallback reminders used when a task has `reminders: null`. */
+export function setDefaultReminderOffsets(timed: number | null, allDay: number | null) {
+  defaultTimedReminderOffset = timed
+  defaultAllDayReminderOffset = allDay
+}
+export function defaultRemindersForKind(kind?: ReminderAnchor['kind']): number[] {
+  const offset = kind === 'day' ? defaultAllDayReminderOffset : defaultTimedReminderOffset
+  return offset === null ? [] : [offset]
+}
 export const maxReminders = 5
 /** Date-only tasks remind at this local time, with day-sized offsets. */
 export const allDayReminderTime = '09:00'
@@ -56,12 +67,14 @@ export function reminderAnchor(task: ReminderTask, zone = displayZone()): Remind
     return null
   }
 }
-export const taskReminders = (task: Pick<Task, 'reminders'>) => task.reminders ?? defaultReminders
+export const taskReminders = (task: Pick<Task, 'reminders'>, kind?: ReminderAnchor['kind']) =>
+  task.reminders ?? defaultRemindersForKind(kind)
 
 /** The choices for this task, keeping any saved value a shorter list would hide. */
 export function reminderChoices(task: ReminderTask, zone = displayZone()) {
-  const base = reminderAnchor(task, zone)?.kind === 'day' ? dayOffsets : timedOffsets
-  return [...new Set([...base, ...taskReminders(task)])].sort((a, b) => a - b)
+  const kind = reminderAnchor(task, zone)?.kind
+  const base = kind === 'day' ? dayOffsets : timedOffsets
+  return [...new Set([...base, ...taskReminders(task, kind)])].sort((a, b) => a - b)
 }
 export function reminderLabel(minutes: number, kind: ReminderAnchor['kind']) {
   if (minutes) return `${amount(minutes)} before`
@@ -104,7 +117,7 @@ const reminderId = (taskId: string, minutes: number, anchor: number) =>
 export function hasUpcomingReminder(task: Task, now = Date.now(), zone = displayZone()) {
   if (!isOpen(task)) return false
   const anchor = reminderAnchor(task, zone)
-  return !!anchor && taskReminders(task).some((minutes) => anchor.at - minutes * 60_000 > now)
+  return !!anchor && taskReminders(task, anchor.kind).some((minutes) => anchor.at - minutes * 60_000 > now)
 }
 
 /** The soonest future reminders. The rest are scheduled by a later sync as these go off. */
@@ -119,7 +132,7 @@ export function reminderEntries(
     if (!isOpen(task)) continue
     const anchor = reminderAnchor(task, zone)
     if (!anchor) continue
-    for (const minutes of taskReminders(task)) {
+    for (const minutes of taskReminders(task, anchor.kind)) {
       const fireAt = anchor.at - minutes * 60_000
       if (fireAt > now)
         entries.push({
@@ -140,11 +153,13 @@ export function staleOverdue(ids: string[], tasks: Task[], now = Date.now(), zon
     const [taskId, minutes, anchor] = id.slice(taskPrefix.length).split('.')
     if (Number(anchor) - Number(minutes) * 60_000 > now) return false
     const task = tasks.find((candidate) => candidate.id === taskId)
+    const anchorObj = task ? reminderAnchor(task, zone) : null
     return !(
       task &&
       isOpen(task) &&
-      taskReminders(task).includes(Number(minutes)) &&
-      reminderAnchor(task, zone)?.at === Number(anchor)
+      anchorObj &&
+      taskReminders(task, anchorObj.kind).includes(Number(minutes)) &&
+      anchorObj.at === Number(anchor)
     )
   })
 }
@@ -166,11 +181,13 @@ export function parseSnooze(id: string): Snooze | null {
 /** A snooze ends early when its task is finished or moved, or its reminders are turned off. */
 export function isCurrentSnooze(snooze: Snooze, tasks: Task[], zone = displayZone()) {
   const task = tasks.find((candidate) => candidate.id === snooze.taskId)
+  const anchor = task ? reminderAnchor(task, zone) : null
   return (
     !!task &&
     isOpen(task) &&
-    taskReminders(task).length > 0 &&
-    reminderAnchor(task, zone)?.at === snooze.anchor
+    !!anchor &&
+    taskReminders(task, anchor.kind).length > 0 &&
+    anchor.at === snooze.anchor
   )
 }
 
@@ -195,7 +212,7 @@ export function recentReminders(tasks: Task[], now = Date.now(), zone = displayZ
     if (!isOpen(task)) continue
     const anchor = reminderAnchor(task, zone)
     if (!anchor) continue
-    for (const minutes of taskReminders(task)) {
+    for (const minutes of taskReminders(task, anchor.kind)) {
       const at = anchor.at - minutes * 60_000
       if (at <= now && at > since)
         recent.push({

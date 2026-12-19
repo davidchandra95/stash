@@ -19,10 +19,17 @@ export const contentsLimits: SidePanelLimits = {
 }
 
 export const taskDetailLimits: SidePanelLimits = {
-  initial: 320,
+  initial: 400,
   minimum: 280,
   maximum: 560,
   minimumContent: 360,
+}
+
+export const calendarSplitLimits: SidePanelLimits = {
+  initial: 460,
+  minimum: 320,
+  maximum: 840,
+  minimumContent: 320,
 }
 
 export function normalizeContentsWidth(
