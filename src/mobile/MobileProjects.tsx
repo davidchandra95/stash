@@ -1,32 +1,38 @@
-import RepeatEditor from '../projects/RepeatEditor'
 import { useTaskToggle } from '../projects/useTaskToggle'
 import { formatRepeat } from '../projects/repeat'
-import ScheduleEditor from '../projects/ScheduleEditor'
-import TaskReminders, { ReminderMark } from '../projects/TaskReminders'
-import { effectiveDueDate, schedulePatch } from '../projects/schedule'
-import { projectStore } from '../projects/store'
+import { ReminderMark } from '../projects/TaskReminders'
+import { reminderAnchor, reminderLabel, taskReminders } from '../projects/reminders'
+import { useReminderState } from '../projects/reminderService'
+import { formatTime12, repeatShortLabel } from '../projects/SmartDatePicker'
+import {
+  clockAt,
+  displayZone,
+  effectiveDueDate,
+  subscribeDisplayZone,
+} from '../projects/schedule'
+import WhenSheet, { DraftDatePicker, separateDeadline, whenText, whenTitles, type WhenView } from './WhenSheet'
 import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type HTMLAttributes,
-  type KeyboardEvent,
   type ReactNode,
   type Ref,
 } from 'react'
 import { useBoardDrag } from './useBoardDrag'
-import { useTouchReorder } from './useTouchReorder'
 import { NewTaskForm } from '../projects/NewTask'
 import TabChips from '../components/TabChips'
 import { describeFilter, filterGroups, filterOf, isFilterView, newTaskDefaults } from '../projects/filters'
 import type { TaskDateView } from './navigation'
 import ProjectsTimeline from '../projects/ProjectsTimeline'
 import { DateCalendar } from '../components/DateField'
-import { when } from '../projects/stamp'
+import { when as stamp } from '../projects/stamp'
 import {
   ArrowDown,
   ArrowUp,
+  Bell,
   Calendar,
   Calendar as CalendarIcon,
   Check,
@@ -36,17 +42,17 @@ import {
   FileText,
   Flag,
   FolderInput,
-  GripVertical,
   Inbox,
   Link2,
   ListTodo,
   MoreVertical,
   Notebook as NotebookIcon,
   Pencil,
+  Repeat,
   Trash2,
+  Undo2,
 } from '../icons'
 import type { Appearance, Note, Notebook } from '../model'
-import { notebookColorValue } from '../notebookColors'
 import ProjectRing from '../projects/ProjectRing'
 import {
   createTask,
@@ -72,7 +78,6 @@ import {
   elapsed,
   formatDate,
   formatRange,
-  formatTaskTiming,
   groupOf,
   health,
   healthLabel,
@@ -84,7 +89,7 @@ import {
   projectStatuses,
   summarize,
   taskStatusLabel,
-  taskStatuses,
+  taskStatusSteps,
   today,
   taskViewGroups,
   taskViewMeta,
@@ -103,16 +108,23 @@ export type ProjectSheet =
       id: string
     }
   | {
-      kind: 'task-actions' | 'task-status' | 'task-priority' | 'task-project' | 'task-dates'
+      kind: 'task-actions' | 'task-status' | 'task-priority' | 'task-project'
       id: string
       /** Opened from a project's list or board, where the order is the person's own. */
       reorder?: boolean
+    }
+  | {
+      kind: 'task-when'
+      id: string
+      view: WhenView
+      /** Opened from the sheet's first page, so Back returns there. */
+      inner?: boolean
     }
 
 const liveTasks = (tasks: Task[]) => tasks.filter((t) => t.deletedAt === null)
 export const projectName = (id: string | null, projects: Project[]) =>
   id === null || id === 'inbox' ? 'Inbox' : (projects.find((p) => p.id === id)?.name ?? 'Project')
-/** Tasks that still need doing, for drawer and list counts. */
+/** Tasks that still need doing, for list counts. */
 export const openCount = (tasks: Task[], projectId: string | null) =>
   liveTasks(tasks).filter(
     (t) => t.projectId === projectId && (t.status === 'todo' || t.status === 'doing'),
@@ -128,6 +140,7 @@ function TaskCheck({ task, disabled }: { task: Task; disabled: boolean }) {
       role="checkbox"
       aria-checked={done ? true : status === 'doing' ? 'mixed' : false}
       aria-label={done ? `Reopen “${task.title}”` : `Complete “${task.title}”`}
+      data-priority={task.priority}
       disabled={disabled}
       onClick={(event) => toggle(event.shiftKey)}
     >
@@ -294,6 +307,18 @@ const groupOrder: { id: TaskGroup; label: string }[] = [
   { id: 'done', label: 'Done' },
 ]
 
+/** The due day at the end of a row: "Today", "Tomorrow" or the date, with its year only when far off. */
+function rowDay(date: string) {
+  const days = daysBetween(today(), date)
+  return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : formatDate(date, Math.abs(days) < 180 ? date : undefined)
+}
+const rowTime = (task: Task) =>
+  task.schedule && task.schedule.kind !== 'allDay'
+    ? formatTime12(clockAt(task.schedule.start))
+    : task.dueTime
+      ? formatTime12(task.dueTime)
+      : null
+
 function TaskRow({
   task,
   disabled,
@@ -302,7 +327,6 @@ function TaskRow({
   onActions,
   className = '',
   style,
-  grip,
   press,
 }: {
   task: Task
@@ -312,141 +336,132 @@ function TaskRow({
   onActions: (id: string) => void
   className?: string
   style?: CSSProperties
-  /** The reorder grip, last in the row. */
-  grip?: ReactNode
-  /** Handlers that lift the whole row on a long press (board cards). */
+  /** Handlers that lift the whole row on a long press; without them a long press opens its actions. */
   press?: HTMLAttributes<HTMLDivElement>
 }) {
-  const priority = priorities.find((p) => p.id === task.priority)
+  const open = task.status === 'todo' || task.status === 'doing'
+  const priority = task.priority > 0 && priorities.find((p) => p.id === task.priority)?.label
+  const due = effectiveDueDate(task)
+  const time = open && rowTime(task)
+  const tags = open ? (task.tags ?? []) : []
+  const repeat = open && task.repeat
   return (
-    <div className={`mobile-task-row ${className}`} data-task-id={task.id} style={style} {...press}>
+    <div
+      className={`mobile-task-row ${className}`}
+      data-task-id={task.id}
+      style={style}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        if (!disabled) onActions(task.id)
+      }}
+      {...press}
+    >
       <TaskCheck task={task} disabled={disabled} />
       <button className="mobile-task-label" onClick={() => onOpen(task.id)}>
-        <span className={`mobile-row-title is-${task.status}`}>{task.title}</span>
-        {(effectiveDueDate(task) ||
-          task.schedule ||
-          task.repeat ||
-          task.priority > 0 ||
-          task.tags?.length ||
-          task.checklist?.length ||
-          project) && (
-          <span className="mobile-row-meta">
-            {(effectiveDueDate(task) || task.schedule) && (
-              <span className={`is-${dueState(task)}`}>
-                {formatTaskTiming(task)}
-                <ReminderMark task={task} />
-              </span>
-            )}
-            {task.repeat && <span>{formatRepeat(task.repeat)}</span>}
+        <span className="mobile-row-copy">
+          <span className={`mobile-row-title is-${task.status}`}>{task.title}</span>
+          {(time || repeat || tags.length > 0 || project) && (
+            <span className="mobile-row-meta">
+              {project && <span>{project}</span>}
+              {time && <span>{time}</span>}
+              {repeat && <span>{formatRepeat(repeat)}</span>}
+              {tags.map((tag) => (
+                <span key={tag}>#{tag}</span>
+              ))}
+            </span>
+          )}
+        </span>
+        {open && (
+          <span className="mobile-row-end">
+            {priority && <span className="sr-only">{priority} priority</span>}
             {!!task.checklist?.length && (
               <span aria-label={`${checklistProgress(task).done} of ${task.checklist.length} subtasks done`}>
                 {checklistProgress(task).done}/{task.checklist.length}
               </span>
             )}
-            {task.priority > 0 && <span>{priority?.label}</span>}
-            {task.tags?.map((tag) => (
-              <span key={tag}>#{tag}</span>
-            ))}
-            {project && <span>{project}</span>}
+            {/* Every dated task has the default reminder; only one set by hand is worth a mark. */}
+            {task.reminders && <ReminderMark task={task} />}
+            {due && <span className={`is-${dueState(task)}`}>{rowDay(due)}</span>}
           </span>
         )}
       </button>
+      {/* Long-press has no screen reader or Tab route; this appears on focus. */}
       <button
-        className="icon-btn"
+        className="icon-btn mobile-note-actions"
         aria-label={`Actions for ${task.title}`}
         disabled={disabled}
         onClick={() => onActions(task.id)}
       >
         <MoreVertical aria-hidden="true" />
       </button>
-      {grip}
     </div>
   )
 }
 
 /**
- * One status group's rows. With two or more, each has a grip: drag it to reorder, or press
- * Up and Down on it. The grip alone captures touches, so the list still scrolls.
+ * One status group's rows. Holding a row lifts it: drag to reorder within the group, or let go in
+ * place for its actions, which hold Move up and Move down for keyboards and screen readers.
  */
 function TaskGroupRows({
+  group,
   tasks,
   disabled,
   onOpen,
   onActions,
 }: {
+  group: TaskGroup
   tasks: Task[]
   disabled: boolean
   onOpen: (id: string) => void
   onActions: (id: string) => void
 }) {
   const list = useRef<HTMLDivElement>(null)
-  const reorder = useTouchReorder(
-    () => [...(list.current?.querySelectorAll<HTMLElement>('[data-task-id]') ?? [])],
-    (id, index) => {
+  const drag = useBoardDrag(
+    () => list.current,
+    (id, { index }) => {
       const task = tasks.find((t) => t.id === id)
       const others = tasks.filter((t) => t.id !== id)
       if (task && index !== tasks.indexOf(task)) reorderTask(task, others[index - 1], others[index])
     },
+    onActions,
   )
-  const others = tasks.filter((t) => t.id !== reorder.id)
-  const focusGrip = (id: string) =>
-    requestAnimationFrame(() =>
-      list.current?.querySelector<HTMLElement>(`[data-task-id="${id}"] .mobile-drag-handle`)?.focus(),
-    )
+  const others = tasks.filter((t) => t.id !== drag.id)
   return (
-    <div ref={list}>
-      {tasks.map((task, at) => {
-        const dragging = reorder.id === task.id
-        const slot = others.indexOf(task)
-        const drop =
-          reorder.id === null || dragging
-            ? ''
-            : slot === reorder.index
-              ? 'drop-before'
-              : slot === others.length - 1 && reorder.index === others.length
-                ? 'drop-after'
-                : ''
-        const nudge = (event: KeyboardEvent<HTMLButtonElement>) => {
-          const to = event.key === 'ArrowUp' ? at - 1 : event.key === 'ArrowDown' ? at + 1 : at
-          if (to === at || to < 0 || to >= tasks.length) return
-          event.preventDefault()
-          const rest = tasks.filter((t) => t.id !== task.id)
-          reorderTask(task, rest[to - 1], rest[to])
-          focusGrip(task.id)
-        }
-        return (
-          <TaskRow
-            key={task.id}
-            task={task}
-            disabled={disabled}
-            onOpen={onOpen}
-            onActions={onActions}
-            className={dragging ? 'is-dragging' : drop}
-            style={dragging ? { transform: `translateY(${reorder.offset}px)` } : undefined}
-            grip={
-              tasks.length > 1 && (
-                <button
-                  className="icon-btn mobile-drag-handle"
-                  aria-label={`Reorder ${task.title}`}
-                  aria-description="Drag, or press Up or Down arrow, to move"
-                  disabled={disabled}
-                  onKeyDown={nudge}
-                  {...reorder.handle(task.id)}
-                >
-                  <GripVertical aria-hidden="true" />
-                </button>
-              )
-            }
-          />
-        )
-      })}
+    <div ref={list} className={drag.id ? 'is-lifting' : undefined}>
+      <div data-column={group}>
+        {tasks.map((task) => {
+          const lifted = drag.id === task.id
+          const slot = others.indexOf(task)
+          const at = drag.target?.index ?? -1
+          const drop =
+            lifted || at < 0
+              ? ''
+              : slot === at
+                ? 'drop-before'
+                : slot === others.length - 1 && at === others.length
+                  ? 'drop-after'
+                  : ''
+          return (
+            <TaskRow
+              key={task.id}
+              task={task}
+              disabled={disabled}
+              onOpen={onOpen}
+              onActions={onActions}
+              className={lifted ? 'is-dragging' : drop}
+              style={lifted ? { transform: `translateY(${drag.dy}px)` } : undefined}
+              press={disabled ? undefined : drag.handle(task.id)}
+            />
+          )
+        })}
+      </div>
     </div>
   )
 }
 
 /**
  * A project's board: one snap-scrolling column per status. Hold a card to lift it, then drag it
- * within or across columns; the Status and Move sheets stay as the route without dragging.
+ * within or across columns, or let go in place for its actions; the Status and Move sheets stay as the route without dragging.
  */
 function BoardColumns({
   tasks,
@@ -478,6 +493,7 @@ function BoardColumns({
         sort: sortBetween(before?.sort, after?.sort),
       })
     },
+    onActions,
   )
   return (
     <div ref={board} className={`mobile-board ${drag.id ? 'is-lifting' : ''}`}>
@@ -528,16 +544,15 @@ function BoardColumns({
   )
 }
 
+/** One line of facts that opens the project's sheet, over a thin progress line. */
 function ProjectHeader({
   project,
   tasks,
-  notebook,
   disabled,
   onSheet,
 }: {
   project: Project
   tasks: Task[]
-  notebook?: Notebook
   disabled: boolean
   onSheet: (sheet: ProjectSheet) => void
 }) {
@@ -547,37 +562,26 @@ function ProjectHeader({
   const range = formatRange(project.startDate, project.endDate)
   return (
     <div className="mobile-project-head">
-      <h1>{project.name}</h1>
-      {project.description && <p>{project.description}</p>}
-      <div className="mobile-project-pills">
-        <button
-          className="mobile-pill"
-          disabled={disabled}
-          onClick={() => onSheet({ kind: 'project-status', id: project.id })}
-        >
-          <span className={`status-dot is-${project.status}`} aria-hidden="true" />
-          {projectStatusLabel(project.status)}
-        </button>
-        <button
-          className="mobile-pill"
-          disabled={disabled}
-          onClick={() => onSheet({ kind: 'project-dates', id: project.id })}
-        >
-          <Calendar aria-hidden="true" />
-          {range || 'Add dates'}
-        </button>
-        <button
-          className="mobile-pill"
-          disabled={disabled}
-          onClick={() => onSheet({ kind: 'project-notebook', id: project.id })}
-        >
-          <NotebookIcon
-            aria-hidden="true"
-            style={notebook ? { color: notebookColorValue(notebook.color) } : undefined}
-          />
-          {notebook?.name ?? 'Notebook'}
-        </button>
-      </div>
+      <button
+        className="mobile-project-facts"
+        disabled={disabled}
+        aria-description="Project details"
+        onClick={() => onSheet({ kind: 'project-actions', id: project.id })}
+      >
+        <span className={`status-dot is-${project.status}`} aria-hidden="true" />
+        <span className="truncate">
+          {[projectStatusLabel(project.status), range].filter(Boolean).join(' · ')}
+          {state && (
+            <>
+              {' · '}
+              <span className={`mobile-project-health is-${state}`}>{healthLabel[state]}</span>
+            </>
+          )}
+        </span>
+        <span className="mobile-project-count">
+          {stats.done} of {stats.total}
+        </span>
+      </button>
       <div
         className="progress-track"
         role="progressbar"
@@ -595,20 +599,6 @@ function ProjectHeader({
         <i />
         {time !== null && <b />}
       </div>
-      <div className="mobile-project-progress">
-        <span>
-          <strong>
-            {stats.done} of {stats.total}
-          </strong>{' '}
-          done
-        </span>
-        {state && (
-          <span className={`project-health is-${state}`}>
-            <span className={`health-dot is-${state}`} aria-hidden="true" />
-            {healthLabel[state]}
-          </span>
-        )}
-      </div>
     </div>
   )
 }
@@ -617,32 +607,24 @@ export function ProjectPage({
   id,
   projects,
   tasks,
-  notebooks,
-  appearance,
   ready,
   disabled,
   collapsed,
   layout,
   scrollRef,
-  onAppearance,
   onCollapsed,
-  onLayout,
   onOpenTask,
   onSheet,
 }: {
   id: string
   projects: Project[]
   tasks: Task[]
-  notebooks: Notebook[]
-  appearance: Appearance
   ready: boolean
   disabled: boolean
   collapsed: TaskGroup[]
   layout: 'list' | 'board'
   scrollRef: Ref<HTMLDivElement>
-  onAppearance: (appearance: Appearance) => void
   onCollapsed: (collapsed: TaskGroup[]) => void
-  onLayout: (layout: 'list' | 'board') => void
   onOpenTask: (id: string) => void
   onSheet: (sheet: ProjectSheet) => void
 }) {
@@ -664,34 +646,9 @@ export function ProjectPage({
     .filter((group) => group.tasks.length)
   return (
     <div className="mobile-project-scroll" ref={scrollRef}>
-      {project ? (
-        <ProjectHeader
-          project={project}
-          tasks={own}
-          notebook={notebooks.find((book) => book.id === project.notebookId)}
-          disabled={disabled}
-          onSheet={onSheet}
-        />
-      ) : (
-        <div className="mobile-project-head">
-          <h1>Inbox</h1>
-        </div>
+      {project && (
+        <ProjectHeader project={project} tasks={own} disabled={disabled} onSheet={onSheet} />
       )}
-      <LayoutSwitch
-        label="Task layout"
-        value={layout}
-        options={[
-          { id: 'list', label: 'List' },
-          { id: 'board', label: 'Board' },
-        ]}
-        onChange={onLayout}
-      />
-      <NewTaskForm
-        projectId={projectId}
-        disabled={disabled}
-        appearance={appearance}
-        onAppearance={onAppearance}
-      />
       {layout === 'board' && own.length > 0 && (
         <BoardColumns
           tasks={own}
@@ -719,6 +676,7 @@ export function ProjectPage({
               </button>
               {!closed && (
                 <TaskGroupRows
+                  group={group.id}
                   tasks={group.tasks}
                   disabled={disabled}
                   onOpen={onOpenTask}
@@ -735,6 +693,58 @@ export function ProjectPage({
   )
 }
 
+/** What a task added from a page starts with; null where the page can't take new ones. */
+export interface AddTaskDefaults {
+  projectId: string | null
+  dueToday?: boolean
+  defaultDue?: string
+  tags?: string[]
+}
+export function addTaskDefaults(
+  view: TaskDateView,
+  filters: Appearance['taskFilters'],
+): AddTaskDefaults | null {
+  if (view === 'today' || view === 'next7') return { projectId: null, dueToday: true }
+  if (view.startsWith('tag:')) return { projectId: null, tags: [view.slice(4)] }
+  const filter = filterOf(filters, view)
+  return filter && filter.status !== 'done' ? newTaskDefaults(filter) : null
+}
+
+/** The + button's sheet: the shared smart input, staying open to add several tasks in a row. */
+export function AddTaskSheet({
+  defaults,
+  disabled,
+  appearance,
+  onAppearance,
+}: {
+  defaults: AddTaskDefaults
+  disabled: boolean
+  appearance: Appearance
+  onAppearance: (appearance: Appearance) => void
+}) {
+  const [added, setAdded] = useState('')
+  return (
+    <div className="mobile-add-task">
+      <NewTaskForm
+        {...defaults}
+        disabled={disabled}
+        appearance={appearance}
+        onAppearance={onAppearance}
+        onCreated={(task) => setAdded(task.title)}
+        renderDatePicker={(props) => <DraftDatePicker {...props} disabled={disabled} />}
+      />
+      <p className="mobile-add-task-note" role="status">
+        {added && (
+          <>
+            <Check aria-hidden="true" />
+            <span className="truncate">Added “{added}”</span>
+          </>
+        )}
+      </p>
+    </div>
+  )
+}
+
 /** The smart lists: tasks from every project and the Inbox, grouped by when they matter. */
 export function TaskDateList({
   view,
@@ -743,7 +753,6 @@ export function TaskDateList({
   appearance,
   disabled,
   scrollRef,
-  onAppearance,
   onOpenTask,
   onSheet,
 }: {
@@ -753,7 +762,6 @@ export function TaskDateList({
   appearance: Appearance
   disabled: boolean
   scrollRef: Ref<HTMLDivElement>
-  onAppearance: (appearance: Appearance) => void
   onOpenTask: (id: string) => void
   onSheet: (sheet: ProjectSheet) => void
 }) {
@@ -765,21 +773,9 @@ export function TaskDateList({
     : listView
       ? taskViewGroups(listView, tasks, period)
       : []
-  const defaults = filter && newTaskDefaults(filter)
   return (
     <div className="mobile-project-scroll" ref={scrollRef}>
       {filter && <p className="mobile-filter-description">{describeFilter(filter, projects)}</p>}
-      {filter && defaults && filter.status !== 'done' && (
-        <NewTaskForm
-          key={filter.id}
-          projectId={defaults.projectId}
-          disabled={disabled}
-          dueToday={defaults.dueToday}
-          tags={defaults.tags}
-          appearance={appearance}
-          onAppearance={onAppearance}
-        />
-      )}
       {view === 'summary' && (
         <TabChips className="mobile-summary-period" role="group" aria-label="Summary period" activeKey={period}>
           <button aria-pressed={period === 7} onClick={() => setPeriod(7)}>
@@ -790,25 +786,6 @@ export function TaskDateList({
           </button>
         </TabChips>
       )}
-      {view.startsWith('tag:') && (
-        <NewTaskForm
-          key={view}
-          projectId={null}
-          disabled={disabled}
-          tags={[view.slice(4)]}
-          appearance={appearance}
-          onAppearance={onAppearance}
-        />
-      )}
-      {(view === 'today' || view === 'next7') && (
-        <NewTaskForm
-          projectId={null}
-          disabled={disabled}
-          dueToday
-          appearance={appearance}
-          onAppearance={onAppearance}
-        />
-      )}
       {groups.map((group) => (
         <section key={group.id} aria-label={group.label}>
           <h2 className={`mobile-task-group ${group.id === 'overdue' ? 'is-late' : ''}`}>
@@ -818,9 +795,11 @@ export function TaskDateList({
             view === 'trash' ? (
               <div className="mobile-task-row" key={task.id}>
                 <span className="mobile-task-label">
-                  <span className="mobile-row-title">{task.title}</span>
-                  <span className="mobile-row-meta">
-                    <span>{projectName(task.projectId, projects)}</span>
+                  <span className="mobile-row-copy">
+                    <span className="mobile-row-title">{task.title}</span>
+                    <span className="mobile-row-meta">
+                      <span>{projectName(task.projectId, projects)}</span>
+                    </span>
                   </span>
                 </span>
                 <button
@@ -1028,14 +1007,26 @@ function TaskFields({
   const description = useDraft(task.description, (next) => updateTask(task, { description: next }))
   const titleRef = useAutoHeight(title.props.value)
   const descriptionRef = useAutoHeight(description.props.value)
-  const due = dueState(task)
-  const prop = (label: string, value: ReactNode, kind: ProjectSheet['kind']) => (
-    <button disabled={disabled} onClick={() => onSheet({ kind, id: task.id } as ProjectSheet)}>
-      <span className="mobile-prop-key">{label}</span>
-      <span className="mobile-prop-value">{value}</span>
-      <ChevronRight aria-hidden="true" className="mobile-prop-chevron" />
-    </button>
-  )
+  const { status: permission, snoozes } = useReminderState()
+  const step = taskStatusSteps.findIndex((s) => s.id === task.status)
+  const next = taskStatusSteps[step + 1]
+  const closed = task.status === 'done' || task.status === 'cancelled'
+  const priority = priorities.find((p) => p.id === task.priority)!
+  const zone = useSyncExternalStore(subscribeDisplayZone, displayZone)
+  const when = whenText(task, zone)
+  const deadline = separateDeadline(task)
+  const due = closed ? '' : dueState(task)
+  const anchor = reminderAnchor(task, zone)
+  const reminders = anchor ? [...taskReminders(task, anchor.kind)].sort((a, b) => a - b) : []
+  const snoozed = snoozes.some((s) => s.taskId === task.id && s.until > Date.now())
+  const reminderText = snoozed
+    ? 'Snoozed'
+    : anchor && reminders.length
+      ? `${reminderLabel(reminders[0], anchor.kind)}${reminders.length > 1 ? ` +${reminders.length - 1}` : ''}`
+      : ''
+  const remindersOff =
+    reminders.length > 0 && (permission === 'notDetermined' || permission === 'denied')
+  const openWhen = (view: WhenView) => onSheet({ kind: 'task-when', id: task.id, view })
   return (
     <>
       <div className="mobile-task-title">
@@ -1056,77 +1047,106 @@ function TaskFields({
           }}
         />
       </div>
-      <div className="mobile-task-props">
-        {prop(
-          'Status',
-          <>
-            <span className={`status-dot is-${statusDot(task)}`} aria-hidden="true" />
+      <div className="mobile-task-buttons">
+        <span className={`status-split-pill is-${task.status}`}>
+          <button
+            type="button"
+            className="status-split-main"
+            aria-label={`Status: ${taskStatusLabel(task.status)}`}
+            disabled={disabled}
+            onClick={() => onSheet({ kind: 'task-status', id: task.id })}
+          >
             {taskStatusLabel(task.status)}
-          </>,
-          'task-status',
+          </button>
+          {next && (
+            <button
+              type="button"
+              className="status-split-next"
+              aria-label={`Next status: ${next.label}`}
+              disabled={disabled}
+              onClick={() => setTaskStatus(task, next.id)}
+            >
+              <svg viewBox="0 0 12 12" className="status-play-caret" aria-hidden="true">
+                <path d="M4 2.5 8.5 6 4 9.5Z" fill="currentColor" />
+              </svg>
+            </button>
+          )}
+        </span>
+        <button
+          type="button"
+          className="status-done-btn"
+          aria-label={task.status === 'done' ? 'Reopen task' : 'Mark as done'}
+          disabled={disabled}
+          onClick={() => setTaskStatus(task, task.status === 'done' ? 'todo' : 'done')}
+        >
+          {task.status === 'done' ? <Undo2 aria-hidden="true" /> : <Check aria-hidden="true" />}
+        </button>
+        <button
+          type="button"
+          className="detail-chip is-priority"
+          data-priority={task.priority}
+          aria-label={`Priority: ${priority.label}`}
+          disabled={disabled}
+          onClick={() => onSheet({ kind: 'task-priority', id: task.id })}
+        >
+          <Flag aria-hidden="true" />
+          {task.priority ? priority.label : 'Priority'}
+        </button>
+        <button
+          type="button"
+          className={`detail-chip is-date ${when ? `is-set is-${due}` : ''}`}
+          aria-label={when ? `Date: ${when}` : 'Set date'}
+          disabled={disabled}
+          onClick={() => openWhen('main')}
+        >
+          <Calendar aria-hidden="true" />
+          <span className="truncate">{when || 'Date'}</span>
+        </button>
+        {deadline && (
+          <button
+            type="button"
+            className="detail-chip is-date is-set"
+            disabled={disabled}
+            onClick={() => openWhen('deadline')}
+          >
+            <Flag aria-hidden="true" />
+            Deadline {formatDate(deadline)}
+          </button>
         )}
-        {prop('Priority', priorities.find((p) => p.id === task.priority)?.label, 'task-priority')}
-        {prop('Project', projectName(task.projectId, projects), 'task-project')}
-        {task.startDate && prop('Start', formatDate(task.startDate), 'task-dates')}
-        {prop(
-          'Due',
-          effectiveDueDate(task) ? <span className={`is-${due}`}>{dueLabel(task)}</span> : 'None',
-          'task-dates',
+        {(!closed || task.repeat) && (
+          <button
+            type="button"
+            className={`detail-chip is-repeat ${task.repeat ? 'is-set' : ''}`}
+            aria-label={task.repeat ? `Repeat: ${formatRepeat(task.repeat)}` : 'Set repeat'}
+            disabled={disabled || closed}
+            onClick={() => openWhen('repeat')}
+          >
+            <Repeat aria-hidden="true" />
+            {repeatShortLabel(task.repeat ?? null) ?? 'Repeat'}
+          </button>
         )}
+        <button
+          type="button"
+          className={`detail-chip is-reminder ${reminderText ? 'is-set' : ''} ${remindersOff ? 'is-off' : ''}`}
+          aria-label={
+            reminderText
+              ? `Reminders: ${reminderText}${remindersOff ? ', notifications are off' : ''}`
+              : 'Set reminders'
+          }
+          disabled={disabled}
+          onClick={() => openWhen('reminders')}
+        >
+          <Bell aria-hidden="true" />
+          {reminderText || 'Remind'}
+        </button>
       </div>
-      {task.dueTime && (
-        <div className="mobile-legacy-time">
-          <label htmlFor="mobile-task-due-time">Legacy due time</label>
-          <input
-            id="mobile-task-due-time"
-            type="time"
-            className="field"
-            value={task.dueTime}
-            disabled={disabled || !task.dueDate}
-            onChange={(event) => updateTask(task, { dueTime: event.target.value || null })}
-          />
-        </div>
+      {task.startDate && (
+        <p className="mobile-task-start">Starts {formatDate(task.startDate)}</p>
       )}
-      <h3 className="mobile-task-heading">Tags</h3>
       <TaskTagsEditor id="mobile-task-tags" task={task} disabled={disabled} />
       <TaskChecklist task={task} disabled={disabled} headingClassName="mobile-task-heading" />
-      <h3 className="mobile-task-heading">Repeat</h3>
-      <RepeatEditor
-        task={task}
-        disabled={disabled || task.status === 'done' || task.status === 'cancelled'}
-      />
-      <h3 className="mobile-task-heading">Work schedule</h3>
-      <ScheduleEditor
-        schedule={task.schedule}
-        disabled={disabled}
-        onSave={async (schedule) => {
-          const current =
-            projectStore.getSnapshot().tasks.find((entry) => entry.id === task.id) ?? task
-          await projectStore.save({ tasks: [{ ...current, ...schedulePatch(current, schedule) }] })
-        }}
-      />
-      {task.schedule && (
-        <label className="schedule-link">
-          <input
-            type="checkbox"
-            checked={!!task.dueLinked}
-            disabled={disabled}
-            onChange={(event) =>
-              updateTask(
-                task,
-                event.target.checked
-                  ? { dueLinked: true, dueDate: null, dueTime: null }
-                  : { dueLinked: false, dueDate: effectiveDueDate(task) },
-              )
-            }
-          />
-          Due day follows schedule
-        </label>
-      )}
-      <h3 className="mobile-task-heading">Reminders</h3>
-      <TaskReminders task={task} disabled={disabled} />
       <label className="mobile-task-heading" htmlFor="mobile-task-description">
-        Description
+        Notes
       </label>
       <textarea
         id="mobile-task-description"
@@ -1139,28 +1159,11 @@ function TaskFields({
       />
       <MentionedIn taskId={task.id} notes={notes} onOpenNote={onOpenNote} />
       <p className="mobile-detail-footer">
-        Created {when(task.created)} · Edited {when(task.updated)}
+        Created {stamp(task.created)} · Edited {stamp(task.updated)}
       </p>
     </>
   )
 }
-const statusDot = (task: Task) =>
-  task.status === 'doing' ? 'active' : task.status === 'todo' ? 'planned' : task.status
-function dueLabel(task: Task) {
-  const days = daysBetween(today(), effectiveDueDate(task)!)
-  const when =
-    days === 0
-      ? 'today'
-      : days === 1
-        ? 'tomorrow'
-        : days > 0
-          ? `in ${days} days`
-          : `${-days} ${days === -1 ? 'day' : 'days'} late`
-  return task.status === 'done' || task.status === 'cancelled'
-    ? formatDate(effectiveDueDate(task)!)
-    : `${formatDate(effectiveDueDate(task)!)} · ${when}`
-}
-
 function Choice({
   selected,
   disabled,
@@ -1273,7 +1276,7 @@ export const projectSheetTitle = (sheet: ProjectSheet, project?: Project, task?:
     'task-status': 'Status',
     'task-priority': 'Priority',
     'task-project': 'Move to project',
-    'task-dates': 'Dates',
+    'task-when': whenTitles[sheet.kind === 'task-when' ? sheet.view : 'main'],
   })[sheet.kind]
 
 /** The contents of a project or task bottom sheet. */
@@ -1314,6 +1317,7 @@ export function ProjectSheetBody({
       case 'project-actions':
         return (
           <>
+            {project.description && <p className="mobile-sheet-note">{project.description}</p>}
             <button disabled={disabled} onClick={() => onEditProject(project)}>
               <Pencil aria-hidden="true" />
               Edit project
@@ -1324,6 +1328,7 @@ export function ProjectSheetBody({
             >
               <CircleCheck aria-hidden="true" />
               Status
+              <span className="mobile-sheet-value">{projectStatusLabel(project.status)}</span>
             </button>
             <button
               disabled={disabled}
@@ -1331,6 +1336,7 @@ export function ProjectSheetBody({
             >
               <Calendar aria-hidden="true" />
               Dates
+              <span className="mobile-sheet-value">{formatRange(project.startDate, project.endDate) || 'None'}</span>
             </button>
             <button
               disabled={disabled}
@@ -1338,6 +1344,7 @@ export function ProjectSheetBody({
             >
               <NotebookIcon aria-hidden="true" />
               Notebook
+              <span className="mobile-sheet-value">{notebook?.name ?? 'None'}</span>
             </button>
             <button className="danger" disabled={disabled} onClick={() => onDeleteProject(project)}>
               <Trash2 aria-hidden="true" />
@@ -1436,9 +1443,9 @@ export function ProjectSheetBody({
             <Flag aria-hidden="true" />
             Priority
           </button>
-          <button disabled={disabled} onClick={() => onSheet({ kind: 'task-dates', id: task.id })}>
+          <button disabled={disabled} onClick={() => onSheet({ kind: 'task-when', id: task.id, view: 'main' })}>
             <Calendar aria-hidden="true" />
-            Dates
+            Date & time
           </button>
           <button
             disabled={disabled}
@@ -1493,7 +1500,7 @@ export function ProjectSheetBody({
     case 'task-status':
       return (
         <>
-          {taskStatuses.map((status) => (
+          {taskStatusSteps.map((status) => (
             <Choice
               key={status.id}
               selected={task.status === status.id}
@@ -1503,6 +1510,7 @@ export function ProjectSheetBody({
                 onClose()
               }}
             >
+              <span className={`status-menu-ring is-${status.id}`} aria-hidden="true" />
               {status.label}
             </Choice>
           ))}
@@ -1557,22 +1565,13 @@ export function ProjectSheetBody({
             ))}
         </>
       )
-    case 'task-dates':
+    case 'task-when':
       return (
-        <DateFields
+        <WhenSheet
+          task={task}
+          view={sheet.view}
           disabled={disabled}
-          fields={[
-            {
-              label: 'Due',
-              value: effectiveDueDate(task),
-              set: (dueDate) => updateTask(task, { dueDate }),
-            },
-            {
-              label: 'Start',
-              value: task.startDate,
-              set: (startDate) => updateTask(task, { startDate }),
-            },
-          ]}
+          onView={(view) => onSheet({ kind: 'task-when', id: task.id, view, inner: view !== 'main' })}
         />
       )
   }

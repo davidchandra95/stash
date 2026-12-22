@@ -16,6 +16,7 @@ import TaskPicker from './TaskPicker'
 import DrawingDialog from '../drawing/Dialog'
 import DesktopWritingToolbar from './DesktopWritingToolbar'
 import BlockHandle from './BlockHandle'
+import LinkPopover from './LinkPopover'
 import NumberingMenu from './NumberingMenu'
 import { contextPresentation, portablePresentation, samePresentation } from './editorPresentation'
 import { EditorContent, useEditorState, type Editor, type JSONContent } from '@tiptap/react'
@@ -23,6 +24,7 @@ import { useLayoutEffect } from 'react'
 import { SplitEditorContext, sessionEditor } from './noteEditorView'
 import { retainEditorView } from '../editor/lifecycle'
 import { setCursorSettings } from '../editor/cursor'
+import { setTypewriterScroll } from '../editor/typewriterScroll'
 import { runCommand } from '../editor/commands'
 import {
   Bold,
@@ -79,6 +81,9 @@ export default function NoteEditor({
     if (attributes?.spellcheck === spellcheck) return
     editor.setOptions({ editorProps: { ...props, attributes: { ...attributes, spellcheck } } })
   }, [editor, spellcheck])
+  useLayoutEffect(() => {
+    setTypewriterScroll(editor, !platform.mobile && !!appearance?.typewriterScroll)
+  }, [editor, appearance?.typewriterScroll])
   useLayoutEffect(() => {
     const dom = editor.view.dom
     const handle = (event: MouseEvent) => {
@@ -182,7 +187,11 @@ export default function NoteEditor({
     const dom = editor.view.dom
     const click = (event: MouseEvent) => {
       const href = (event.target as HTMLElement).closest('a[href]')?.getAttribute('href')
-      if (platform.mobile && href && /^(https?:|mailto:)/i.test(href)) {
+      if (
+        href &&
+        /^(https?:|mailto:)/i.test(href) &&
+        (platform.mobile || event.metaKey || event.ctrlKey || readOnly)
+      ) {
         event.preventDefault()
         event.stopImmediatePropagation()
         void openExternalUrl(href).catch((error) =>
@@ -219,7 +228,7 @@ export default function NoteEditor({
     }
     dom.addEventListener('click', click, true)
     return () => dom.removeEventListener('click', click, true)
-  }, [editor, note.id, note.source, noteLinks])
+  }, [editor, note.id, note.source, noteLinks, readOnly])
   useLayoutEffect(() => {
     setNoteLinkContext(editor, noteLinks)
   }, [editor, noteLinks])
@@ -244,6 +253,9 @@ export default function NoteEditor({
     cursorSettings.cursorSmoothCaretAnimation,
     editor,
   ])
+  useLayoutEffect(() => {
+    setTypewriterScroll(editor, !platform.mobile && !!appearance?.typewriterScroll)
+  }, [editor, appearance?.typewriterScroll])
   useLayoutEffect(() => {
     const dom = editor.view.dom
     return () => {
@@ -281,6 +293,7 @@ const EditorSurface = memo(function EditorSurface({
   return (
     <>
       <EditorContent editor={editor} className="editor-body" />
+      {!platform.mobile && <LinkPopover editor={editor} readOnly={readOnly} linked={linked} />}
       {!platform.mobile && !readOnly && <BlockHandle editor={editor} />}
       {!readOnly && <NumberingMenu editor={editor} />}
       <DatePicker editor={editor} readOnly={readOnly} appearance={appearance} />

@@ -1,6 +1,6 @@
 # Habits
 
-Habits are routines you check off once a day, each day with an optional note, such as "Read book ABC, chapter 6". They live in the Projects sidebar (Habits, after Calendar) on desktop and in the Android drawer.
+Habits are routines you check off once a day, each day with an optional note, such as "Read book ABC, chapter 6". They live in the Projects sidebar (Habits, after Calendar) on desktop and in the Habits tab on Android.
 
 ## Checking in
 

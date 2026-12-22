@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { useLayoutEffect, useRef, type CSSProperties } from 'react'
 import AppTooltip from '../components/AppTooltip'
 import { notebookColorValue } from '../notebookColors'
 import ProjectRing from './ProjectRing'
@@ -36,8 +36,18 @@ export default function ProjectsTimeline({
   )
   const todayAt = range ? timelinePosition(range, current) : 0
 
+  // A phone scrolls the months sideways, so it opens with today in the middle of them.
+  const scroller = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const box = scroller.current
+    const track = box?.querySelector<HTMLElement>('.timeline-track')
+    if (!box || !track || box.scrollWidth <= box.clientWidth) return
+    const visible = box.clientWidth - track.offsetLeft
+    box.scrollLeft = todayAt * track.offsetWidth - visible / 2
+  }, [])
+
   return (
-    <div className="timeline">
+    <div className="timeline" ref={scroller}>
       {range && (
         <div className="timeline-grid" role="list" aria-label="Project timeline">
           <div className="timeline-row timeline-header" aria-hidden="true">

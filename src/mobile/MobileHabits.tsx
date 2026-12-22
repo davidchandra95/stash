@@ -1,13 +1,13 @@
+import type { Ref } from 'react'
 import { addDays } from '../projects/schedule'
 import { formatDate, today } from '../projects/model'
-import { Archive, ArchiveRestore, Flame, Trash2 } from '../icons'
+import { Archive, ArchiveRestore, Trash2 } from '../icons'
 import { deleteHabit, setHabitArchived } from '../habits/actions'
 import { HabitBody } from '../habits/HabitDetail'
-import { HabitDay, habitColor } from '../habits/HabitParts'
+import { HabitDay, formatDay, habitColor } from '../habits/HabitParts'
 import {
   checkinId,
   formatFrequency,
-  formatStreak,
   habitStats,
   isDue,
   liveHabits,
@@ -15,20 +15,30 @@ import {
   weekdayOf,
   type Habit,
   type HabitCheckin,
+  type HabitStats,
 } from '../habits/model'
 
 type Notify = (notice: { message: string; undo?: () => void }) => void
 
-/** Android's Habits page: each habit with its last seven days, checked off by tapping. */
+const progress = (habit: Habit, stats: HabitStats) =>
+  habit.frequency.kind === 'weekly'
+    ? `${stats.thisWeek} of ${habit.frequency.times} this week`
+    : stats.current
+      ? `${stats.current}-day streak`
+      : 'No streak'
+
+/** Android's Habits page: one grid of the last seven days, any of them checked off by tapping. */
 export function MobileHabitList({
   habits,
   checkins,
   disabled,
+  scrollRef,
   onOpen,
 }: {
   habits: Habit[]
   checkins: HabitCheckin[]
   disabled: boolean
+  scrollRef: Ref<HTMLDivElement>
   onOpen: (id: string) => void
 }) {
   const current = today()
@@ -37,48 +47,58 @@ export function MobileHabitList({
   const live = liveHabits(habits)
   const active = live.filter((h) => h.archivedAt === null)
   const archived = live.filter((h) => h.archivedAt !== null)
-  const card = (habit: Habit) => {
-    const stats = habitStats(habit, checkins, current)
-    return (
-      <li key={habit.id} className="mobile-habit" style={habitColor(habit)}>
-        <button className="mobile-habit-name" onClick={() => onOpen(habit.id)}>
-          <span className="habit-dot" aria-hidden="true" />
-          <span className="mobile-habit-title">{habit.name}</span>
-          <span className="mobile-habit-meta">
-            {formatFrequency(habit.frequency)}
-            <span className={`habit-streak${stats.current ? ' is-active' : ''}`} aria-label={`Current streak: ${formatStreak(stats)}`}>
-              <Flame aria-hidden="true" />
-              {formatStreak(stats)}
-            </span>
-          </span>
-        </button>
-        <div className="mobile-habit-days" role="group" aria-label={`${habit.name}, last seven days`}>
-          {days.map((date) => (
-            <div key={date} className="mobile-habit-day">
-              <span aria-hidden="true">{weekdayLabel(weekdayOf(date)).slice(0, 1)}</span>
-              <HabitDay
-                habit={habit}
-                date={date}
-                checkin={byId.get(checkinId(habit.id, date))}
-                due={isDue(habit, date)}
-                disabled={disabled || habit.archivedAt !== null}
-              />
-            </div>
-          ))}
-        </div>
-      </li>
-    )
-  }
+  const row = (habit: Habit) => (
+    <li key={habit.id} className="mobile-habit" style={habitColor(habit)}>
+      <button
+        className="mobile-habit-name"
+        aria-description={formatFrequency(habit.frequency)}
+        onClick={() => onOpen(habit.id)}
+      >
+        <span className="mobile-habit-title">{habit.name}</span>
+        <span className="mobile-habit-meta">
+          {progress(habit, habitStats(habit, checkins, current))}
+        </span>
+      </button>
+      {days.map((date) => (
+        <HabitDay
+          key={date}
+          habit={habit}
+          date={date}
+          checkin={byId.get(checkinId(habit.id, date))}
+          due={isDue(habit, date)}
+          disabled={disabled || habit.archivedAt !== null}
+        />
+      ))}
+    </li>
+  )
   return (
-    <div className="mobile-project-scroll mobile-habits">
+    <div className="mobile-project-scroll mobile-habits" ref={scrollRef}>
       {!live.length && (
         <p className="mobile-empty">Track something you want to do regularly, and note how each day went.</p>
       )}
-      <ul className="mobile-habit-list">{active.map(card)}</ul>
+      {active.length > 0 && (
+        <div className="mobile-habit-week">
+          <div className="mobile-habit mobile-habit-head">
+            <span />
+            {days.map((date) => (
+              <span
+                key={date}
+                className={date === current ? 'is-today' : undefined}
+                aria-label={formatDay(date)}
+                role="img"
+              >
+                {date === current ? 'Today' : weekdayLabel(weekdayOf(date)).slice(0, 1)}
+                <b>{Number(date.slice(-2))}</b>
+              </span>
+            ))}
+          </div>
+          <ul className="mobile-habit-list">{active.map(row)}</ul>
+        </div>
+      )}
       {archived.length > 0 && (
         <>
           <h3 className="mobile-task-heading">Archived</h3>
-          <ul className="mobile-habit-list is-archived">{archived.map(card)}</ul>
+          <ul className="mobile-habit-list is-archived">{archived.map(row)}</ul>
         </>
       )}
     </div>

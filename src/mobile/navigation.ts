@@ -26,7 +26,10 @@ export type MobileRoute =
   /** Tasks from every project, by due date. */
   | { kind: 'tasks'; view: TaskDateView; scroll: number }
   | { kind: 'pdf'; id: string; target?: PdfNavigation }
-export type MobileNavigation = { routes: MobileRoute[] }
+export type MobileTab = 'notes' | 'tasks' | 'calendar' | 'habits'
+/** Each bottom tab keeps its own stack, so switching tabs doesn't lose a place. */
+export type MobileNavigation = { tab: MobileTab; stacks: Record<MobileTab, MobileRoute[]> }
+export const currentRoutes = (state: MobileNavigation) => state.stacks[state.tab]
 /** Done starts collapsed, as on desktop. */
 export const projectRoute = (id: string): MobileRoute => ({
   kind: 'project',
@@ -34,38 +37,81 @@ export const projectRoute = (id: string): MobileRoute => ({
   scroll: 0,
   collapsed: ['done'],
 })
+const listRoute = (view: View): MobileRoute => ({
+  kind: 'list',
+  view,
+  query: '',
+  scroll: 0,
+  sortTitle: false,
+})
+/** The page each tab starts on. */
+const firstPage: Record<MobileTab, () => MobileRoute> = {
+  notes: () => listRoute('all'),
+  tasks: () => ({ kind: 'tasks', view: 'today', scroll: 0 }),
+  calendar: () => ({ kind: 'calendar' }),
+  habits: () => ({ kind: 'habits', scroll: 0 }),
+}
 export const initialNavigation = (): MobileNavigation => ({
-  routes: [{ kind: 'list', view: 'all', query: '', scroll: 0, sortTitle: false }],
+  tab: 'notes',
+  stacks: {
+    notes: [firstPage.notes()],
+    tasks: [firstPage.tasks()],
+    calendar: [firstPage.calendar()],
+    habits: [firstPage.habits()],
+  },
 })
 export type NavigationAction =
-  | { type: 'push'; route: MobileRoute }
+  /** On top of the current tab, so Back returns here; `tab` opens it in another one instead. */
+  | { type: 'push'; route: MobileRoute; tab?: MobileTab }
   | { type: 'back' }
   | { type: 'replace'; route: MobileRoute }
+  /** Another tab opens where it was left. The current one returns to its list, then its first page. */
+  | { type: 'tab'; tab: MobileTab }
+  /** A notes view, notebook or tag as the Notes tab's list. */
   | { type: 'library'; view: View }
-  /** From the drawer: the project list, with a project on top so Back walks to the list. */
-  | { type: 'projects'; project?: string; tasks?: TaskDateView }
+  /** A smart list, tag, filter or the Inbox as the Tasks tab's list. */
+  | { type: 'tasks'; view: TaskDateView | 'inbox' }
+  /** A project, or the project list, over the Tasks tab's list. */
+  | { type: 'projects'; project?: string }
 export function mobileNavigation(
   state: MobileNavigation,
   action: NavigationAction,
 ): MobileNavigation {
+  const routes = currentRoutes(state)
+  const show = (tab: MobileTab, stack: MobileRoute[]): MobileNavigation => ({
+    tab,
+    stacks: { ...state.stacks, [tab]: stack },
+  })
   switch (action.type) {
-    case 'push':
-      return { routes: [...state.routes, action.route] }
+    case 'push': {
+      const tab = action.tab ?? state.tab
+      const stack = state.stacks[tab]
+      const top = stack.at(-1)!
+      // A reminder for the task already on top shouldn't stack a second copy.
+      if (action.tab && top.kind === 'task' && action.route.kind === 'task' && top.id === action.route.id)
+        return { ...state, tab }
+      return show(tab, [...stack, action.route])
+    }
     case 'back':
-      return state.routes.length > 1 ? { routes: state.routes.slice(0, -1) } : state
+      if (routes.length > 1) return show(state.tab, routes.slice(0, -1))
+      return state.tab === 'notes' ? state : { ...state, tab: 'notes' }
     case 'replace':
-      return { routes: [...state.routes.slice(0, -1), action.route] }
+      return show(state.tab, [...routes.slice(0, -1), action.route])
+    case 'tab':
+      if (action.tab !== state.tab) return { ...state, tab: action.tab }
+      return show(state.tab, [routes.length > 1 ? routes[0] : firstPage[state.tab]()])
     case 'library':
-      return {
-        routes: [{ kind: 'list', view: action.view, query: '', scroll: 0, sortTitle: false }],
-      }
+      return show('notes', [listRoute(action.view)])
+    case 'tasks':
+      return show('tasks', [
+        action.view === 'inbox'
+          ? projectRoute('inbox')
+          : { kind: 'tasks', view: action.view, scroll: 0 },
+      ])
     case 'projects':
-      return {
-        routes: [
-          { kind: 'projects', scroll: 0 },
-          ...(action.project ? [projectRoute(action.project)] : []),
-          ...(action.tasks ? [{ kind: 'tasks' as const, view: action.tasks, scroll: 0 }] : []),
-        ],
-      }
+      return show('tasks', [
+        state.stacks.tasks[0],
+        action.project ? projectRoute(action.project) : { kind: 'projects', scroll: 0 },
+      ])
   }
 }

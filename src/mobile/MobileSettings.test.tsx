@@ -166,6 +166,14 @@ it('switches the saved note list view and the navigation counts', async () => {
   expect(current).toEqual({ ...defaultAppearance, sidebarCounts: false })
 })
 
+it('puts task checkboxes on the right until Checkbox side is changed', async () => {
+  await render({ category: 'appearance' })
+  const side = control<HTMLSelectElement>('Checkbox side')!
+  expect(side.value).toBe('right')
+  await setValue(side, 'left', 'change')
+  expect(current).toEqual({ ...defaultAppearance, mobileCheckboxSide: 'left' })
+})
+
 it('updates list item spacing on mobile without changing other writing preferences', async () => {
   const initial = { ...defaultAppearance, lineSpacing: 1.8, paragraphSpacing: 12 }
   await render({ initial, category: 'editor' })

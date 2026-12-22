@@ -271,9 +271,16 @@
   margin: 0 auto;
   padding-top: 28px;
 }
+/* Split panes are narrower; keep a readable floor so narrow columns don't waste margin. */
+.editor-groups.is-split .note-article {
+  max-width: max(var(--writing-width), min(100%, 600px));
+}
 /* Only a companion note beside a PDF fills its pane; plain notes keep the writing width. */
 .pdf-workspace.paired .pdf-writing-pane .note-article {
   max-width: none;
+}
+.pdf-workspace.paired .pdf-writing-pane .note-width-ruler-wrap {
+  display: none;
 }
 
 .note-meta {
@@ -286,9 +293,73 @@
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
+.note-meta-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
 .note-save-status {
   margin-left: auto;
   color: var(--warning);
+}
+.note-meta-end .note-save-status {
+  margin-left: 0;
+}
+.note-width-ruler-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.note-width-readout {
+  color: var(--accent-text);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.note-width-ruler {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-right: -3px;
+  border-radius: var(--radius-sm);
+  color: var(--text-4);
+  opacity: 0.65;
+  cursor: ew-resize;
+  touch-action: none;
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease),
+    opacity var(--fast) var(--ease);
+}
+.note-width-ruler .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+.note-width-ruler:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--fill-1);
+  color: var(--text-2);
+  opacity: 1;
+}
+.note-width-ruler.is-dragging {
+  background: var(--accent-soft);
+  color: var(--accent);
+  opacity: 1;
+}
+.note-width-ruler:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+.note-width-guide {
+  position: fixed;
+  z-index: 900;
+  width: 0;
+  border-left: 2px dotted var(--accent);
+  opacity: 0.7;
+  pointer-events: none;
+  transform: translateX(-1px);
 }
 
 .note-title-wrap {
@@ -305,10 +376,16 @@
   font-weight: 700;
   letter-spacing: -0.015em;
   line-height: 1.25;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 .note-title {
   position: relative;
+  display: block;
+  min-height: 1.25em;
+  overflow: hidden;
   color: var(--text);
+  resize: none;
   outline: none;
 }
 .note-title::placeholder {
@@ -319,7 +396,6 @@
   inset: 0;
   overflow: hidden;
   color: transparent;
-  white-space: pre;
   pointer-events: none;
 }
 .note-title-highlights mark {
@@ -549,6 +625,14 @@
 .outline-row[data-visible] .outline-heading {
   color: var(--text);
 }
+.outline-row[data-active='true'] {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.outline-row[data-active='true'] .outline-heading {
+  color: var(--accent-text);
+  font-weight: var(--weight-medium);
+}
 .outline-disclosure {
   display: grid;
   flex: none;
@@ -702,4 +786,15 @@
 button.note-chip:hover:not(:disabled) {
   background: color-mix(in srgb, var(--chip-color, var(--text-3)) 22%, var(--bg-content));
   color: color-mix(in srgb, var(--chip-color, var(--text-3)) 78%, var(--text));
+}
+
+/* Focus mode dims secondary note metadata until hovered or focused. */
+.window.focus-mode .note-meta,
+.window.focus-mode .note-chips {
+  opacity: 0.42;
+  transition: opacity var(--normal) var(--ease);
+}
+.window.focus-mode .note-meta:is(:hover, :focus-within),
+.window.focus-mode .note-chips:is(:hover, :focus-within) {
+  opacity: 1;
 }

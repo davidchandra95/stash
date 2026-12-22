@@ -257,6 +257,54 @@ export function moveBlock(editor: Editor, block: Block, target: number, intoList
   return true
 }
 
+/**
+ * Moves the current top-level block or list item one position up or down among its siblings,
+ * keeping the caret at the same relative offset inside the block.
+ */
+export function moveBlockByStep(editor: Editor, direction: -1 | 1): boolean {
+  if (!editor.isEditable) return false
+  const { state } = editor
+  const { selection } = state
+  const block = blockAt(state.doc, selection.from)
+  if (!block) return false
+  const blockEnd = block.pos + block.node.nodeSize
+  if (selection.to > blockEnd) return false
+
+  const $blockPos = state.doc.resolve(block.pos)
+  const parent = $blockPos.parent
+  const index = $blockPos.index()
+  const targetIndex = index + direction
+  if (targetIndex < 0 || targetIndex >= parent.childCount) return true
+
+  const anchorOffset = selection.anchor - block.pos
+  const headOffset = selection.head - block.pos
+  const sibling = parent.child(targetIndex)
+  const tr = state.tr
+  let newBlockPos: number
+
+  if (direction === -1) {
+    newBlockPos = block.pos - sibling.nodeSize
+    tr.delete(block.pos, blockEnd)
+    tr.insert(newBlockPos, block.node)
+  } else {
+    newBlockPos = block.pos + sibling.nodeSize
+    tr.delete(block.pos, blockEnd)
+    tr.insert(newBlockPos, block.node)
+  }
+
+  const minPos = newBlockPos + 1
+  const maxPos = Math.max(minPos, newBlockPos + block.node.nodeSize - 1)
+  const clamp = (pos: number) => Math.max(minPos, Math.min(maxPos, pos))
+  const nextSelection = TextSelection.between(
+    tr.doc.resolve(clamp(newBlockPos + anchorOffset)),
+    tr.doc.resolve(clamp(newBlockPos + headOffset)),
+  )
+  editor.view.dispatch(
+    tr.setSelection(nextSelection).setMeta('skipTrailingNode', true).scrollIntoView(),
+  )
+  return true
+}
+
 /** Inserts a new block after this one and gives it the chosen type. */
 export function insertBlockBelow(editor: Editor, block: Block, id: string) {
   const { state } = editor

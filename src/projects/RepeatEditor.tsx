@@ -14,20 +14,42 @@ import {
 import { calendarDate } from './schedule'
 
 type Preset = 'none' | TaskRepeat['unit'] | 'custom'
-const units: { id: TaskRepeat['unit']; label: string }[] = [
+export const repeatUnits: { id: TaskRepeat['unit']; label: string }[] = [
   { id: 'day', label: 'days' },
   { id: 'week', label: 'weeks' },
   { id: 'month', label: 'months' },
   { id: 'year', label: 'years' },
 ]
-const ordinal = (day: number) => {
+export const ordinal = (day: number) => {
   const tens = day % 100
   const suffix = tens >= 11 && tens <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][day % 10] ?? 'th')
   return `${day}${suffix}`
 }
-const isPlain = (repeat: TaskRepeat, weekday: number) =>
+/** Whether a rule is one of the plain daily, weekly, monthly or yearly choices. */
+export const isPlainRepeat = (repeat: TaskRepeat, weekday: number) =>
   repeat.interval === 1 &&
   (!repeat.weekdays?.length || (repeat.weekdays.length === 1 && repeat.weekdays[0] === weekday))
+
+/** A rule for a unit; a weekly one from the schedule starts on the anchor's weekday. */
+export const repeatRule = (
+  anchor: string,
+  unit: TaskRepeat['unit'],
+  from: TaskRepeat['from'] = 'schedule',
+  interval = 1,
+): TaskRepeat => ({
+  unit,
+  interval,
+  from,
+  ...(unit === 'week' && from === 'schedule'
+    ? { weekdays: [calendarDate(anchor).dayOfWeek] }
+    : {}),
+})
+/** A repeat needs a date to come back to, so a dateless task starts today. */
+export const saveRepeat = (task: Task, next: TaskRepeat | null) =>
+  updateTask(
+    task,
+    next && !repeatAnchor(task) ? { repeat: next, dueDate: today() } : { repeat: next },
+  )
 
 /** Marks a repeating task in rows and cards. */
 export function RepeatMark({ repeat }: { repeat: TaskRepeat }) {
@@ -53,19 +75,13 @@ export default function RepeatEditor({ task, disabled }: { task: Task; disabled:
   useEffect(() => setCustom(false), [task.id])
   const preset: Preset = !repeat
     ? 'none'
-    : custom || !isPlain(repeat, date.dayOfWeek)
+    : custom || !isPlainRepeat(repeat, date.dayOfWeek)
       ? 'custom'
       : repeat.unit
   const fromSchedule = repeat?.from !== 'completion'
-  const set = (next: TaskRepeat | null) =>
-    // A repeat needs a date to come back to, so a dateless task starts today.
-    updateTask(task, next && !repeatAnchor(task) ? { repeat: next, dueDate: current } : { repeat: next })
-  const rule = (unit: TaskRepeat['unit'], from = repeat?.from ?? 'schedule', every = 1): TaskRepeat => ({
-    unit,
-    interval: every,
-    from,
-    ...(unit === 'week' && from === 'schedule' ? { weekdays: [date.dayOfWeek] } : {}),
-  })
+  const set = (next: TaskRepeat | null) => saveRepeat(task, next)
+  const rule = (unit: TaskRepeat['unit'], from = repeat?.from, every = 1) =>
+    repeatRule(anchor, unit, from, every)
   const toggleDay = (day: number) => {
     if (!repeat) return
     const days = repeat.weekdays ?? []
@@ -132,7 +148,7 @@ export default function RepeatEditor({ task, disabled }: { task: Task; disabled:
                 set(rule(event.target.value as TaskRepeat['unit'], repeat.from, repeat.interval))
               }
             >
-              {units.map((unit) => (
+              {repeatUnits.map((unit) => (
                 <option key={unit.id} value={unit.id}>
                   {unit.label}
                 </option>

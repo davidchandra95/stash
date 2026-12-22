@@ -134,9 +134,6 @@
     transform: translateX(0);
   }
 }
-.smart-task-date-inline-wrap {
-  display: contents;
-}
 .quick-add-overlay {
   background: rgb(0 0 0 / 0.08);
   -webkit-backdrop-filter: none;

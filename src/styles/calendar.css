@@ -905,26 +905,58 @@ html[data-platform='mobile'] .task-calendar {
     padding-inline: var(--space-4);
   }
 }
-html[data-platform='mobile'] .calendar-toolbar {
-  padding: var(--space-4);
-  gap: var(--space-2);
+/* The phone's Day view: the week as a strip that replaces the single day's own heading. */
+html[data-platform='mobile'] .mobile-calendar-week {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--line);
 }
-html[data-platform='mobile'] .calendar-toolbar > h1,
-html[data-platform='mobile'] .calendar-toolbar > svg {
+.mobile-calendar-week > button {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1px;
+  min-height: 52px;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 14px;
+}
+.mobile-calendar-week b {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.mobile-calendar-week > .is-today,
+.mobile-calendar-week > .is-today b {
+  color: var(--accent-text);
+}
+.mobile-calendar-week > button[aria-pressed='true'] b {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.mobile-calendar-week > button:active b {
+  background: var(--fill-2);
+}
+html[data-platform='mobile'] .is-single-day .calendar-day-headings {
   display: none;
 }
-html[data-platform='mobile'] .calendar-range {
-  flex-basis: 100%;
-  text-align: center;
-  order: -1;
-}
-html[data-platform='mobile'] .calendar-navigation {
-  margin-right: auto;
-  order: 0;
-}
-html[data-platform='mobile'] .calendar-toolbar .btn,
-html[data-platform='mobile'] .calendar-toolbar .field {
-  min-height: var(--target);
+@media (max-height: 480px) {
+  .mobile-calendar-week > button {
+    grid-auto-flow: column;
+    justify-content: center;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 36px;
+  }
 }
 html[data-platform='mobile'] .calendar-options label {
   min-height: var(--target);
@@ -948,6 +980,112 @@ html[data-platform='mobile'] .calendar-item-open {
 }
 html[data-platform='mobile'] .calendar-item {
   min-height: var(--target);
+}
+/* All-day bars are one line, so the box centers beside it. */
+html[data-platform='mobile'] .calendar-item:not(.is-timed) .calendar-complete {
+  align-items: center;
+}
+html[data-platform='mobile'] .task-calendar:not(.is-single-day) .calendar-item .calendar-complete {
+  min-width: 32px;
+}
+/* Columns of several days are too narrow for a 44px box and a readable name, so the name takes
+   the whole block over two lines. Tapping it opens the task, which has the box. */
+@media (max-width: 899px) {
+  html[data-platform='mobile'] .task-calendar:not(.is-single-day) .calendar-item .calendar-complete {
+    display: none;
+  }
+  html[data-platform='mobile'] .task-calendar:not(.is-single-day) .calendar-item-open strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  /* No room for the flag or time: an outlined block is a due date, and its name takes the color. */
+  html[data-platform='mobile'] .calendar-board-week :is(.calendar-due-flag, small) {
+    display: none;
+  }
+  html[data-platform='mobile'] .calendar-board-week .calendar-item.is-late strong {
+    color: var(--danger);
+  }
+  html[data-platform='mobile'] .calendar-board-week .calendar-item.is-soon strong {
+    color: var(--warning);
+  }
+}
+/* Month and Multi-Week fit all seven days across. The whole day opens it, where + adds a task. */
+html[data-platform='mobile'] .calendar-board {
+  min-width: 0;
+}
+html[data-platform='mobile'] .calendar-board-cell .calendar-all-day-add {
+  display: none;
+}
+html[data-platform='mobile'] .calendar-board-cell {
+  overflow: hidden;
+}
+/* Larger than any day; the cell clips it. */
+html[data-platform='mobile'] .calendar-board-day::after {
+  content: '';
+  position: absolute;
+  top: calc(var(--space-1) * -1);
+  left: calc(var(--space-1) * -1);
+  width: 100vw;
+  height: 200vh;
+}
+html[data-platform='mobile'] .calendar-board-week .calendar-item,
+html[data-platform='mobile'] .calendar-board-week .calendar-item-open {
+  min-height: 32px;
+}
+@media (max-width: 639px) {
+  html[data-platform='mobile'] .calendar-board-week .calendar-item {
+    margin-inline: 1px;
+  }
+  html[data-platform='mobile'] .calendar-board-week .calendar-item-open {
+    padding-inline: 3px;
+  }
+}
+/* Agenda rows match the task rows: name first, then when and where, with the box on the chosen side. */
+html[data-platform='mobile'] .calendar-agenda {
+  padding-inline: 0;
+}
+html[data-platform='mobile'] .calendar-agenda h2 {
+  margin-inline: var(--space-6);
+  margin-bottom: 0;
+}
+html[data-platform='mobile'] .calendar-agenda-row {
+  position: relative;
+  border-radius: 0;
+}
+html[data-platform='mobile'] .calendar-agenda-row .calendar-complete {
+  align-items: center;
+  width: 50px;
+}
+html[data-platform='mobile'] .calendar-agenda-row .task-check {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+}
+html[data-platform='mobile'] [data-checkbox-side='right'] .calendar-agenda-row .calendar-complete {
+  order: 1;
+}
+html[data-platform='mobile'] .calendar-agenda-open {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1px var(--space-4);
+  min-height: 48px;
+  align-content: center;
+  padding: var(--space-3) 0;
+}
+html[data-platform='mobile'] [data-checkbox-side='right'] .calendar-agenda-open {
+  padding-inline-start: var(--space-6);
+}
+html[data-platform='mobile'] .calendar-agenda-open strong {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  font-size: var(--text-md);
+}
+/* The line below says "Due" already. */
+html[data-platform='mobile'] .calendar-agenda-open .calendar-due-flag {
+  display: none;
 }
 html[data-platform='mobile'] .calendar-slot {
   touch-action: pan-x pan-y;
@@ -1090,9 +1228,6 @@ html[data-platform='mobile'] .calendar-draft {
   flex: 1;
 }
 @media (max-height: 400px) {
-  html[data-platform='mobile'] .calendar-range {
-    flex-basis: auto;
-  }
   html[data-platform='mobile'] .calendar-zone {
     display: none;
   }
@@ -1161,30 +1296,11 @@ html[data-platform='mobile'] .calendar-draft {
 .calendar-zone {
   align-items: center;
 }
-html[data-platform='mobile'] .calendar-range {
-  flex-basis: auto;
-  order: 0;
-}
-html[data-platform='mobile'] .calendar-tools {
-  display: flex;
-  flex-basis: 100%;
-  gap: var(--space-2);
-}
-html[data-platform='mobile'] .calendar-tools > .btn {
-  flex: 1;
-  padding-inline: var(--space-4);
-}
 html[data-platform='mobile'] .calendar-zone .btn {
   min-height: var(--target);
 }
 @media (max-height: 400px) {
-  html[data-platform='mobile'] .calendar-tools {
-    flex-basis: auto;
-  }
-  html[data-platform='mobile'] .calendar-tools > .btn {
-    flex: none;
-  }
-}
+    }
 
 .calendar-draft-window {
   width: min(360px, calc(100vw - 32px));

@@ -255,6 +255,7 @@ it('toggles switches with role=switch and aria-checked, changing one preference 
 
   await category('Editor')
   expect(switches()).toEqual([
+    'Typewriter scrolling',
     'Always show formatting toolbar',
     'Check spelling',
     'Smooth caret animation',

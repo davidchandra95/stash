@@ -193,11 +193,42 @@ export const CodeBlock = CodeBlockLowlight.extend({
       const diagram = isMermaid(node.attrs.language)
       const pre = document.createElement('pre')
       const code = document.createElement('code')
-      pre.append(code)
+      const actions = document.createElement('div')
+      actions.className = 'code-block-actions'
+      actions.contentEditable = 'false'
+      const langBadge = document.createElement('span')
+      langBadge.className = 'code-block-lang'
+      const copyBtn = document.createElement('button')
+      copyBtn.type = 'button'
+      copyBtn.className = 'code-block-copy'
+      copyBtn.setAttribute('aria-label', 'Copy code')
+      copyBtn.textContent = 'Copy'
+      let copyTimer: ReturnType<typeof setTimeout> | undefined
+      const onCopy = (event: MouseEvent) => {
+        event.preventDefault()
+        event.stopPropagation()
+        const text = current.textContent
+        const markCopied = () => {
+          copyBtn.textContent = 'Copied'
+          copyBtn.dataset.copied = 'true'
+          clearTimeout(copyTimer)
+          copyTimer = setTimeout(() => {
+            copyBtn.textContent = 'Copy'
+            delete copyBtn.dataset.copied
+          }, 1500)
+        }
+        const clip = navigator.clipboard
+        if (clip?.writeText) void clip.writeText(text).then(markCopied, () => {})
+      }
+      copyBtn.addEventListener('click', onCopy)
+      actions.append(langBadge, copyBtn)
+      pre.append(code, actions)
+
       const languageClass = () => {
-        code.className = current.attrs.language
-          ? `${this.options.languageClassPrefix}${current.attrs.language}`
-          : ''
+        const lang = typeof current.attrs.language === 'string' ? current.attrs.language.trim() : ''
+        code.className = lang ? `${this.options.languageClassPrefix}${lang}` : ''
+        langBadge.textContent = lang && lang.toLowerCase() !== 'plaintext' ? lang : ''
+        langBadge.hidden = !langBadge.textContent
       }
       languageClass()
       if (!diagram)
@@ -209,6 +240,16 @@ export const CodeBlock = CodeBlockLowlight.extend({
             current = next
             languageClass()
             return true
+          },
+          stopEvent(event) {
+            return event.target instanceof Node && actions.contains(event.target)
+          },
+          ignoreMutation(mutation) {
+            return mutation.type !== 'selection' && actions.contains(mutation.target)
+          },
+          destroy() {
+            clearTimeout(copyTimer)
+            copyBtn.removeEventListener('click', onCopy)
           },
         }
 
@@ -296,13 +337,21 @@ export const CodeBlock = CodeBlockLowlight.extend({
           if (changed) schedule()
           return true
         },
+        stopEvent(event) {
+          return event.target instanceof Node && actions.contains(event.target)
+        },
         ignoreMutation(mutation) {
-          return mutation.type !== 'selection' && preview.contains(mutation.target)
+          return (
+            mutation.type !== 'selection' &&
+            (preview.contains(mutation.target) || actions.contains(mutation.target))
+          )
         },
         destroy() {
           alive = false
           version++
           clearTimeout(timer)
+          clearTimeout(copyTimer)
+          copyBtn.removeEventListener('click', onCopy)
           observer.disconnect()
         },
       }

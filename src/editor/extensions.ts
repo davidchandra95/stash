@@ -40,12 +40,14 @@ import { BodyTags } from './bodyTags'
 import { Slash } from './slash'
 import { Clipboard } from './clipboard'
 import { CursorLayer } from './cursor'
+import { TypewriterScroll } from './typewriterScroll'
 import { SelectionHighlight } from './selectionHighlight'
 import { Drawing } from '../drawing/node'
 export const writingExtensions = [
   Drawing,
   KeyboardShortcuts,
   CursorLayer,
+  TypewriterScroll,
   SelectionHighlight,
   FindInNote,
   NavigationReveal,

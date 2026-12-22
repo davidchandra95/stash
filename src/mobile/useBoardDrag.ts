@@ -32,6 +32,7 @@ export interface BoardDrag {
 interface Latest {
   board: () => HTMLElement | null
   onDrop: (id: string, target: BoardTarget) => void
+  onHold?: (id: string) => void
 }
 interface Session {
   id: string
@@ -45,6 +46,8 @@ interface Session {
   startLeft: number
   startTop: number
   lifted: boolean
+  /** The finger has carried the card past the drift allowed during the hold. */
+  carried: boolean
   target: BoardTarget | null
   board: HTMLElement | null
   page: HTMLElement | null
@@ -154,7 +157,8 @@ function createDrag(latest: { current: Latest }, show: (position: Position) => v
     window.removeEventListener('touchmove', blockScroll)
     if (s.lifted) {
       swallowClick(s.el)
-      if (commit && s.target) latest.current.onDrop(s.id, s.target)
+      if (commit && s.touch && !s.carried) latest.current.onHold?.(s.id)
+      else if (commit && s.target) latest.current.onDrop(s.id, s.target)
     }
     show(null)
   }
@@ -173,6 +177,7 @@ function createDrag(latest: { current: Latest }, show: (position: Position) => v
       if (far < threshold) return
       lift()
     }
+    s.carried ||= Math.hypot(s.x - s.startX, s.y - s.startY) > drift
     event.preventDefault()
     measure()
   }
@@ -200,6 +205,7 @@ function createDrag(latest: { current: Latest }, show: (position: Position) => v
         startLeft: board?.scrollLeft ?? 0,
         startTop: el.closest<HTMLElement>('.mobile-project-scroll')?.scrollTop ?? 0,
         lifted: false,
+        carried: false,
         target: null,
         board,
         page: el.closest<HTMLElement>('.mobile-project-scroll'),
@@ -222,15 +228,16 @@ function createDrag(latest: { current: Latest }, show: (position: Position) => v
  * Drag cards between the board's columns. A touch lifts a card after a short hold (so the
  * board and page still scroll under a swipe); a mouse drags straight away. `board` returns the
  * element of `[data-column]` sections holding `[data-task-id]` cards; `onDrop` receives the card
- * and where it landed. The board and the page scroll under the finger near their edges.
+ * and where it landed. `onHold` receives a card that was held and let go without moving. The board and the page scroll under the finger near their edges.
  */
 export function useBoardDrag(
   board: () => HTMLElement | null,
   onDrop: (id: string, target: BoardTarget) => void,
+  onHold?: (id: string) => void,
 ): BoardDrag {
   const [position, setPosition] = useState<Position>(null)
-  const latest = useRef<Latest>({ board, onDrop })
-  latest.current = { board, onDrop }
+  const latest = useRef<Latest>({ board, onDrop, onHold })
+  latest.current = { board, onDrop, onHold }
   const drag = useRef<ReturnType<typeof createDrag> | null>(null)
   drag.current ??= createDrag(latest, setPosition)
   useEffect(() => {

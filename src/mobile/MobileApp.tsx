@@ -1,4 +1,4 @@
-import TaskCalendar from '../projects/TaskCalendar'
+import TaskCalendar, { savedCalendarDate } from '../projects/TaskCalendar'
 import { MobileHabitList, MobileHabitPage } from './MobileHabits'
 import MobileActivity from './MobileActivity'
 import HabitDialog from '../habits/HabitDialog'
@@ -44,6 +44,7 @@ import {
   ArrowDownWideNarrow,
   ArrowLeft,
   Book,
+  Columns2,
   CalendarDays,
   ChevronDown,
   ChevronRight,
@@ -55,7 +56,7 @@ import {
   ListChecks,
   ListFilter,
   ListTodo,
-  Menu,
+  Hash,
   MoreHorizontal,
   MoreVertical,
   BookPlus,
@@ -112,10 +113,12 @@ import { getEditor } from '../editor/session'
 import { followsFirstLine } from '../noteTitles'
 import { startAutoSync } from '../autoSync'
 import {
+  currentRoutes,
   initialNavigation,
   mobileNavigation,
   projectRoute,
   type MobileRoute,
+  type MobileTab,
   type TaskDateView,
   type SettingsCategory,
 } from './navigation'
@@ -151,6 +154,8 @@ import ProjectDialog from '../projects/ProjectDialog'
 import DeleteProjectDialog from '../projects/DeleteProjectDialog'
 import { taskLink } from '../editor/taskReferences'
 import {
+  AddTaskSheet,
+  addTaskDefaults,
   openCount,
   ProjectList,
   ProjectPage,
@@ -159,6 +164,7 @@ import {
   ProjectSheetBody,
   TaskDateList,
   TaskPage,
+  type AddTaskDefaults,
   type ProjectSheet,
 } from './MobileProjects'
 
@@ -177,7 +183,7 @@ const viewNames: Record<string, string> = {
   quickAccess: 'Quick Access',
   trash: 'Trash',
 }
-// The drawer mirrors the desktop sidebar's views and icons.
+// The same views and icons as the desktop sidebar.
 const viewIcons: Record<string, IconComponent> = {
   all: Files,
   today: CalendarDays,
@@ -196,14 +202,36 @@ const categoryNames = {
   notifications: 'Notifications',
   sync: 'Sync',
 }
+type BrowsePage = 'status' | 'tags' | 'pdfs' | 'filters'
+const browseTitles = { status: 'Status', tags: 'Tags', pdfs: 'PDFs', filters: 'Filters' }
+const tabs: { id: MobileTab; label: string; Icon: IconComponent }[] = [
+  { id: 'notes', label: 'Notes', Icon: FileText },
+  { id: 'tasks', label: 'Tasks', Icon: ListTodo },
+  { id: 'calendar', label: 'Calendar', Icon: CalendarDays },
+  { id: 'habits', label: 'Habits', Icon: Target },
+]
 type Overlay =
-  | { kind: 'drawer' | 'list-actions' }
+  | { kind: 'list-actions' }
+  /** Everything the page title opens: the tab's lists, with longer groups as pages inside. */
+  | { kind: 'browse'; tab: 'notes' | 'tasks'; page?: BrowsePage }
+  | { kind: 'add-task'; defaults: AddTaskDefaults }
   | { kind: 'note-actions' | 'organization' | 'information' | 'status'; id: string }
   | { kind: 'book-actions'; id: string }
   | { kind: 'filter-actions'; id: string }
   | ProjectSheet
 const isProjectSheet = (overlay: Overlay | null): overlay is ProjectSheet =>
   !!overlay && (overlay.kind.startsWith('project-') || overlay.kind.startsWith('task-'))
+
+/** Android parses only rgb() and hex; a tinted surface computes to a color() or oklab() value. */
+function plainColor(color: string) {
+  if (!color || /^(rgb|#)/.test(color)) return color
+  const context = document.createElement('canvas').getContext('2d')
+  if (!context) return color
+  context.fillStyle = color
+  context.fillRect(0, 0, 1, 1)
+  const [r, g, b] = context.getImageData(0, 0, 1, 1).data
+  return `rgb(${r}, ${g}, ${b})`
+}
 
 export default function MobileApp() {
   const state = useLibrary()
@@ -220,7 +248,8 @@ export default function MobileApp() {
   const [projectsLayout, setProjectsLayout] = useState<'list' | 'timeline'>('list')
   const [taskLayout, setTaskLayout] = useState<'list' | 'board'>('list')
   const [navigation, dispatch] = useReducer(mobileNavigation, undefined, initialNavigation)
-  const route = navigation.routes.at(-1)!
+  const routes = currentRoutes(navigation)
+  const route = routes.at(-1)!
   const [overlay, setOverlay] = useState<Overlay | null>(null)
   const [bookDialog, setBookDialog] = useState<{ parent?: Notebook; notebook?: Notebook } | null>(
     null,
@@ -238,7 +267,11 @@ export default function MobileApp() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
+  const [calendarHeader, setCalendarHeader] = useState<HTMLElement | null>(null)
   const keyboardVisible = useRef(false)
+  const [keyboardOpen, setKeyboardOpen] = useState(false)
+  /** The note body has the caret, so the formatting bar shows. */
+  const [writing, setWriting] = useState(false)
   const scroll = useRef<HTMLDivElement>(null)
   const titleInput = useRef<HTMLTextAreaElement>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -285,19 +318,38 @@ export default function MobileApp() {
     }
   }, [])
 
+  useEffect(() => {
+    const inside = (target: EventTarget | null) =>
+      target instanceof Element && !!target.closest('.tiptap, .writing-dock')
+    const enter = (event: FocusEvent) => setWriting(inside(event.target))
+    const leave = (event: FocusEvent) => setWriting(inside(event.relatedTarget))
+    document.addEventListener('focusin', enter)
+    document.addEventListener('focusout', leave)
+    return () => {
+      document.removeEventListener('focusin', enter)
+      document.removeEventListener('focusout', leave)
+    }
+  }, [])
+
   // Color mode and accent live on <html>, so sheets and dialogs share them.
   const dark = useDocumentTheme(appearance)
   useLayoutEffect(() => {
     document.documentElement.dataset.platform = 'mobile'
   }, [])
   useEffect(() => {
-    if (!isTauri() || !state.ready) return
+    if (!isTauri() || !state.ready || !root.current) return
     // The Android system bars match the content surface behind the app bar.
-    const background = getComputedStyle(document.documentElement)
-      .getPropertyValue('--bg-content')
-      .trim()
+    const background = plainColor(getComputedStyle(root.current).backgroundColor)
     void invoke('set_mobile_appearance', { dark, background }).catch((e) => setError(String(e)))
-  }, [state.ready, dark, appearance.colorMode])
+  }, [
+    state.ready,
+    dark,
+    appearance.colorMode,
+    appearance.interfaceTheme,
+    appearance.accent,
+    appearance.customAccent,
+    appearance.surfaceColor,
+  ])
   useEffect(() => {
     const viewport = window.visualViewport
     const update = () => {
@@ -324,7 +376,7 @@ export default function MobileApp() {
   useEffect(() => {
     if (note) void library.activate(note.id)
   }, [note?.id, state.syncGeneration])
-  const routeKey =
+  const pageKey =
     route.kind === 'note'
       ? `note:${route.id}`
       : route.kind === 'list'
@@ -341,6 +393,12 @@ export default function MobileApp() {
             : route.kind === 'tasks'
                 ? `tasks:${route.view}`
                 : `${route.kind}:${route.id}`
+  // Two tabs can show the same page; each keeps its own scroll.
+  const routeKey = `${navigation.tab}/${pageKey}`
+  // A note that goes away while focused sends no focusout.
+  useEffect(() => {
+    setWriting(!!document.activeElement?.closest('.tiptap, .writing-dock'))
+  }, [routeKey])
   const animateRows = useAnimatedItems(
     scroll,
     '[data-motion-key]',
@@ -438,16 +496,28 @@ export default function MobileApp() {
     })
   const openNote = (id: string) => push({ kind: 'note', id, scroll: 0 })
   const openTask = (id: string) => push({ kind: 'task', id, scroll: 0 })
-  useTaskReminders(projectData.ready, openTask)
+  useTaskReminders(projectData.ready, (id) =>
+    void perform(() => {
+      capture()
+      dispatch({ type: 'push', route: { kind: 'task', id, scroll: 0 }, tab: 'tasks' })
+    }),
+  )
+  const selectTab = (tab: MobileTab) =>
+    void perform(() => {
+      if (tab !== navigation.tab) capture()
+      else if (routes.length === 1 && scroll.current) scroll.current.scrollTop = 0
+      dispatch({ type: 'tab', tab })
+      setSearchOpen(false)
+    })
   const { unread: recentUnread } = useRecentReminders()
   const openProjects = (project?: string) =>
     void perform(() => {
       dispatch({ type: 'projects', project })
       setSearchOpen(false)
     })
-  const openTaskDates = (tasks: TaskDateView) =>
+  const openTaskList = (view: TaskDateView | 'inbox') =>
     void perform(() => {
-      dispatch({ type: 'projects', tasks })
+      dispatch({ type: 'tasks', view })
       setSearchOpen(false)
     })
   const taskViewRow = (view: TaskListView, icon: ReactNode, label = taskViewMeta(view).label) => {
@@ -457,7 +527,7 @@ export default function MobileApp() {
         key={view}
         className={selected ? 'selected' : ''}
         aria-current={selected ? 'page' : undefined}
-        onClick={() => openTaskDates(view)}
+        onClick={() => openTaskList(view)}
       >
         {icon}
         <span>{label}</span>
@@ -473,7 +543,7 @@ export default function MobileApp() {
         key={filter.id}
         className={selected ? 'selected' : ''}
         aria-current={selected ? 'page' : undefined}
-        onClick={() => openTaskDates(view)}
+        onClick={() => openTaskList(view)}
       >
         <ListFilter aria-hidden="true" />
         <span>{filter.name}</span>
@@ -486,7 +556,7 @@ export default function MobileApp() {
     const copy = copyFilter(filter, newId())
     saveTaskFilter(copy)
     setOverlay(null)
-    openTaskDates(filterView(copy))
+    openTaskList(filterView(copy))
   }
   const removeFilter = (filter: TaskFilter) => {
     setOverlay(null)
@@ -595,6 +665,30 @@ export default function MobileApp() {
     }
     return false
   }
+  /** Leaves a page inside a sheet for the sheet's first page; any other sheet closes. */
+  const overlayBack = () =>
+    setOverlay(
+      overlay?.kind === 'task-when' && overlay.inner
+        ? { kind: 'task-when', id: overlay.id, view: 'main' }
+        : overlay?.kind === 'browse' && overlay.page
+          ? { kind: 'browse', tab: overlay.tab }
+          : null,
+    )
+  const leavePage = () =>
+    void perform(async () => {
+      if (routes.length > 1 || navigation.tab !== 'notes') {
+        if (routes.length === 1) capture()
+        dispatch({ type: 'back' })
+      } else if (isTauri()) await invoke('mobile_background')
+    })
+  /** The bar's arrow leaves at once; Android Back closes the keyboard and find bar first. */
+  const arrowBack = () => {
+    if (blocked) return
+    closeKeyboard()
+    setFindOpen(false)
+    setContentsOpen(false)
+    leavePage()
+  }
   const back = () => {
     if (blocked) return
     if (closeKeyboard()) return
@@ -623,7 +717,7 @@ export default function MobileApp() {
       return
     }
     if (overlay) {
-      setOverlay(null)
+      overlayBack()
       return
     }
     // A sheet owned by a screen (the calendar's view menu and new-task draft) closes itself.
@@ -637,10 +731,7 @@ export default function MobileApp() {
       setContentsOpen(false)
       return
     }
-    void perform(async () => {
-      if (navigation.routes.length > 1) dispatch({ type: 'back' })
-      else if (isTauri()) await invoke('mobile_background')
-    })
+    leavePage()
   }
   const backRef = useRef(back)
   backRef.current = back
@@ -658,6 +749,10 @@ export default function MobileApp() {
       'keyboard',
       (event) => {
         keyboardVisible.current = event.visible
+        setKeyboardOpen(event.visible)
+        // Closing the keyboard leaves the caret in the note, but the typing is over. A hardware
+        // keyboard never opens this one, so it keeps the bar.
+        if (document.activeElement?.closest('.tiptap')) setWriting(event.visible)
       },
     )
     return () => {
@@ -692,9 +787,13 @@ export default function MobileApp() {
           : route.kind === 'activity'
             ? 'Activity'
           : route.kind === 'habit'
-            ? (habitData.habits.find((h) => h.id === route.id)?.name ?? 'Habit')
+            ? 'Habit'
           : route.kind === 'projects'
             ? 'Projects'
+            : route.kind === 'project'
+              ? projectData.ready
+                ? projectName(route.id, projectData.projects)
+                : ''
             : route.kind === 'tasks'
               ? isFilterView(route.view)
                 ? (filterOf(appearance.taskFilters, route.view)?.name ?? 'Filter')
@@ -702,6 +801,50 @@ export default function MobileApp() {
               : route.kind === 'pdf'
                 ? (routePdf?.name ?? 'PDF')
                 : ''
+  // A tab's own list names what it shows and opens the rest; pages above it have Back instead.
+  const browseTab =
+    routes.length === 1 && (navigation.tab === 'notes' || navigation.tab === 'tasks')
+      ? navigation.tab
+      : undefined
+  const showTabs = !['note', 'task', 'pdf'].includes(route.kind) && !keyboardOpen
+  const addTask = (defaults: AddTaskDefaults) => ({
+    label: 'Add task',
+    disabled: !projectData.ready,
+    run: () => {
+      setOverlay({ kind: 'add-task', defaults })
+      // Android shows the keyboard for a focused field only after a tap on it.
+      if (isTauri())
+        void invoke('set_mobile_keyboard', { visible: true }).catch((e) => setError(String(e)))
+    },
+  })
+  /** What the round + button makes on this page. */
+  const add = (() => {
+    switch (route.kind) {
+      case 'list':
+        return route.view === 'trash'
+          ? null
+          : { label: 'New note', disabled: false, run: () => newNote() }
+      case 'project': {
+        const project = projectData.projects.find((p) => p.id === route.id && p.deletedAt === null)
+        return project || route.id === 'inbox' ? addTask({ projectId: project?.id ?? null }) : null
+      }
+      case 'tasks': {
+        const defaults = addTaskDefaults(route.view, appearance.taskFilters)
+        return defaults && addTask(defaults)
+      }
+      case 'calendar':
+        return {
+          ...addTask({ projectId: null }),
+          run: () => addTask({ projectId: null, defaultDue: savedCalendarDate() }).run(),
+        }
+      case 'projects':
+        return { label: 'New project', disabled: false, run: () => setProjectDialog({}) }
+      case 'habits':
+        return { label: 'New habit', disabled: !habitData.ready, run: () => setHabitDialog({}) }
+      default:
+        return null
+    }
+  })()
   const routeTask =
     route.kind === 'task' ? projectData.tasks.find((t) => t.id === route.id) : undefined
   const variables = {
@@ -744,7 +887,7 @@ export default function MobileApp() {
     overlay?.kind === 'book-actions' ? notebooks.find((b) => b.id === overlay.id) : undefined
   const count = (view: View) =>
     (appearance.sidebarCounts && notes.filter((n) => matchesView(n, view)).length) || ''
-  const bookRow = (book: Notebook, drawer: boolean, depth = 0): ReactNode => (
+  const bookRow = (book: Notebook, browsing: boolean, depth = 0): ReactNode => (
     <div key={book.id}>
       <div
         className={`mobile-book-row ${route.kind === 'list' && route.view === `book:${book.id}` ? 'selected' : ''}`}
@@ -755,13 +898,13 @@ export default function MobileApp() {
           aria-current={
             route.kind === 'list' && route.view === `book:${book.id}` ? 'page' : undefined
           }
-          onClick={() => navigate(`book:${book.id}`, !drawer)}
+          onClick={() => navigate(`book:${book.id}`, !browsing)}
         >
           <NotebookIconGlyph icon={book.icon} color={book.color} />
           <span>{book.name}</span>
           <small className="count">{count(`book:${book.id}`)}</small>
         </button>
-        {drawer && notebooks.some((b) => b.parentId === book.id) && (
+        {browsing && notebooks.some((b) => b.parentId === book.id) && (
           <button
             className="icon-btn"
             aria-label={`${collapsed.has(book.id) ? 'Expand' : 'Collapse'} ${book.name}`}
@@ -785,7 +928,7 @@ export default function MobileApp() {
           <MoreHorizontal size={20} />
         </button>
       </div>
-      {drawer &&
+      {browsing &&
         !collapsed.has(book.id) &&
         notebooks.filter((b) => b.parentId === book.id).map((b) => bookRow(b, true, depth + 1))}
     </div>
@@ -807,6 +950,20 @@ export default function MobileApp() {
       </button>
     )
   }
+  const inboxOpen = route.kind === 'project' && route.id === 'inbox'
+  const noteTags = [...new Set(notes.filter((n) => !n.trashed).flatMap((n) => n.tags))].sort()
+  /** Opens a longer group as a page inside the browse sheet. */
+  const browseRow = (page: BrowsePage, icon: ReactNode, total = 0) => (
+    <button
+      onClick={() => {
+        if (overlay?.kind === 'browse') setOverlay({ ...overlay, page })
+      }}
+    >
+      {icon}
+      <span>{browseTitles[page]}</span>
+      {appearance.sidebarCounts && total > 0 && <small className="count">{total}</small>}
+    </button>
+  )
   const viewRow = (view: View, label: string, showCount = true) => {
     const Icon = viewIcons[view]
     const selected = route.kind === 'list' && route.view === view
@@ -892,7 +1049,14 @@ export default function MobileApp() {
     )
   return (
     <ShortcutContext.Provider value={appearance.shortcuts ?? {}}>
-      <div className="mobile-app" ref={root} style={variables}>
+      <div
+        className="mobile-app"
+        ref={root}
+        style={variables}
+        data-checkbox-side={appearance.mobileCheckboxSide}
+        data-tabs={showTabs || undefined}
+        data-writing={writing || undefined}
+      >
         <input
           ref={pdfInput}
           type="file"
@@ -904,130 +1068,144 @@ export default function MobileApp() {
             if (file) void importPdf(file)
           }}
         />
-        <header className={`mobile-header${route.kind === 'note' ? ' mobile-note-header' : ''}`}>
-          {route.kind !== 'note' &&
-          route.kind !== 'project' &&
-          route.kind !== 'tasks' &&
-          navigation.routes.length > 1 ? (
-            <button className="icon-btn" aria-label="Back" onClick={back}>
-              <ArrowLeft />
-            </button>
-          ) : (
-            <button
-              className="icon-btn"
-              aria-label="Open navigation"
-              onClick={() => setOverlay({ kind: 'drawer' })}
-            >
-              <Menu />
-            </button>
-          )}
-          {route.kind === 'project' && <span className="mobile-header-fill" />}
-          {route.kind === 'task' && (
-            <span className="mobile-header-context">
-              {routeTask && projectName(routeTask.projectId, projectData.projects)}
-            </span>
-          )}
-          {route.kind !== 'note' && route.kind !== 'project' && route.kind !== 'task' && (
-            <h1>
-              {headingNotebook && (
-                <NotebookIconGlyph
-                  className="mobile-heading-icon"
-                  icon={headingNotebook.icon}
-                  color={headingNotebook.color}
-                  size={18}
-                  aria-hidden={true}
-                />
-              )}
-              <span className="mobile-heading-title">{title || 'Stash'}</span>
-            </h1>
-          )}
-          {route.kind === 'list' && (
-            <button
-              className="icon-btn"
-              aria-label="Search notes"
-              aria-pressed={searchOpen || !!route.query}
-              onClick={() => setSearchOpen((v) => !v)}
-            >
-              <Search />
-            </button>
-          )}
-          {route.kind === 'habits' && (
-            <button
-              className="icon-btn"
-              aria-label="New habit"
-              disabled={blocked || !habitData.ready}
-              onClick={() => setHabitDialog({})}
-            >
-              <Plus aria-hidden="true" />
-            </button>
-          )}
-          {route.kind === 'habit' && (
-            <button
-              className="icon-btn"
-              aria-label="Edit habit"
-              disabled={blocked}
-              onClick={() => setHabitDialog({ habit: habitData.habits.find((h) => h.id === route.id) })}
-            >
-              <Pencil aria-hidden="true" />
-            </button>
-          )}
-          {route.kind === 'projects' && (
-            <button
-              className="icon-btn"
-              aria-label="New project"
-              disabled={blocked}
-              onClick={() => setProjectDialog({})}
-            >
-              <Plus aria-hidden="true" />
-            </button>
-          )}
-          {route.kind === 'project' && route.id !== 'inbox' && (
-            <button
-              className="icon-btn"
-              aria-label="Project actions"
-              disabled={blocked}
-              onClick={() => setOverlay({ kind: 'project-actions', id: route.id })}
-            >
-              <MoreHorizontal aria-hidden="true" />
-            </button>
-          )}
-          {route.kind === 'tasks' && isFilterView(route.view) && (
-            <button
-              className="icon-btn"
-              aria-label="Filter actions"
-              disabled={blocked || !filterOf(appearance.taskFilters, route.view)}
-              onClick={() => setOverlay({ kind: 'filter-actions', id: route.view.slice('filter:'.length) })}
-            >
-              <MoreHorizontal aria-hidden="true" />
-            </button>
-          )}
-          {route.kind === 'task' && (
-            <button
-              className="icon-btn"
-              aria-label="Task actions"
-              disabled={blocked || !routeTask || routeTask.deletedAt !== null}
-              onClick={() => setOverlay({ kind: 'task-actions', id: route.id })}
-            >
-              <MoreHorizontal aria-hidden="true" />
-            </button>
-          )}
-          {(route.kind === 'list' || route.kind === 'note') && (
-            <button
-              className="icon-btn"
-              aria-label={route.kind === 'note' ? 'Note actions' : 'Page actions'}
-              disabled={blocked}
-              onClick={() =>
-                setOverlay(
-                  route.kind === 'note'
-                    ? { kind: 'note-actions', id: route.id }
-                    : { kind: 'list-actions' },
-                )
-              }
-            >
-              {route.kind === 'note' ? <MoreVertical /> : <MoreHorizontal />}
-            </button>
-          )}
-        </header>
+        {route.kind === 'calendar' ? (
+          // The calendar fills its own bar.
+          <header key="calendar" className="mobile-header" ref={setCalendarHeader} />
+        ) : (
+          <header className={`mobile-header${route.kind === 'note' ? ' mobile-note-header' : ''}`}>
+            {routes.length > 1 && (
+              <button className="icon-btn" aria-label="Back" onClick={arrowBack}>
+                <ArrowLeft />
+              </button>
+            )}
+            {route.kind === 'task' && (
+              <span className="mobile-header-context">
+                {routeTask && routeTask.deletedAt === null && (
+                  <button
+                    aria-description="Move to another project"
+                    disabled={blocked}
+                    onClick={() => setOverlay({ kind: 'task-project', id: routeTask.id })}
+                  >
+                    <span className="truncate">
+                      {projectName(routeTask.projectId, projectData.projects)}
+                    </span>
+                    <ChevronDown aria-hidden="true" />
+                  </button>
+                )}
+              </span>
+            )}
+            {route.kind !== 'note' && route.kind !== 'task' && (
+              <h1>
+                {headingNotebook && (
+                  <NotebookIconGlyph
+                    className="mobile-heading-icon"
+                    icon={headingNotebook.icon}
+                    color={headingNotebook.color}
+                    size={18}
+                    aria-hidden={true}
+                  />
+                )}
+                {browseTab ? (
+                  <button
+                    className="mobile-title-button"
+                    aria-haspopup="dialog"
+                    aria-description="Choose what to show"
+                    onClick={() => setOverlay({ kind: 'browse', tab: browseTab })}
+                  >
+                    <span className="mobile-heading-title">{title || 'Stash'}</span>
+                    <ChevronDown aria-hidden="true" />
+                  </button>
+                ) : (
+                  <span className="mobile-heading-title">{title || 'Stash'}</span>
+                )}
+              </h1>
+            )}
+            {route.kind === 'list' && (
+              <button
+                className="icon-btn"
+                aria-label="Search notes"
+                aria-pressed={searchOpen || !!route.query}
+                onClick={() => setSearchOpen((v) => !v)}
+              >
+                <Search />
+              </button>
+            )}
+            {route.kind === 'habits' && (
+              <button
+                className="icon-btn"
+                aria-label="Activity"
+                onClick={() => push({ kind: 'activity' })}
+              >
+                <Activity aria-hidden="true" />
+              </button>
+            )}
+            {route.kind === 'habit' && (
+              <button
+                className="icon-btn"
+                aria-label="Edit habit"
+                disabled={blocked}
+                onClick={() => setHabitDialog({ habit: habitData.habits.find((h) => h.id === route.id) })}
+              >
+                <Pencil aria-hidden="true" />
+              </button>
+            )}
+            {route.kind === 'project' && (
+              <button
+                className="icon-btn"
+                aria-label={taskLayout === 'list' ? 'Show board' : 'Show list'}
+                onClick={() => setTaskLayout(taskLayout === 'list' ? 'board' : 'list')}
+              >
+                {taskLayout === 'list' ? <Columns2 aria-hidden="true" /> : <List aria-hidden="true" />}
+              </button>
+            )}
+            {route.kind === 'project' && route.id !== 'inbox' && (
+              <button
+                className="icon-btn"
+                aria-label="Project actions"
+                disabled={blocked}
+                onClick={() => setOverlay({ kind: 'project-actions', id: route.id })}
+              >
+                <MoreHorizontal aria-hidden="true" />
+              </button>
+            )}
+            {route.kind === 'tasks' && isFilterView(route.view) && (
+              <button
+                className="icon-btn"
+                aria-label="Filter actions"
+                disabled={blocked || !filterOf(appearance.taskFilters, route.view)}
+                onClick={() => setOverlay({ kind: 'filter-actions', id: route.view.slice('filter:'.length) })}
+              >
+                <MoreHorizontal aria-hidden="true" />
+              </button>
+            )}
+            {route.kind === 'task' && (
+              <button
+                className="icon-btn"
+                aria-label="Task actions"
+                disabled={blocked || !routeTask || routeTask.deletedAt !== null}
+                onClick={() => setOverlay({ kind: 'task-actions', id: route.id })}
+              >
+                <MoreHorizontal aria-hidden="true" />
+              </button>
+            )}
+            {(route.kind === 'list' || route.kind === 'note') && (
+              <button
+                className="icon-btn"
+                aria-label={route.kind === 'note' ? 'Note actions' : 'Page actions'}
+                disabled={blocked}
+                onClick={() =>
+                  setOverlay(
+                    route.kind === 'note'
+                      ? { kind: 'note-actions', id: route.id }
+                      : { kind: 'list-actions' },
+                  )
+                }
+              >
+                {route.kind === 'note' ? <MoreVertical /> : <MoreHorizontal />}
+              </button>
+            )}
+          </header>
+        )}
         {!overlay && saveFailure}
         {route.kind === 'list' && (
           <>
@@ -1072,7 +1250,7 @@ export default function MobileApp() {
                   initialOffset={route.scroll}
                   retainedIds={[overlay?.kind === 'note-actions' ? overlay.id : undefined]}
                   // Row heights from mobile.css; the notebook context shares the title line.
-                  estimatedSize={noteListMode === 'preview' ? 55 : 48}
+                  estimatedSize={noteListMode === 'preview' ? 54 : 44}
                   geometryKey={`${noteListMode}:${route.view}`}
                   renderRow={(n) => {
                     const context =
@@ -1144,26 +1322,28 @@ export default function MobileApp() {
               {!listNotes.length && (
                 <div className="mobile-empty">
                   <Feather aria-hidden="true" className="mobile-empty-icon" />
-                  <h2>{route.query ? 'No matching notes' : 'A little space for a new thought'}</h2>
-                  <p>
+                  <h2>
                     {route.query
-                      ? 'Try another search.'
-                      : 'Tap the pencil to write your first note.'}
-                  </p>
+                      ? 'No matching notes'
+                      : route.view === 'trash'
+                        ? 'Trash is empty'
+                        : route.view === 'all'
+                          ? 'A little space for a new thought'
+                          : 'No notes here'}
+                  </h2>
+                  {(route.query || route.view !== 'trash') && (
+                    <p>
+                      {route.query
+                        ? 'Try another search.'
+                        : route.view === 'all'
+                          ? 'Tap the plus to write your first note.'
+                          : 'Tap the plus to write one.'}
+                    </p>
+                  )}
                 </div>
               )}
               {state.preview && <p className="mobile-preview">Browser preview · session only</p>}
             </div>
-            {route.view !== 'trash' && (
-              <button
-                className="mobile-compose"
-                aria-label="New note"
-                disabled={blocked}
-                onClick={() => newNote()}
-              >
-                <Feather aria-hidden="true" />
-              </button>
-            )}
           </>
         )}
         {route.kind === 'note' && (
@@ -1268,6 +1448,7 @@ export default function MobileApp() {
             habits={habitData.habits}
             checkins={habitData.checkins}
             disabled={blocked}
+            scrollRef={scroll}
             onOpen={(id) => push({ kind: 'habit', id, scroll: 0 })}
           />
         )}
@@ -1304,6 +1485,7 @@ export default function MobileApp() {
             onSelect={(id) => { if (id) openTask(id) }}
             notify={setProjectNotice}
             mobile
+            mobileHeader={calendarHeader}
           />
         )}
         {route.kind === 'tasks' && (
@@ -1315,7 +1497,6 @@ export default function MobileApp() {
             appearance={appearance}
             disabled={blocked}
             scrollRef={scroll}
-            onAppearance={state.setAppearance}
             onOpenTask={openTask}
             onSheet={setOverlay}
           />
@@ -1372,15 +1553,11 @@ export default function MobileApp() {
             id={route.id}
             projects={projectData.projects}
             tasks={projectData.tasks}
-            notebooks={notebooks}
-            appearance={appearance}
             ready={projectData.ready}
             disabled={blocked}
             collapsed={route.collapsed}
             layout={taskLayout}
             scrollRef={scroll}
-            onAppearance={state.setAppearance}
-            onLayout={setTaskLayout}
             onCollapsed={(collapsed) =>
               dispatch({
                 type: 'replace',
@@ -1404,6 +1581,30 @@ export default function MobileApp() {
             onOpenNote={openNote}
             onSheet={setOverlay}
           />
+        )}
+        {add && (
+          <button
+            className="mobile-compose"
+            aria-label={add.label}
+            disabled={blocked || add.disabled}
+            onClick={add.run}
+          >
+            <Plus aria-hidden="true" />
+          </button>
+        )}
+        {showTabs && (
+          <nav className="mobile-tabs" aria-label="Main">
+            {tabs.map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                aria-current={navigation.tab === id ? 'page' : undefined}
+                onClick={() => selectTab(id)}
+              >
+                <Icon aria-hidden="true" />
+                {label}
+              </button>
+            ))}
+          </nav>
         )}
         {projectNotice && (
           <div className="notices">
@@ -1448,8 +1649,14 @@ export default function MobileApp() {
                     projectData.projects.find((p) => p.id === overlay.id),
                     projectData.tasks.find((t) => t.id === overlay.id),
                   )
-                : overlay.kind === 'drawer'
-                ? 'Stash'
+                : overlay.kind === 'browse'
+                  ? overlay.page
+                    ? browseTitles[overlay.page]
+                    : overlay.tab === 'notes'
+                      ? 'Notes'
+                      : 'Tasks'
+                : overlay.kind === 'add-task'
+                  ? 'Add task'
                 : overlay.kind === 'filter-actions'
                   ? (appearance.taskFilters.find((f) => f.id === overlay.id)?.name ?? 'Filter')
                 : overlay.kind === 'organization'
@@ -1465,22 +1672,24 @@ export default function MobileApp() {
                         : overlayNote?.title || 'Untitled note'
             }
             close={() => setOverlay(null)}
-            drawer={overlay.kind === 'drawer'}
+            done={overlay.kind === 'task-when'}
+            onBack={
+              (overlay.kind === 'task-when' && overlay.inner) ||
+              (overlay.kind === 'browse' && overlay.page)
+                ? overlayBack
+                : undefined
+            }
+            backLabel={overlay.kind === 'browse' ? 'Back to lists' : 'Back to date and time'}
           >
             {saveFailure}
-            {overlay.kind === 'drawer' ? (
-              <>
-                <div className="mobile-drawer-scroll">
-                  <nav aria-label="Notes navigation">
+            {overlay.kind === 'browse' ? (
+              <div className="mobile-browse">
+                {!overlay.page && overlay.tab === 'notes' && (
+                <>
+                  <nav aria-label="Notes navigation" className="is-grid">
                     {Object.entries(viewNames)
                       .filter(([key]) => key !== 'trash')
                       .map(([key, label]) => viewRow(key as View, label))}
-                  </nav>
-                  <div className="mobile-section-label">
-                    <span>Status</span>
-                  </div>
-                  <nav aria-label="Status">
-                    {noteStatuses.map(({ id, label }) => viewRow(`status:${id}`, label))}
                   </nav>
                   <div className="mobile-section-label">
                     <span>Notebooks</span>
@@ -1498,6 +1707,32 @@ export default function MobileApp() {
                   <nav aria-label="Notebooks">
                     {notebooks.filter((b) => !b.parentId).map((b) => bookRow(b, true))}
                   </nav>
+                  <div className="mobile-section-label">More</div>
+                  <nav aria-label="More" className="is-grid">
+                    {browseRow('status', <CircleCheck aria-hidden="true" />)}
+                    {browseRow('tags', <Hash aria-hidden="true" />)}
+                    {browseRow('pdfs', <FileText aria-hidden="true" />, pdfs.documents.length)}
+                    {viewRow('trash', viewNames.trash, false)}
+                  </nav>
+                </>
+                )}
+                {!overlay.page && overlay.tab === 'tasks' && (
+                <>
+                  <nav aria-label="Task lists">
+                    {taskViewRow('today', <Calendar aria-hidden="true" />)}
+                    {taskViewRow('next7', <CalendarClock aria-hidden="true" />)}
+                    <button
+                      className={inboxOpen ? 'selected' : ''}
+                      aria-current={inboxOpen ? 'page' : undefined}
+                      onClick={() => openTaskList('inbox')}
+                    >
+                      <Inbox aria-hidden="true" />
+                      <span>Inbox</span>
+                      <small className="count">
+                        {(appearance.sidebarCounts && openCount(projectData.tasks, null)) || ''}
+                      </small>
+                    </button>
+                  </nav>
                   <div className="mobile-section-label">
                     <span>Projects</span>
                     <button
@@ -1512,119 +1747,54 @@ export default function MobileApp() {
                     </button>
                   </div>
                   <nav aria-label="Projects">
-                    {taskViewRow('today', <Calendar aria-hidden="true" />)}
-                    {taskViewRow('next7', <CalendarClock aria-hidden="true" />)}
-                    <button
-                      className={route.kind === 'project' && route.id === 'inbox' ? 'selected' : ''}
-                      aria-current={
-                        route.kind === 'project' && route.id === 'inbox' ? 'page' : undefined
-                      }
-                      onClick={() => openProjects('inbox')}
-                    >
-                      <Inbox aria-hidden="true" />
-                      <span>Inbox</span>
-                      <small className="count">
-                        {(appearance.sidebarCounts && openCount(projectData.tasks, null)) || ''}
-                      </small>
-                    </button>
-                    {taskViewRow('summary', <FileText aria-hidden="true" />)}
-                    <button onClick={() => { setOverlay(null); push({ kind: 'calendar' }) }}>
-                      <CalendarDays aria-hidden="true" />
-                      <span>Calendar</span>
-                    </button>
-                    <button
-                      className={route.kind === 'habits' ? 'selected' : ''}
-                      aria-current={route.kind === 'habits' ? 'page' : undefined}
-                      onClick={() => { setOverlay(null); push({ kind: 'habits', scroll: 0 }) }}
-                    >
-                      <Target aria-hidden="true" />
-                      <span>Habits</span>
-                    </button>
-                    <button
-                      className={route.kind === 'activity' ? 'selected' : ''}
-                      aria-current={route.kind === 'activity' ? 'page' : undefined}
-                      onClick={() => { setOverlay(null); push({ kind: 'activity' }) }}
-                    >
-                      <Activity aria-hidden="true" />
-                      <span>Activity</span>
-                    </button>
-                    <button
-                      className={route.kind === 'reminders' ? 'selected' : ''}
-                      aria-current={route.kind === 'reminders' ? 'page' : undefined}
-                      onClick={() => { setOverlay(null); push({ kind: 'reminders' }) }}
-                    >
-                      <Bell aria-hidden="true" />
-                      <span>Recent reminders</span>
-                      {recentUnread > 0 && <span className="mobile-reminder-dot" role="img" aria-label={`${recentUnread} new`} />}
-                    </button>
-                    <button
-                      className={route.kind === 'projects' ? 'selected' : ''}
-                      aria-current={route.kind === 'projects' ? 'page' : undefined}
-                      onClick={() => openProjects()}
-                    >
-                      <ListChecks aria-hidden="true" />
-                      <span>All projects</span>
-                    </button>
                     {projectData.projects
                       .filter((p) => p.deletedAt === null && isOpenProject(p))
                       .sort(bySort)
                       .map(projectRow)}
-                  </nav>
-                  {taskTags(projectData.tasks).length > 0 && (
-                    <>
-                      <div className="mobile-section-label">Task tags</div>
-                      <nav aria-label="Task tags">
-                        {taskTags(projectData.tasks).map((tag) =>
-                          taskViewRow(
-                            `tag:${tag}`,
-                            <span className="mobile-tag-icon" aria-hidden="true">
-                              #
-                            </span>,
-                            tag,
-                          ),
-                        )}
-                      </nav>
-                    </>
-                  )}
-                  <div className="mobile-section-label">
-                    <span>Filters</span>
-                    <button
-                      className="icon-btn"
-                      aria-label="New filter"
-                      disabled={blocked || !canAddFilter}
-                      onClick={() => {
-                        setOverlay(null)
-                        setFilterDialog({})
-                      }}
-                    >
-                      <Plus aria-hidden="true" />
+                    <button onClick={() => openProjects()}>
+                      <ListChecks aria-hidden="true" />
+                      <span>All projects</span>
                     </button>
-                  </div>
-                  <nav aria-label="Filters">
-                    {appearance.taskFilters.map(filterRow)}
-                    {!appearance.taskFilters.length && (
-                      <p className="mobile-drawer-hint">
-                        Save tasks that match a project, tag, priority or date.
-                      </p>
-                    )}
                   </nav>
-                  <nav aria-label="Finished tasks">
+                  <div className="mobile-section-label">More</div>
+                  <nav aria-label="More" className="is-grid">
+                    {browseRow('tags', <Hash aria-hidden="true" />)}
+                    {browseRow('filters', <ListFilter aria-hidden="true" />)}
+                    {taskViewRow('summary', <FileText aria-hidden="true" />)}
+                    <button onClick={() => push({ kind: 'reminders' })}>
+                      <Bell aria-hidden="true" />
+                      <span>Reminders</span>
+                      {recentUnread > 0 && (
+                        <span
+                          className="mobile-reminder-dot"
+                          role="img"
+                          aria-label={`${recentUnread} new`}
+                        />
+                      )}
+                    </button>
                     {taskViewRow('completed', <CircleCheck aria-hidden="true" />)}
                     {taskViewRow('trash', <Trash2 aria-hidden="true" />)}
                   </nav>
-                  <div className="mobile-section-label">
-                    <span>PDFs</span>
-                    <button
-                      className="icon-btn"
-                      aria-label="Open PDF"
-                      disabled={blocked || pdfImporting || !pdfs.ready}
-                      onClick={() =>
-                        isTauri() ? void importPdf() : pdfInput.current?.click()
-                      }
-                    >
-                      <Plus aria-hidden="true" />
-                    </button>
-                  </div>
+                </>
+                )}
+                {overlay.page === 'status' && (
+                  <nav aria-label="Status">
+                    {noteStatuses.map(({ id, label }) => viewRow(`status:${id}`, label))}
+                  </nav>
+                )}
+                {overlay.page === 'pdfs' && (
+                <>
+                  <button
+                    className="mobile-browse-new"
+                    disabled={blocked || pdfImporting || !pdfs.ready}
+                    onClick={() => {
+                      if (isTauri()) void importPdf()
+                      else pdfInput.current?.click()
+                    }}
+                  >
+                    <Plus aria-hidden="true" />
+                    Open PDF
+                  </button>
                   <nav aria-label="PDFs">
                     {pdfs.documents.map((doc) => (
                       <button
@@ -1642,11 +1812,13 @@ export default function MobileApp() {
                       </button>
                     ))}
                   </nav>
-                  <div className="mobile-section-label">Tags</div>
+                </>
+                )}
+                {overlay.page === 'tags' &&
+                  overlay.tab === 'notes' &&
+                  (noteTags.length ? (
                   <nav aria-label="Tags">
-                    {[...new Set(notes.filter((n) => !n.trashed).flatMap((n) => n.tags))]
-                      .sort()
-                      .map((tag) => (
+                    {noteTags.map((tag) => (
                         <button
                           key={tag}
                           className={
@@ -1666,9 +1838,51 @@ export default function MobileApp() {
                         </button>
                       ))}
                   </nav>
-                  <nav aria-label="Trash">{viewRow('trash', viewNames.trash, false)}</nav>
-                </div>
-                <footer className="mobile-drawer-footer">
+                  ) : (
+                    <p className="mobile-browse-hint">No tags yet. Type # in a note to add one.</p>
+                  ))}
+                {overlay.page === 'tags' &&
+                  overlay.tab === 'tasks' &&
+                  (taskTags(projectData.tasks).length ? (
+                    <nav aria-label="Task tags">
+                      {taskTags(projectData.tasks).map((tag) =>
+                        taskViewRow(
+                          `tag:${tag}`,
+                          <span className="mobile-tag-icon" aria-hidden="true">
+                            #
+                          </span>,
+                          tag,
+                        ),
+                      )}
+                    </nav>
+                  ) : (
+                    <p className="mobile-browse-hint">No tags yet. Type # in a new task to add one.</p>
+                  ))}
+                {overlay.page === 'filters' && (
+                <>
+                  <button
+                    className="mobile-browse-new"
+                    disabled={blocked || !canAddFilter}
+                    onClick={() => {
+                      setOverlay(null)
+                      setFilterDialog({})
+                    }}
+                  >
+                    <Plus aria-hidden="true" />
+                    New filter
+                  </button>
+                  <nav aria-label="Filters">
+                    {appearance.taskFilters.map(filterRow)}
+                    {!appearance.taskFilters.length && (
+                      <p className="mobile-browse-hint">
+                        Save tasks that match a project, tag, priority or date.
+                      </p>
+                    )}
+                  </nav>
+                </>
+                )}
+                {!overlay.page && (
+                <footer className="mobile-browse-footer">
                   <button disabled={blocked || state.preview} onClick={sync}>
                     <RefreshCw aria-hidden="true" />
                     <span>Sync</span>
@@ -1681,7 +1895,15 @@ export default function MobileApp() {
                     <small>Last sync: {formatSyncTime(state.syncStatus.lastSuccess)}</small>
                   )}
                 </footer>
-              </>
+                )}
+              </div>
+            ) : overlay.kind === 'add-task' ? (
+              <AddTaskSheet
+                defaults={overlay.defaults}
+                disabled={blocked}
+                appearance={appearance}
+                onAppearance={state.setAppearance}
+              />
             ) : (
               <div className="mobile-sheet-actions">
                 {isProjectSheet(overlay) && (
@@ -1965,7 +2187,7 @@ export default function MobileApp() {
                       </label>
                     ))}
                     {!notebooks.length && (
-                      <p className="mobile-sheet-note">Create a notebook from the drawer first.</p>
+                      <p className="mobile-sheet-note">Create a notebook first: tap the page title in Notes.</p>
                     )}
                   </>
                 )}
@@ -2061,7 +2283,7 @@ export default function MobileApp() {
           onClose={() => setFilterDialog(null)}
           onSave={(filter, created) => {
             saveTaskFilter(filter)
-            if (created) openTaskDates(filterView(filter))
+            if (created) openTaskList(filterView(filter))
           }}
         />
         <DeleteProjectDialog

@@ -1270,6 +1270,10 @@
   font-size: var(--text-sm);
 }
 
+/* The inline new-task form's date controls sit directly in its row. */
+.smart-task-date-inline-wrap {
+  display: contents;
+}
 /* Checkbox: crisp 1.5px border (no inset box-shadow subpixel bevel). */
 .task-check {
   position: relative;

@@ -7,6 +7,8 @@ import { LiveNoteEditor as NoteEditor, NoteStatistics, SaveStatus } from '../sto
 import { library as libraryStore } from '../storage/useLibrary'
 import NoteNotebooksMenu from '../components/NoteNotebooksMenu'
 import NoteStatusMenu from '../components/NoteStatusMenu'
+import NoteTitleField from '../components/NoteTitleField'
+import NoteWidthRuler from '../components/NoteWidthRuler'
 import { notebookColorValue } from '../notebookColors'
 import { Feather, SquarePen, X } from '../icons'
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
@@ -61,6 +63,7 @@ export default function NoteDocument({ group = 'main' }: { group?: EditorGroupId
   const active = focused ? app.active : loaded ? selected : undefined
   const scrollPositions = group === 'split' ? splitScrollPositions : noteScrollPositions
   const scrollRef = useRef<HTMLDivElement>(null)
+  const articleRef = useRef<HTMLElement>(null)
   const pendingScrollRef = useRef<{
     documentId: string
     scroll: number
@@ -135,6 +138,18 @@ export default function NoteDocument({ group = 'main' }: { group?: EditorGroupId
       ref={attachScroll}
       key={active.id}
       data-note-id={active.id}
+      onClick={(event) => {
+        if (readOnly) return
+        if (event.target !== event.currentTarget && event.target !== articleRef.current) return
+        if (window.getSelection()?.toString()) return
+        const body = event.currentTarget.querySelector<HTMLElement>('.editor-body')
+        if (!body || event.clientY < body.getBoundingClientRect().bottom - 2) return
+        const note = libraryProjection.note(libraryStore.getSnapshot(), active.id)
+        if (!note) return
+        ;(group === 'split' ? getSplitEditor : getEditor)(active.id, note.content).commands.focus(
+          'end',
+        )
+      }}
       onScroll={(event) => {
         const scroll = event.currentTarget.scrollTop
         scrollPositions.set(active.id, scroll)
@@ -159,62 +174,58 @@ export default function NoteDocument({ group = 'main' }: { group?: EditorGroupId
           </button>
         </div>
       )}
-      <article className="note-article">
+      <article className="note-article" ref={articleRef}>
         <div className="note-meta">
           <span>{noteDate.format(active.updated)}</span>
           <span aria-hidden="true">·</span>
           <NoteStatistics noteId={active.id} />
-          <SaveStatus />
+          <div className="note-meta-end">
+            <SaveStatus />
+            {!app.activePdf && (
+              <NoteWidthRuler
+                width={app.appearance.width}
+                onChange={(width) => app.setAppearance({ ...app.appearance, width })}
+                articleRef={articleRef}
+                scrollRef={scrollRef}
+                disabled={blocked}
+              />
+            )}
+          </div>
         </div>
-        <div className="note-title-wrap">
-          <div className="note-title-highlights" aria-hidden="true" />
-          <input
-            ref={focused ? app.titleInput : undefined}
-            className="note-title"
-            aria-label="Note title"
-            placeholder="Untitled"
-            spellCheck={app.appearance.spellcheck}
-            value={active.source && titleDraft?.id === active.id ? titleDraft.value : active.title}
-            readOnly={!!active.source?.unavailable || !!library.conflicts[active.id]}
-            aria-invalid={!!titleError || undefined}
-            onChange={(event) => {
-              app.workspace.keepNoteOpen(active.id)
-              if (active.source) app.setTitleDraft({ id: active.id, value: event.target.value })
-              else app.update(active.id, { title: event.target.value })
-            }}
-            onBlur={() => {
-              if (titleDraft?.id === active.id) {
-                if (fileTitleError(titleDraft.value)) return
-                app.update(active.id, { title: titleDraft.value })
-                app.setTitleDraft(null)
-              }
-            }}
-            onKeyDown={(event) => {
-              if (
-                !['Enter', 'ArrowDown'].includes(event.key) ||
-                event.nativeEvent.isComposing ||
-                library.syncing ||
-                library.converting ||
-                !!active.source?.unavailable ||
-                !!library.conflicts[active.id] ||
-                !!active.source?.trashPath ||
-                busyNote === active.id ||
-                !!titleError
-              )
-                return
-              event.preventDefault()
-              ;(group === 'split' ? getSplitEditor : getEditor)(
-                active.id,
-                libraryProjection.note(libraryStore.getSnapshot(), active.id)!.content,
-              ).commands.focus('start')
-            }}
-            onScroll={(event) => {
-              const highlights =
-                event.currentTarget.parentElement?.querySelector('.note-title-highlights')
-              if (highlights) highlights.scrollLeft = event.currentTarget.scrollLeft
-            }}
-          />
-        </div>
+        <NoteTitleField
+          inputRef={focused ? app.titleInput : undefined}
+          spellCheck={app.appearance.spellcheck}
+          value={active.source && titleDraft?.id === active.id ? titleDraft.value : active.title}
+          readOnly={!!active.source?.unavailable || !!library.conflicts[active.id]}
+          invalid={!!titleError}
+          canEnterEditor={
+            !library.syncing &&
+            !library.converting &&
+            !active.source?.unavailable &&
+            !library.conflicts[active.id] &&
+            !active.source?.trashPath &&
+            busyNote !== active.id &&
+            !titleError
+          }
+          onChange={(nextValue) => {
+            app.workspace.keepNoteOpen(active.id)
+            if (active.source) app.setTitleDraft({ id: active.id, value: nextValue })
+            else app.update(active.id, { title: nextValue })
+          }}
+          onBlur={() => {
+            if (titleDraft?.id === active.id) {
+              if (fileTitleError(titleDraft.value)) return
+              app.update(active.id, { title: titleDraft.value })
+              app.setTitleDraft(null)
+            }
+          }}
+          onEnterEditor={() => {
+            ;(group === 'split' ? getSplitEditor : getEditor)(
+              active.id,
+              libraryProjection.note(libraryStore.getSnapshot(), active.id)!.content,
+            ).commands.focus('start')
+          }}
+        />
         {titleError && (
           <p className="field-error" role="alert">
             {titleError}

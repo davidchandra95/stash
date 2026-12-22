@@ -171,16 +171,21 @@ export function revealPosition(editor: Editor, pos: number) {
         .setMeta('skipTrailingNode', true),
     )
 }
-export function scrollToPosition(editor: Editor, pos: number) {
+export function scrollToPosition(
+  editor: Editor,
+  pos: number,
+  align: 'center' | 'top' = 'center',
+) {
   revealPosition(editor, pos)
   const dom = editor.view.domAtPos(pos).node
   const element = dom instanceof Element ? dom : dom.parentElement
-  element?.scrollIntoView({ block: 'center', behavior: 'instant' })
+  element?.scrollIntoView({ block: align === 'top' ? 'start' : 'center', behavior: 'instant' })
   const scroll = editor.view.dom.closest<HTMLElement>('.note-scroll')
   if (scroll) {
     const coords = editor.view.coordsAtPos(pos)
     const rect = scroll.getBoundingClientRect()
-    scroll.scrollTop += coords.top - rect.top - scroll.clientHeight / 2
+    const offset = align === 'top' ? 24 : scroll.clientHeight / 2
+    scroll.scrollTop += coords.top - rect.top - offset
     if (coords.left < rect.left || coords.right > rect.right)
       scroll.scrollLeft += coords.left - rect.left - scroll.clientWidth / 2
   }

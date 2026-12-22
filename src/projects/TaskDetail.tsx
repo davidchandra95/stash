@@ -33,10 +33,10 @@ import {
   dueState,
   formatDate,
   priorities,
+  taskStatusSteps,
   today,
   type Priority,
   type Task,
-  type TaskStatus,
 } from './model'
 import { TaskCheckbox } from './ProjectPane'
 import ProjectRing from './ProjectRing'
@@ -65,14 +65,6 @@ import SmartDatePicker, { formatTime12, repeatShortLabel } from './SmartDatePick
 import { when } from './stamp'
 import TaskChecklist from './TaskChecklist'
 import TaskTagsEditor from './TaskTags'
-
-/** Fixed stepper order: Won't do -> To do -> Doing -> Done. */
-const STATUS_STEP_ORDER: { id: TaskStatus; label: string }[] = [
-  { id: 'cancelled', label: "Won't do" },
-  { id: 'todo', label: 'To do' },
-  { id: 'doing', label: 'Doing' },
-  { id: 'done', label: 'Done' },
-]
 
 /** Text fields keep a draft and save on blur or Return; everything else saves at once. */
 function useDraft(value: string, commit: (next: string) => void) {
@@ -220,10 +212,10 @@ export default function TaskDetail({ task }: { task: Task }) {
   // Status stepper state
   const statusIdx = Math.max(
     0,
-    STATUS_STEP_ORDER.findIndex((s) => s.id === task.status),
+    taskStatusSteps.findIndex((s) => s.id === task.status),
   )
-  const currentStatus = STATUS_STEP_ORDER[statusIdx] ?? STATUS_STEP_ORDER[1]
-  const nextStatus = STATUS_STEP_ORDER[statusIdx + 1]
+  const currentStatus = taskStatusSteps[statusIdx] ?? taskStatusSteps[1]
+  const nextStatus = taskStatusSteps[statusIdx + 1]
 
   // Priority state
   const currentPriority = priorities.find((p) => p.id === task.priority) ?? priorities[0]
@@ -370,7 +362,7 @@ export default function TaskDetail({ task }: { task: Task }) {
                     collisionPadding={8}
                     aria-label="Choose status"
                   >
-                    {STATUS_STEP_ORDER.map((status) => (
+                    {taskStatusSteps.map((status) => (
                       <button
                         key={status.id}
                         type="button"

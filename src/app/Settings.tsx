@@ -977,6 +977,24 @@ export default function Settings({
       ),
     },
     {
+      id: 'typewriter-scroll',
+      category: 'editor',
+      group: 'Writing',
+      search: 'Typewriter scrolling center active line focus',
+      content: (
+        <Row
+          label="Typewriter scrolling"
+          description="Keep the active line centered vertically while typing"
+        >
+          <Switch
+            label="Typewriter scrolling"
+            checked={value.typewriterScroll}
+            onChange={(checked) => set('typewriterScroll', checked)}
+          />
+        </Row>
+      ),
+    },
+    {
       id: 'formatting-toolbar',
       category: 'editor',
       group: 'Writing',

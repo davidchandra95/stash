@@ -94,6 +94,11 @@ button {
   cursor: nesw-resize !important;
 }
 
+:root[data-resize-cursor='ew'],
+:root[data-resize-cursor='ew'] * {
+  cursor: ew-resize !important;
+}
+
 a {
   color: var(--link);
 }

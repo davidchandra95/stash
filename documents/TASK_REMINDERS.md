@@ -37,7 +37,7 @@ Each notification offers Snooze for 10 minutes, 1 hour or 1 day. Choosing one ne
 
 ## Recent reminders
 
-The bell in the activity rail, or the Android drawer's Recent reminders page, lists reminder times from the last 7 days for open tasks. Selecting one opens the task. A dot marks reminders that have gone off since the list was last opened, tracked per device.
+The bell in the activity rail, or Recent reminders in the Android Tasks title sheet, lists reminder times from the last 7 days for open tasks. Selecting one opens the task. A dot marks reminders that have gone off since the list was last opened, tracked per device.
 
 The list is worked out from each task's current reminders rather than a delivery log, because the system only reports notifications still in its own list and nothing can record them while Stash is closed. So it shows what was due, including while notifications were blocked, and says so through the permission line. A task that is finished, deleted or rescheduled leaves the list, and snoozes aren't listed separately.
 

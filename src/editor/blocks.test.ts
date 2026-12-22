@@ -10,6 +10,7 @@ import {
   highlightedBlock,
   insertBlockBelow,
   moveBlock,
+  moveBlockByStep,
   turnBlockInto,
 } from './blocks'
 import { headingNumbers } from './headingNumbers'
@@ -102,4 +103,32 @@ it('highlights a block as view state that follows edits and clears when it is re
   deleteBlock(e, find(e, 'second'))
   expect(highlightedBlock(e)).toBe(null)
   expect(e.view.dom.querySelector('.block-highlighted')).toBe(null)
+})
+
+it('reorders top-level blocks and list items up/down with moveBlockByStep while keeping caret offset', () => {
+  const e = editor(`<p>alpha</p><p>beta</p>${list}<p>gamma</p>`)
+  // Place caret inside "beta" at offset 2 ("be|ta")
+  const beta = find(e, 'beta')
+  e.commands.setTextSelection(beta.pos + 3)
+
+  // Move "beta" up before "alpha"
+  expect(moveBlockByStep(e, -1)).toBe(true)
+  expect(tops(e)).toEqual(['paragraph:beta', 'paragraph:alpha', 'mixedList:onetwo', 'paragraph:gamma'])
+  expect(e.state.selection.from).toBe(find(e, 'beta').pos + 3)
+
+  // Boundary no-op at top
+  expect(moveBlockByStep(e, -1)).toBe(true)
+  expect(tops(e)).toEqual(['paragraph:beta', 'paragraph:alpha', 'mixedList:onetwo', 'paragraph:gamma'])
+
+  // Move "beta" back down
+  expect(moveBlockByStep(e, 1)).toBe(true)
+  expect(tops(e)).toEqual(['paragraph:alpha', 'paragraph:beta', 'mixedList:onetwo', 'paragraph:gamma'])
+  expect(e.state.selection.from).toBe(find(e, 'beta').pos + 3)
+
+  // Move list item "two" up before "one"
+  const two = find(e, 'two')
+  e.commands.setTextSelection(two.pos + 3)
+  expect(moveBlockByStep(e, -1)).toBe(true)
+  expect(tops(e)).toEqual(['paragraph:alpha', 'paragraph:beta', 'mixedList:twoone', 'paragraph:gamma'])
+  expect(e.state.selection.from).toBe(find(e, 'two').pos + 3)
 })

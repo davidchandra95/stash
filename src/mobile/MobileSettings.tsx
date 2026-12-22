@@ -44,6 +44,7 @@ import {
   type DefaultTaskDate,
   type DefaultTaskDateMode,
   type InterfaceTheme,
+  type MobileCheckboxSide,
   type NewNoteTitle,
   type NoteStatus,
 } from '../model'
@@ -430,7 +431,7 @@ export default function MobileSettings({
       id: 'sidebar-counts',
       category: 'appearance',
       group: 'Lists',
-      search: 'Show note counts navigation drawer sidebar numbers',
+      search: 'Show note counts navigation lists sidebar numbers',
       content: (
         <Row label="Show note counts in navigation">
           <Switch
@@ -438,6 +439,27 @@ export default function MobileSettings({
             checked={value.sidebarCounts}
             onChange={(checked) => set('sidebarCounts', checked)}
           />
+        </Row>
+      ),
+    },
+    {
+      id: 'checkbox-side',
+      category: 'appearance',
+      group: 'Lists',
+      search: 'Checkbox side left right handed tasks subtasks checklist thumb',
+      content: (
+        <Row label="Checkbox side" description="On tasks and subtasks">
+          <select
+            className="select-native"
+            aria-label="Checkbox side"
+            value={value.mobileCheckboxSide}
+            onChange={(event) =>
+              set('mobileCheckboxSide', event.target.value as MobileCheckboxSide)
+            }
+          >
+            <option value="right">Right</option>
+            <option value="left">Left</option>
+          </select>
         </Row>
       ),
     },

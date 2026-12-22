@@ -182,6 +182,7 @@ export default function NoteTools({
   const pendingReveal = useRef<import('../editor/searchText').DocumentMatch | null>(null)
   const handledNavigation = useRef<MatchNavigation | null>(null)
   const [visibleSections, setVisibleSections] = useState<Set<number>>(new Set())
+  const [activeSection, setActiveSection] = useState<number | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const [slot, setSlot] = useState<Element | null>(null)
   const [titleSlot, setTitleSlot] = useState<Element | null>(null)
@@ -327,6 +328,8 @@ export default function NoteTools({
           ? previous
           : visible,
       )
+      const primary = visible.size ? [...visible][0] : null
+      setActiveSection((previous) => (previous === primary ? previous : primary))
     }
     let frame = 0
     const scheduleUpdate = () => {
@@ -351,12 +354,21 @@ export default function NoteTools({
       resize?.disconnect()
     }
   }, [editor, outlineDoc, headings, contentsOpen])
+  useEffect(() => {
+    if (!contentsOpen || activeSection === null) return
+    const row = contents.current?.querySelector<HTMLElement>('.outline-row[data-active="true"]')
+    row?.scrollIntoView({ block: 'nearest' })
+  }, [activeSection, contentsOpen])
   const revealMatch = (value: number) => {
     if (!total) return
     const next = (value + total) % total
     setIndex(next)
     if (next < titleMatches.length) {
-      const title = document.querySelector<HTMLInputElement>('.note-title')
+      const title =
+        editor.view.dom
+          .closest('.note-article')
+          ?.querySelector<HTMLTextAreaElement | HTMLInputElement>('.note-title') ??
+        document.querySelector<HTMLTextAreaElement | HTMLInputElement>('.note-title')
       title?.scrollIntoView({ block: 'center' })
       const highlights = titleHighlights(editor)
       const mark = highlights?.querySelectorAll<HTMLElement>('mark')[next]
@@ -447,6 +459,7 @@ export default function NoteTools({
             <div
               className="outline-row"
               data-visible={visibleSections.has(heading.pos) || undefined}
+              data-active={activeSection === heading.pos ? 'true' : undefined}
             >
               {heading.children.length ? (
                 <button
@@ -475,7 +488,7 @@ export default function NoteTools({
                 <button
                   className="outline-heading"
                   onClick={() => {
-                    scrollToPosition(editor, heading.pos + 1)
+                    scrollToPosition(editor, heading.pos + 1, 'top')
                     if (contentsMode === 'overlay') closeContents()
                   }}
                 >
@@ -510,6 +523,7 @@ export default function NoteTools({
       collapsed,
       folded,
       visibleSections,
+      activeSection,
       editor,
       contentsMode,
       onContentsOpenChange,

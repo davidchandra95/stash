@@ -1,6 +1,7 @@
 import { shortcutCommands } from '../shortcuts'
 import { Extension } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
+import { moveBlockByStep } from './blocks'
 import { commands, runCommand } from './commands'
 export const Typing = Extension.create({
   name: 'writingTyping',
@@ -150,6 +151,40 @@ export const Typing = Extension.create({
         const { $from } = editor.state.selection
         if ($from.parent.textBetween(0, $from.parentOffset).endsWith('\t'))
           return editor.commands.deleteRange({ from: $from.pos - 1, to: $from.pos })
+        return true
+      },
+      'Alt-ArrowUp': () => {
+        if (editor.view.composing) return false
+        if (document.querySelector('.slash-menu:not([hidden]), .note-link-menu:not([hidden])'))
+          return false
+        return moveBlockByStep(editor, -1)
+      },
+      'Alt-ArrowDown': () => {
+        if (editor.view.composing) return false
+        if (document.querySelector('.slash-menu:not([hidden]), .note-link-menu:not([hidden])'))
+          return false
+        return moveBlockByStep(editor, 1)
+      },
+      ArrowUp: () => {
+        if (editor.view.composing) return false
+        if (document.querySelector('.slash-menu:not([hidden]), .note-link-menu:not([hidden])'))
+          return false
+        const { selection } = editor.state
+        if (!selection.empty) return false
+        const { $from } = selection
+        for (let d = 1; d <= $from.depth; d++) {
+          if ($from.index(d - 1) !== 0) return false
+        }
+        const atTop =
+          $from.parentOffset === 0 ||
+          (typeof editor.view.endOfTextblock === 'function' && editor.view.endOfTextblock('up'))
+        if (!atTop) return false
+        const title = editor.view.dom
+          .closest('.note-article')
+          ?.querySelector<HTMLTextAreaElement | HTMLInputElement>('.note-title')
+        if (!title || title.disabled) return false
+        title.focus()
+        title.setSelectionRange(title.value.length, title.value.length)
         return true
       },
     }

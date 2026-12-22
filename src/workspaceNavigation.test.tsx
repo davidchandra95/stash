@@ -102,7 +102,8 @@ const row = (title: string) =>
   [...host.querySelectorAll<HTMLButtonElement>('.note-row')].find(
     (el) => el.querySelector('.note-row-title')?.textContent === title,
   )!
-const title = () => host.querySelector<HTMLInputElement>('input[aria-label="Note title"]')?.value
+const title = () =>
+  host.querySelector<HTMLTextAreaElement | HTMLInputElement>('[aria-label="Note title"]')?.value
 const selectedSection = () => host.querySelector('.list-title .truncate')?.textContent
 const navItem = (label: string) =>
   [...host.querySelectorAll<HTMLButtonElement>('.sidebar button')].find(
@@ -110,9 +111,13 @@ const navItem = (label: string) =>
   )!
 const headingCount = () => host.querySelector('.list-title .count')?.textContent
 async function type(label: string, value: string) {
-  const input = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!
+  const input = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+    `input[aria-label="${label}"], textarea[aria-label="${label}"]`,
+  )!
+  const proto =
+    input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(input, value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }

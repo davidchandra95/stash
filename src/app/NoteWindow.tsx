@@ -11,6 +11,7 @@ import { observeEditorScrollSpace } from '../editorScrollSpace'
 import { getEditor } from '../editor/session'
 import type { NoteLinkContext } from '../editor/noteReferences'
 import type { Note } from '../model'
+import NoteTitleField from '../components/NoteTitleField'
 import { useDesktopWindowAppearance } from '../useDesktopWindowAppearance'
 import { useNoteActions } from '../useNoteActions'
 import {
@@ -62,6 +63,7 @@ export default function NoteWindow({ noteId }: { noteId: string }) {
   const note = useLibrarySelector((library) => libraryProjection.note(library, noteId))
   const loaded = useLibrarySelector((library) => library.loaded.has(noteId))
   const surface = useRef<HTMLDivElement>(null)
+  const articleRef = useRef<HTMLElement>(null)
   const { update } = useNoteActions()
   const [message, setMessage] = useState('')
   const [resolving, setResolving] = useState(false)
@@ -191,7 +193,22 @@ export default function NoteWindow({ noteId }: { noteId: string }) {
         </header>
         <div className="editor-pane note-window-pane">
           <div className="editor-document">
-            <div className="note-scroll" ref={attachScroll} data-note-id={noteId}>
+            <div
+              className="note-scroll"
+              ref={attachScroll}
+              data-note-id={noteId}
+              onClick={(event) => {
+                if (readOnly) return
+                if (event.target !== event.currentTarget && event.target !== articleRef.current)
+                  return
+                if (window.getSelection()?.toString()) return
+                const body = event.currentTarget.querySelector<HTMLElement>('.editor-body')
+                if (!body || event.clientY < body.getBoundingClientRect().bottom - 2) return
+                const current = libraryProjection.note(libraryStore.getSnapshot(), noteId)
+                if (!current) return
+                getEditor(noteId, current.content).commands.focus('end')
+              }}
+            >
               {note.trashed && (
                 <div className="pane-banner">
                   <span>This note is in Trash.</span>
@@ -216,31 +233,26 @@ export default function NoteWindow({ noteId }: { noteId: string }) {
                   </button>
                 </div>
               )}
-              <article className="note-article">
+              <article className="note-article" ref={articleRef}>
                 <div className="note-meta">
                   <span>{noteDate.format(note.updated)}</span>
                   <span aria-hidden="true">·</span>
                   <NoteStatistics noteId={noteId} />
                   <SaveStatus />
                 </div>
-                <div className="note-title-wrap">
-                  <div className="note-title-highlights" aria-hidden="true" />
-                  <input
-                    className="note-title"
-                    aria-label="Note title"
-                    placeholder="Untitled"
-                    spellCheck={appearance.spellcheck}
-                    value={note.title}
-                    readOnly={readOnly}
-                    onChange={(event) => update(noteId, { title: event.target.value })}
-                    onKeyDown={(event) => {
-                      if (!['Enter', 'ArrowDown'].includes(event.key) || event.nativeEvent.isComposing || readOnly)
-                        return
-                      event.preventDefault()
-                      getEditor(noteId, libraryProjection.note(libraryStore.getSnapshot(), noteId)!.content).commands.focus('start')
-                    }}
-                  />
-                </div>
+                <NoteTitleField
+                  spellCheck={appearance.spellcheck}
+                  value={note.title}
+                  readOnly={readOnly}
+                  canEnterEditor={!readOnly}
+                  onChange={(nextValue) => update(noteId, { title: nextValue })}
+                  onEnterEditor={() =>
+                    getEditor(
+                      noteId,
+                      libraryProjection.note(libraryStore.getSnapshot(), noteId)!.content,
+                    ).commands.focus('start')
+                  }
+                />
                 {noteError && (
                   <div role="alert" className="note-file is-error">
                     <span>{noteError}</span>

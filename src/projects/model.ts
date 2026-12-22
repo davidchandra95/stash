@@ -63,6 +63,13 @@ export const projectStatuses: { id: ProjectStatus; label: string }[] = [
   { id: 'done', label: 'Done' },
   { id: 'cancelled', label: 'Cancelled' },
 ]
+/** The order a task's status steps through, as its "next status" arrow moves. */
+export const taskStatusSteps: { id: TaskStatus; label: string }[] = [
+  { id: 'cancelled', label: "Won't do" },
+  { id: 'todo', label: 'To do' },
+  { id: 'doing', label: 'Doing' },
+  { id: 'done', label: 'Done' },
+]
 export const taskStatuses: { id: TaskStatus; label: string }[] = [
   { id: 'todo', label: 'To do' },
   { id: 'doing', label: 'Doing' },
@@ -408,7 +415,7 @@ export function dueGroups(tagged: Task[], current = today()): DateGroup[] {
   ].filter((group) => group.tasks.length)
 }
 
-/** The smart lists above and below the projects in the sidebar and drawer. */
+/** The smart lists above and below the projects in the sidebar and on Android. */
 export type TaskView = 'today' | 'next7' | 'summary' | 'completed' | 'trash'
 /** A smart list, or the tasks with one tag. */
 export type TaskListView = TaskView | `tag:${string}`

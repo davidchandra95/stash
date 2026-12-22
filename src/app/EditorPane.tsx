@@ -682,7 +682,7 @@ export default trackApp(function EditorPane() {
   useDragCursor(ghostTitle !== null)
   return (
     <main className="editor-pane" data-pane="editor">
-      <div className="editor-groups">
+      <div className={`editor-groups${workspace.splitOpen ? ' is-split' : ''}`}>
         <EditorGroup group="main" outside={outside} drop={drop} />
         {workspace.splitOpen && (
           <>

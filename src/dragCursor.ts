@@ -3,7 +3,7 @@ import { useLayoutEffect } from 'react'
 const attribute = 'data-drag-cursor'
 const resizeAttribute = 'data-resize-cursor'
 let holds = 0
-const resizeHolds: Array<'nwse' | 'nesw'> = []
+const resizeHolds: Array<'nwse' | 'nesw' | 'ew'> = []
 
 /** Shows the grabbing cursor across the window until every holder has released it. */
 export function holdDragCursor() {
@@ -16,8 +16,8 @@ export function holdDragCursor() {
   }
 }
 
-/** Shows a diagonal resize cursor across the window until every holder has released it. */
-export function holdResizeCursor(cursor: 'nwse' | 'nesw') {
+/** Shows a resize cursor across the window until every holder has released it. */
+export function holdResizeCursor(cursor: 'nwse' | 'nesw' | 'ew') {
   resizeHolds.push(cursor)
   document.documentElement.setAttribute(resizeAttribute, cursor)
   let released = false

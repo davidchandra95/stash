@@ -35,7 +35,7 @@ Filters are a device preference (`Appearance.taskFilters`, rules in `src/project
 
 Android has projects, tasks, mentions, the calendar, smart input, Today, Next 7 Days, Summary, Completed, Trash, Board and Timeline.
 
-- **Smart lists.** Today, Next 7 Days, Summary, Completed and Trash sit in the drawer, with the project name on each task row.
+- **Smart lists.** Today, Next 7 Days, Summary, Completed and Trash sit in the Tasks title sheet, with the project name on each task row.
 - **Layouts.** The project list switches to a Timeline that scrolls sideways. A project switches to a Board of status columns. Tasks move between columns through the Status sheet rather than by dragging, and cards can't be reordered yet.
 - **New task.** The shared smart input. Enter submits even mid-composition, because touch keyboards compose every word.
 

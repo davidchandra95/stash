@@ -53,6 +53,50 @@ function laterTimeSlot(): { hhmm: string; label: string } {
   return { hhmm, label: `${h12}:${String(m).padStart(2, '0')} ${suffix}` }
 }
 
+export interface DatePreset {
+  id: string
+  label: string
+  hint: string
+  date: string
+  time?: string
+}
+/** The one-tap days beside the calendar. "Later" also sets a time, which a start date has no use for. */
+export function datePresets(current: string, withTime: boolean): DatePreset[] {
+  const tomorrow = addDays(current, 1)
+  const thisWeekend = weekendDate(current)
+  const nextMonday = nextWeekMonday(current)
+  const nextWeekend = addDays(thisWeekend, 7)
+  const twoWeeks = addDays(current, 14)
+  const fourWeeks = addDays(current, 28)
+  const later = laterTimeSlot()
+  return [
+    { id: 'today', label: 'Today', hint: shortWeekday(current), date: current },
+    {
+      id: 'later',
+      label: 'Later',
+      hint: later.label,
+      date: current,
+      time: withTime ? later.hhmm : undefined,
+    },
+    { id: 'tomorrow', label: 'Tomorrow', hint: shortWeekday(tomorrow), date: tomorrow },
+    {
+      id: 'this-weekend',
+      label: 'This weekend',
+      hint: shortWeekday(thisWeekend),
+      date: thisWeekend,
+    },
+    { id: 'next-week', label: 'Next week', hint: shortWeekday(nextMonday), date: nextMonday },
+    {
+      id: 'next-weekend',
+      label: 'Next weekend',
+      hint: shortDayMonth(nextWeekend),
+      date: nextWeekend,
+    },
+    { id: '2-weeks', label: '2 weeks', hint: shortDayMonth(twoWeeks), date: twoWeeks },
+    { id: '4-weeks', label: '4 weeks', hint: shortDayMonth(fourWeeks), date: fourWeeks },
+  ]
+}
+
 const repeatPresets: { label: string; value: TaskRepeat | null }[] = [
   { label: 'No repeat', value: null },
   { label: 'Daily', value: { unit: 'day', interval: 1, from: 'schedule' } },
@@ -82,7 +126,7 @@ export function formatTime12(hhmm: string): string {
   return `${h12}:${String(m).padStart(2, '0')} ${suffix}`
 }
 
-const BASE_TIME_SLOTS: { value: string; label: string }[] = Array.from({ length: 96 }, (_, i) => {
+export const BASE_TIME_SLOTS: { value: string; label: string }[] = Array.from({ length: 96 }, (_, i) => {
   const h = Math.floor(i / 4)
   const m = (i % 4) * 15
   const value = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
@@ -187,13 +231,6 @@ export default function SmartDatePicker({
   const dueInputRef = useRef<HTMLInputElement>(null)
   const id = useId()
 
-  const tomorrow = addDays(current, 1)
-  const thisWeekend = weekendDate(current)
-  const nextMonday = nextWeekMonday(current)
-  const nextWeekend = addDays(thisWeekend, 7)
-  const twoWeeks = addDays(current, 14)
-  const fourWeeks = addDays(current, 28)
-  const later = useMemo(() => laterTimeSlot(), [current])
 
   const activeQuery = activeField === 'start' ? startQuery : dueQuery
   const parsedDate = activeQuery.trim() ? recognizeDates(activeQuery, current).at(-1) ?? null : null
@@ -264,38 +301,7 @@ export default function SmartDatePicker({
   const startDisplay = startDate ? formatDate(startDate, current) : ''
   const repeatText = repeatShortLabel(repeat)
 
-  const presets: {
-    id: string
-    label: string
-    hint: string
-    date: string
-    time?: string | null
-  }[] = [
-    { id: 'today', label: 'Today', hint: shortWeekday(current), date: current },
-    {
-      id: 'later',
-      label: 'Later',
-      hint: later.label,
-      date: current,
-      time: activeField === 'due' ? later.hhmm : undefined,
-    },
-    { id: 'tomorrow', label: 'Tomorrow', hint: shortWeekday(tomorrow), date: tomorrow },
-    {
-      id: 'this-weekend',
-      label: 'This weekend',
-      hint: shortWeekday(thisWeekend),
-      date: thisWeekend,
-    },
-    { id: 'next-week', label: 'Next week', hint: shortWeekday(nextMonday), date: nextMonday },
-    {
-      id: 'next-weekend',
-      label: 'Next weekend',
-      hint: shortDayMonth(nextWeekend),
-      date: nextWeekend,
-    },
-    { id: '2-weeks', label: '2 weeks', hint: shortDayMonth(twoWeeks), date: twoWeeks },
-    { id: '4-weeks', label: '4 weeks', hint: shortDayMonth(fourWeeks), date: fourWeeks },
-  ]
+  const presets = useMemo(() => datePresets(current, activeField === 'due'), [current, activeField])
 
   return (
     <div className={`smart-date-picker${hasStart ? ' has-start-field' : ''}`}>

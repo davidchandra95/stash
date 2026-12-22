@@ -1037,7 +1037,7 @@ export function useAppController() {
         workspace.close(workspace.activeTabId)
     }
   }
-  const titleInput = useRef<HTMLInputElement>(null)
+  const titleInput = useRef<HTMLTextAreaElement>(null)
   const pendingTitleFocus = useRef<string | null>(null)
   useLayoutEffect(() => {
     if (active?.id === pendingTitleFocus.current) {

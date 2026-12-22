@@ -195,10 +195,15 @@ export function NoteStatistics({ noteId }: { noteId: string }) {
     const trimmed = text.trim()
     return trimmed ? trimmed.split(/\s+/).length : 0
   }, [text])
+  const readingMinutes = words ? Math.max(1, Math.round(words / 225)) : 0
+  const tooltip = words
+    ? `${countFormat.format(text.length)} characters · ${readingMinutes} min read`
+    : `${countFormat.format(text.length)} characters`
   return (
-    <AppTooltip label={`${countFormat.format(text.length)} characters`}>
+    <AppTooltip label={tooltip}>
       <span>
         {countFormat.format(words)} {words === 1 ? 'word' : 'words'}
+        {words >= 150 ? ` · ${readingMinutes} min read` : ''}
       </span>
     </AppTooltip>
   )

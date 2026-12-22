@@ -265,6 +265,10 @@ export function normalizeAppearance(
     )
       ? (rest.defaultTaskDateMode as DefaultTaskDateMode)
       : defaults.defaultTaskDateMode,
+    mobileCheckboxSide:
+      rest.mobileCheckboxSide === 'left' || rest.mobileCheckboxSide === 'right'
+        ? rest.mobileCheckboxSide
+        : defaults.mobileCheckboxSide,
     defaultTaskDuration: (defaultTaskDurations as readonly number[]).includes(
       rest.defaultTaskDuration as number,
     )
@@ -290,6 +294,10 @@ export function normalizeAppearance(
         ? rest.defaultTaskProjectId
         : defaults.defaultTaskProjectId,
     spellcheck: typeof rest.spellcheck === 'boolean' ? rest.spellcheck : defaults.spellcheck,
+    typewriterScroll:
+      typeof rest.typewriterScroll === 'boolean'
+        ? rest.typewriterScroll
+        : defaults.typewriterScroll,
     smartTaskDates:
       typeof rest.smartTaskDates === 'boolean' ? rest.smartTaskDates : defaults.smartTaskDates,
     keepTaskDateWords:

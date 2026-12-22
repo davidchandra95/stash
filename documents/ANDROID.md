@@ -45,17 +45,17 @@ The package ID is `local.upnote2.prototype`, minimum Android API 24. Debug build
 
 ## App behavior
 
-- Cold launch starts at All notes. The drawer keeps notebook expansion separate from navigation. Notebook detail shows immediate children followed by direct notes, with pinned notes first.
-- Existing notes open without requesting the keyboard. New notes focus the wrapping title; Next moves to the body. Back first closes the keyboard or overlay, then returns through page history. At the root, it waits for pending saves before moving the app to the background.
-- Editor commands and settings definitions are shared with desktop. Mobile uses native selection handles, a scrollable floating toolbar, and a tools sheet. Short landscape viewports use compact controls and reserve a visible writing line.
-- Appearance, Typography, Editor and Sync open as settings pages. Desktop layouts, installed Mac fonts, custom cursor controls and shortcut editing are hidden. Interface, title, body and code typography remain independent.
+- Cold launch starts at All notes. Notes, Tasks, Calendar and Habits are bottom tabs, each with its own page history; the page title opens a sheet with that tab's lists, notebooks or projects. Notebook detail shows immediate children followed by direct notes, with pinned notes first.
+- Existing notes open without requesting the keyboard. New notes focus the wrapping title; Next moves to the body. Back first closes the keyboard or overlay, then returns through the tab's page history, then to Notes. At the root of Notes, it waits for pending saves before moving the app to the background.
+- Editor commands and settings definitions are shared with desktop. Mobile uses native selection handles, a scrollable floating toolbar that shows while the note is being edited, and a tools sheet. Short landscape viewports use compact controls and reserve a visible writing line.
+- Appearance, Typography, Editor, Defaults, Notifications and Sync open as settings pages. Desktop layouts, installed Mac fonts, custom cursor controls and shortcut editing are hidden. Interface, title, body and code typography remain independent.
 - Notes and preferences live in private application storage. Mobile writes are scheduled immediately, serialized, and flushed before navigation and on pause/visibility signals. The note header omits routine save status; saves complete only after SQLite acknowledges the write. Failed writes retain their draft and operation ID for Retry.
 - Projects and tasks, the calendar, PDFs and drawings are available. See [Projects and tasks](PROJECTS_AND_TASKS.md#android) and [PDF viewer](PDF_VIEWER.md).
-- Sync runs only when requested. Saving a connection or resuming the app never starts sync. Editing is paused during the existing durable sync cycle, then the library refreshes.
+- Sync runs when requested, or at the interval chosen under Settings → Sync → Sync automatically (off by default). Automatic sync runs only while the app is open and waits until 30 seconds after the last touch or key press. Saving a connection or resuming the app never starts sync. Editing is paused during the existing durable sync cycle, then the library refreshes.
 - Android tokens use AES-256-GCM with an Android Keystore key. Only ciphertext is stored in `no_backup`; the token is never written to SQLite or preferences. Missing or invalid keys require reconnecting without deleting notes. Credential loading is unavailable through frontend plugin permissions. macOS keeps its existing Keychain service.
 - Native system-bar, cutout and keyboard insets resize the WebView, then are zeroed before reaching it. CSS and VisualViewport handle the remaining browser layout without applying the keyboard height again. This also supports older Android System WebViews.
 
-Folder linking, automatic sync, iOS builds, tablet split panes and store publication are outside this milestone.
+Folder linking, sync while the app is closed, iOS builds, tablet split panes and store publication are outside this milestone.
 
 ## Validation
 

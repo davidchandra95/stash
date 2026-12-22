@@ -151,6 +151,8 @@ export interface Appearance extends CursorSettings {
   paragraphSpacing: number
   listItemSpacing: number
   editorBottomSpace: number
+  /** Desktop only. Keeps the active line near vertical center while typing. */
+  typewriterScroll: boolean
   /** Desktop only. When off, the writing toolbar appears for selections and open pickers. */
   showFormattingToolbar: boolean
   /** Notebook for notes created outside a notebook view; '' leaves them uncategorized. */
@@ -165,6 +167,8 @@ export interface Appearance extends CursorSettings {
   defaultTaskDate: DefaultTaskDate
   /** Whether new timed tasks default to a single due/start point or a duration range. */
   defaultTaskDateMode: DefaultTaskDateMode
+  /** Android only: which edge of a task or subtask row holds its checkbox. */
+  mobileCheckboxSide: MobileCheckboxSide
   /** Default duration in minutes for new ranged tasks and calendar drafts. */
   defaultTaskDuration: number
   /** Default reminder offset in minutes for timed tasks; null turns them off by default. */
@@ -187,6 +191,7 @@ export interface Appearance extends CursorSettings {
 export type NewNoteTitle = 'field' | 'firstLine'
 export type DefaultTaskDate = 'none' | 'today' | 'tomorrow' | 'nextWeek'
 export type DefaultTaskDateMode = 'date' | 'range'
+export type MobileCheckboxSide = 'right' | 'left'
 /** A named look: the appearance settings it carries are applied together. */
 export type ThemePreset = {
   id: string

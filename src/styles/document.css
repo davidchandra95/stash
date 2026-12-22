@@ -12,7 +12,7 @@
   font-family: var(--note-font);
   font-size: var(--note-size);
   line-height: var(--line-spacing, 1.5);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   tab-size: 4;
   outline: none;
   -webkit-user-select: text;
@@ -127,7 +127,7 @@
 /* ───────── Blocks ───────── */
 
 .tiptap blockquote {
-  margin: 0.8em 0;
+  margin: max(0.8em, var(--paragraph-spacing, 0px)) 0;
   padding: 0.1em 0 0.1em 1em;
   border-left: 3px solid var(--line-strong);
   color: var(--text-2);
@@ -144,7 +144,8 @@
   border-top-color: var(--accent);
 }
 .tiptap pre {
-  margin: 0.8em 0;
+  position: relative;
+  margin: max(0.8em, var(--paragraph-spacing, 0px)) 0;
   padding: 12px 14px;
   border-radius: var(--radius-lg);
   background: var(--bg-code);
@@ -160,6 +161,55 @@
   background: none;
   box-shadow: none;
   font-size: inherit;
+}
+.code-block-actions {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  line-height: 1;
+  user-select: none;
+}
+.code-block-lang {
+  color: var(--text-3);
+  opacity: 0.75;
+  pointer-events: none;
+}
+.code-block-copy {
+  height: 22px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-content) 82%, transparent);
+  box-shadow: inset 0 0 0 0.5px var(--line-strong);
+  color: var(--text-2);
+  font: var(--weight-medium) var(--text-xs) / 1 var(--font-ui);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--fast) var(--ease),
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+.tiptap pre:hover .code-block-copy,
+.code-block-copy:focus-visible,
+.code-block-copy[data-copied='true'] {
+  opacity: 1;
+}
+.code-block-copy:hover {
+  background: var(--bg-control);
+  color: var(--text);
+}
+.code-block-copy[data-copied='true'] {
+  color: var(--accent-text);
+}
+@media (hover: none) {
+  .code-block-copy {
+    opacity: 0.85;
+  }
 }
 .hljs-keyword,
 .hljs-selector-tag,
@@ -329,7 +379,7 @@
 /* ───────── Lists ───────── */
 
 .tiptap :is(ul, ol) {
-  margin: 0.4em 0;
+  margin: max(0.4em, var(--paragraph-spacing, 0px)) 0;
   padding-left: 1.6em;
 }
 .tiptap li p {
@@ -339,7 +389,7 @@
   margin-top: var(--list-item-spacing, 0px);
 }
 .tiptap ul[data-type='mixedList'] {
-  margin: 0.4em 0;
+  margin: max(0.4em, var(--paragraph-spacing, 0px)) 0;
   padding-left: max(24px, calc(1em + 8px));
   list-style: none;
   counter-reset: mixed;
@@ -685,8 +735,8 @@
   background: transparent;
 }
 .tiptap:focus .selection-highlight {
-  /* WebKit and Chromium paint an inline font box 2px taller than 1em. */
-  padding-block: max(0px, calc(0.5lh - 0.5em - 1px));
+  padding-block: 0.04em;
+  border-radius: 3px;
   background: var(--text-selection);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;

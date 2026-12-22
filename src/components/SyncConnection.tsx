@@ -29,8 +29,9 @@ export default function SyncConnection({ state }: { state: LibraryState }) {
       }}
     >
       <p className="field-help">
-        Connect your private library. Notes sync only when you press Sync. Folder-linked notes and
-        device settings stay on their original device.
+        Connect your private library. Notes sync when you press Sync, or on a schedule if
+        you turn on Sync automatically. Folder-linked notes and device settings stay on their
+        original device.
       </p>
       {state.preview && <p className="field-help">Open the Stash app to set up sync.</p>}
       <label className="field-label" htmlFor="sync-server-url">

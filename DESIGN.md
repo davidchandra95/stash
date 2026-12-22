@@ -212,7 +212,7 @@ Settings › Appearance › Theme. Native is the default.
   disabled ones fall back to `default`. Text stays `text`; body tags only switch to `pointer`
   while Command is held. During an active note or tab drag the whole window shows `grabbing`
   (`dragCursor.ts` sets `data-drag-cursor` on the root; avoid window-wide `:has()`, which WebKit
-  rechecks while typing). Image resize handles show `nwse-resize` / `nesw-resize` and hold the
+  rechecks while typing). Image resize handles show `nwse-resize` / `nesw-resize`, the note writing-width ruler shows `ew-resize`, and all three hold the
   matching `data-resize-cursor` across the window while dragging. Splitters keep `col-resize`.
 - Keyboard focus: a 2px `--focus-ring` outline. Text fields show focus with an accent border and
   a soft accent ring instead.
@@ -457,7 +457,7 @@ clicking the Dock icon or choosing Show Stash restores it.
   and, when set, Remove status. Note menus have no submenus, so the list menu shows four
   `Status: …` rows (checked group, choosing the checked one clears it) after Quick Access.
 - Note list rows show a 12px toned status glyph before the title (after the pin), muted in the
-  selected row of the active list. Android adds a Status drawer section with the four views and a
+  selected row of the active list. Android adds a Status page to the Notes browse sheet with the four views and a
   Status row in the note actions sheet that opens radio rows.
 - Note list rows with checkboxes (checklist items and inline checkboxes) show task progress in
   the meta line after the date: a 28×4px `--fill-3` bar filled with `--accent` (`--success` once
@@ -467,21 +467,21 @@ clicking the Dock icon or choosing Show Stash restores it.
 
 - The Projects sidebar follows TickTick's order: Today (with its Overdue section), Next 7 Days,
   Inbox, Summary, Calendar, Habits and Activity, then All projects, the Projects section, Filters, Tags, then Completed and Trash.
-  The Android drawer keeps that order around its own rows. Next 7 Days runs through the sixth day
+  Android lists them in the Tasks browse sheet. Next 7 Days runs through the sixth day
   ahead and repeats Overdue; later tasks stay in their project and in Calendar. Summary is read-only
   over the last 7 or 30 days. Trash rows only offer Restore, and the rail's Trash stays the notes one.
 - Subtasks are one-line checklist items in the inspector's Subtasks section, between Reminders and
   Description, headed by a `.count` pill of done/total and a slim progress bar (`.subtasks-progress`).
   Rows are `--row` high with a 14px `.task-check` and an inline title that saves on blur or Return;
   done items are struck through in `--text-3`. The remove button appears on hover or focus (always
-  on Android, where rows are 44px). Below the list sits a seamless inline `+ Add subtask…` row
+  on Android, where rows are 44px, unless its checkboxes are on the right). Below the list sits a seamless inline `+ Add subtask…` row
   (`.subtask-add`, borderless until focused on desktop; 44px bordered field on Android) whose
   leading 14px `Plus` icon aligns with the subtask checkboxes. Return keeps it open; pasting several
   lines adds one per line; Option+Up/Down reorders; Backspace in an empty item removes it. Task rows
   show a `ListChecks` "done/total" mark in the metadata (`--text-3` once all are done), and Board
   cards show a compact progress bar with "done/total". Subtasks never complete the task.
 - Task tags are separate from note tags, but share `.chip` and `tagTone()`. Only tags in use are
-  listed, in the `.side-tags` chips on desktop and a "Task tags" drawer section on Android; each opens
+  listed, in the `.side-tags` chips on desktop and the Tags page of the Tasks browse sheet on Android; each opens
   a page grouped Overdue, To do, Completed, and a task added there starts with that tag. Task rows
   and Board cards show up to two tag chips and "+N"; calendar blocks show none. The inspector's Tags
   row aligns with the other property controls and edits tags in place: Return, comma or space adds,
@@ -499,11 +499,13 @@ clicking the Dock icon or choosing Show Stash restores it.
   and saved width) shows a 2×2 stats grid (Monthly check-ins, Total check-ins, Monthly rate, Streak
   with Best), a bordered monthly calendar card, and an inline **Habit log** card whose textarea
   edits and auto-saves the selected day's note in place alongside past notes. Under 540px, day
-  columns tighten to 32px and the streak column hides. Android shows one `--fill-1` card per habit
-  with 36px days, and the habit page reuses the shared inspector body.
-- Activity (`src/activity/*`, `src/styles/activity.css`) is a Projects page after Habits, also a drawer
-  page on Android, that shows streaks and a year of work. `TabChips` picks All, Notes, Tasks or
-  Habits; a unified 4-column `--bg-control` KPI strip with `1px` dividers shows the current streak
+  columns tighten to 32px and the streak column hides. Android keeps one
+  grid: 54px rows with the name and streak, 22px circles, and today as an `--accent-soft` column with
+  30px circles. Any of the seven days can be tapped, across its whole cell; a past day the habit wasn't
+  due on is a dot. The habit page reuses the shared inspector body.
+- Activity (`src/activity/*`, `src/styles/activity.css`) is a Projects page after Habits, opened
+  from the Habits bar on Android, that shows streaks and a year of work. `TabChips` picks All,
+  Notes, Tasks or Habits; a unified 4-column `--bg-control` KPI strip with `1px` dividers shows the current streak
   (a Flame in `--warning` while active, `--text-4` at zero), the longest streak, active days and
   the busiest day with uppercase micro-labels and bold `tabular-nums` values + `.kpi-unit` labels;
   below them is a 53-week grid,
@@ -621,7 +623,7 @@ clicking the Dock icon or choosing Show Stash restores it.
   reminder still ahead show a 12px `--text-3` bell after their date; calendar blocks don't.
   Permission text appears only when notifications won't reach the person, and offers the one action
   that helps. Settings › Notifications always shows the status. See `documents/TASK_REMINDERS.md`.
-  Recent reminders is a rail popover on desktop and a drawer page on Android: title, then time and
+  Recent reminders is a rail popover on desktop and a page opened from the Tasks browse sheet on Android: title, then time and
   offset in `--text-3`. Its unread mark is an `--accent` dot, because red means a missed deadline.
 
 - Calendar is a Projects pane with a sticky date header, scrollable all-day area and time grid.
@@ -701,8 +703,26 @@ clicking the Dock icon or choosing Show Stash restores it.
   `--writing-width` (percentage of the scroll pane). Defaults: system fonts, 15px, 1.6, and 8px
   between paragraphs. Enter starts a new paragraph and Shift+Enter a new line inside it, so
   paragraph spacing is what tells them apart.
-- Above the title: a meta line with the edited date, word count and save problems. Below the
-  title: notebook chips and the "Notebook" menu chip.
+- Above the title: a meta line with the edited date, word count, save problems, and (on desktop
+  plain notes) a right-aligned `Ruler` handle (`NoteWidthRuler`) flush with the note's right edge.
+  Dragging it horizontally adjusts `--writing-width` (40–100%, synced with Settings › Editor ›
+  Writing width) while showing a vertical dotted accent guide from the icon to the bottom of the
+  scroll pane and a live percentage readout; Escape cancels, arrow keys adjust by step, and
+  double-clicking toggles between a comfortable ~720px reading measure and 100%. In split notes
+  (`.editor-groups.is-split`), `.note-article` keeps a `min(100%, 600px)` floor so narrow split
+  columns don't waste margin. The note title (`NoteTitleField`) is an auto-sizing wrapping
+  `<textarea>` (`Enter` and `ArrowDown` on the last line focus the editor body; `ArrowUp` from the
+  top line of the editor body returns focus to the end of the title). Below the title: notebook
+  chips and the "Notebook" menu chip.
+- External links (`https://`, `http://`, `mailto:`) in desktop native notes open directly on
+  `⌘`/`Ctrl`-click (or plain click when read-only). Hovering or plain-clicking a link in desktop
+  notes shows a compact `.link-popover` bar (`LinkPopover`) with Open, Copy, and (when editable)
+  Edit and Remove actions.
+- Clicking the empty space below the last line in `.note-scroll` focuses the editor at the end of
+  the note. `Option+Up/Down` moves the current top-level block or list item up or down among its
+  siblings while keeping the caret's relative position. Settings › Editor › Writing offers an
+  optional **Typewriter scrolling** toggle (`Appearance.typewriterScroll`, desktop only) that keeps
+  the active line centered vertically (~45% from top) while typing or navigating by keyboard.
 - The formatting toolbar floats beside the selection (above it, or below near the top edge) and
   shows only while the editor has focus and a selection, or while one of its pickers is open.
   "Always show formatting toolbar" docks it at the bottom center. It is at most 460px wide;
@@ -727,7 +747,13 @@ clicking the Dock icon or choosing Show Stash restores it.
 - Note information is a dialog from Note actions (a sheet on Android) showing dates, length,
   notebooks and backlinks. Backlinks are `--row` rows with the title and a `--text-3` notebook.
 - Find in note sits under the editor bar; the table of contents docks on the right or overlays
-  when the pane is narrow.
+  when the pane is narrow. The TOC highlights the primary active section with an `--accent` left
+  rule and `--accent-soft` tint, auto-scrolls the active row into view, and aligns clicked headings
+  near the top of the reading pane (`24px` offset).
+- Code blocks display a quiet language label (when non-plaintext) and a hover-revealed Copy button
+  in the top-right corner. Longer notes (150+ words) show an estimated reading time beside the word
+  count in `.note-meta`, and Focus mode softly dims `.note-meta` and `.note-chips` until hovered or
+  focused.
 - Top-level headings fold (`src/editor/headingFolds.ts`): a chevron in the left gutter
   (`--text-3`, accent on hover) shows on heading hover and stays, turned right, while folded.
   A fold hides the blocks up to the next heading of the same or a higher level. Folding is view
@@ -792,68 +818,116 @@ Android uses the same tokens, color roles, accent and color mode, at touch size.
 then `src/mobile/mobile.css`, which raises the geometry and type tokens and lays out the mobile
 surfaces. Don't add colors there; use the tokens.
 
-- **Touch tokens** (on `html[data-platform='mobile']`): `--text-md` 16, `--text-sm` 14,
-  `--text-lg` 18; `--bar` 48, `--row` 48, `--control` 44, `--control-sm` 36, `--icon` 22,
-  `--target` 48, `--radius-sheet` 16.
-- **Targets:** anything that acts on tap is at least 48px (`--target`); rows and fields are at
-  least 44px. Controls that draw smaller (push buttons, switches, swatches) extend their tap
+- **Touch tokens** (on `html[data-platform='mobile']`): `--text-md` 15, `--text-sm` 13,
+  `--text-lg` 17; `--bar` 44, `--row` 44, `--control` 40, `--control-sm` 32, `--icon` 20,
+  `--target` 44, `--radius-sheet` 16. Text inputs stay at 16px.
+- **Targets:** rows and bar buttons are 44px (`--target`); sheet rows are 42px. Compact buttons on
+  the task page may take taps across about 38px, and date and time picker controls are 36px.
+  Controls that draw smaller (push buttons, switches, swatches) extend their tap
   area with a transparent `::before`.
 - **Feedback:** touch screens keep `:hover` after a tap, so mobile neutralizes hover fills under
   `(hover: none)` and shows pressed states (`:active`) instead: `--fill-1` on rows, `--fill-2`
   in sheets and on buttons.
-- **App bar:** 48px, with 48px round icon buttons. In a note the bar is only the drawer and Note
-  actions buttons, on `--fill-1`.
-- **Drawer** is the desktop sidebar: `--bg-sidebar`, the same view icons (`--text-2`, accent when
-  selected), notebook colors kept, selection `--fill-3`, counts follow "Show note counts".
-- **Notes list:** 48px rows (55px with a preview line). In All notes the notebook icon and name
+- **App bar:** 44px, with 44px round icon buttons. A tab's own list has its title on the left as a
+  button with a small chevron that opens the browse sheet; pages above it have a back arrow instead.
+  In a note the bar is only Back and Note actions, on `--fill-1`.
+- **Bottom tabs** (`.mobile-tabs`): Notes, Tasks, Calendar, Habits. 52px, a 21px icon over an 11px
+  label, `--accent-text` when current, a hairline above. Landscape puts icon and label on one 40px
+  line and a screen under 300px high has none. They hide in a note, a task, a PDF and while the
+  keyboard is open. Each tab keeps its own stack (`navigation.ts`): tapping the current tab goes to
+  its list, then its first page (All notes, Today); Back from a tab's list goes to Notes, then
+  leaves the app. Links open on top of the current tab so Back returns; reminders open in Tasks.
+- **Browse sheet:** the tab's lists, its notebooks or projects, then a two-column
+  More group and Sync and Settings. Tags, Status, PDFs and Filters are pages inside it with a back
+  arrow. View icons are `--text-2`, accent when selected, notebook colors are kept, and counts follow
+  "Show note counts".
+- **Round + button** (`.mobile-compose`): 48px, above the tabs, makes what the page holds: a note, a
+  task, a project or a habit. Lists end with 88px so the last checkbox scrolls clear of it. Pages that
+  can't take new items (Trash, Completed, Summary) have none. **Add task** is the shared smart input
+  with date, priority and project buttons under it, prefilled from the page; the date opens the
+  shared quick picks and calendar inside the sheet. The sheet stays open to add several.
+- **Notes list:** 44px rows (54px with a preview line). In All notes the notebook icon and name
   sit on the title line; a note with no notebook shows only a muted icon. Rows have no visible
   actions button: long-press opens note actions, and a button that stays hidden until focused
   gives keyboards and screen readers the same route.
 - **Bottom sheets** (note, notebook and list actions) are floating surfaces: `--bg-elevated`,
-  blur, `--shadow-pop`, 16px top radius, 48px rows with 20px `--text-2` icons. They sit above
+  blur, `--shadow-pop`, 16px top radius, 42px rows with 20px `--text-2` icons. They sit above
   the keyboard and center at 560px wide on wide screens. Dialogs stay centered in the space
   above the keyboard. Note actions lead with a row of four 64px icon tiles (Pin, Quick Access,
   Duplicate, Copy link).
-- Sheets and the drawer dismiss by dragging their header: a sheet down, the drawer left. The
+- Sheets dismiss by dragging their header down. The
   surface follows the finger directly; past 30% of its size, or on a flick, it slides out in
   200ms (`motion.sheet`), otherwise it settles back. Scrolling content is not a drag handle.
-- **Note:** the formatting bar floats above the keyboard on `--bg-elevated-solid` (no blur, so
+- **Note:** the formatting bar shows only while the note body is being edited (`data-writing`) and
+  hides when the keyboard closes. It floats above the keyboard on `--bg-elevated-solid` (no blur, so
   the writing-tools sheet inside it isn't clipped) and scrolls sideways. The table of contents
   is an overlay panel. Mobile keeps the native caret and selection.
-- **Projects** are a stack of pages: project list, project page, task page. The drawer lists them
-  after Notebooks. Task rows are at least 56px with a 22px checkbox that takes taps across the
-  48px target, as does the small checkbox in a task mention. Project pills and task property rows
-  open bottom sheets. Undo for a delete is a `.notice` above the keyboard. Date sheets show the
-  fields as rows over one inline calendar (the shared `DateCalendar`, with Today and Clear), not
-  the native date input. Task and habit pages end with the `Created · Edited` / `Started` line,
-  and a task with a legacy due time shows that field after its property rows. The desktop
-  resizable inspector has no phone counterpart.
-  The drawer also opens Today, Next 7 Days, Summary, Completed and Trash, which use the same task
+- **Projects** are a stack of pages: project list, project page, task page. The Tasks
+  browse sheet lists them. Task rows are 44px, or 50px with a second line (project in smart lists,
+  time, repeat, tags). The due day sits at the right end in its due color, after subtasks done and a
+  bell for reminders set by hand. The 18px checkbox takes taps across the 44px target, as does the
+  small checkbox in a task mention, and its border shows High and Medium priority. Checkboxes on task
+  rows, the task title and subtasks sit at the right edge, in thumb reach; Settings → Appearance →
+  Checkbox side moves them left. On the right, a subtask's Remove button shows only while it is edited. Rows have no
+  visible actions button: a long press opens task actions, and a button that stays hidden until
+  focused gives keyboards and screen readers the same route. A project's name is in the app bar with
+  a List/Board button; under it one line (status, dates, health, tasks done) opens the project sheet,
+  over a 2px progress line. Undo for a delete is a `.notice` above the keyboard. Task and habit
+  pages end with the `Created · Edited` / `Started` line. The desktop resizable inspector has no
+  phone counterpart.
+- **Task page:** checkbox and title, one wrapping row of 28px buttons (`.mobile-task-buttons`), tags,
+  subtasks, notes. The buttons are desktop's status button with its arrow, a separate ✓, then priority,
+  date, repeat and reminders: tinted with a role color once set, outlined on `--fill-1` when empty.
+  Each takes taps across 38px, with 10px between lines so the tap areas don't overlap. The
+  project's name in the app bar opens Move to project.
+- **Date & time sheet** (`WhenSheet.tsx`) is the phone counterpart of `SmartDatePicker` and shares
+  its quick picks (`datePresets`), repeat rules and store actions: Start and Due fields, a typed
+  date, quick picks, the calendar, then Time, Repeat and Reminders rows. Those open pages inside
+  the same sheet, whose back arrow and Android Back return to the first page; from the task's own
+  buttons they open directly, and Back closes. Edits save at once, so the header has Done, not a
+  cross. Controls are 36px, fields and rows 42px. Times are wheels whose middle row is the value,
+  each with the shared `TimeSelect` for keyboards and screen readers. A deadline kept apart from
+  the work time has its own button, and the sheet says before a new date replaces it. Project dates
+  still use fields as rows over one inline calendar, not the native date input.
+- **Task lists and boards:**
+  The Tasks browse sheet opens Today, Next 7 Days, Summary, Completed and Trash, which use the same task
   rows with the project name; Trash rows have only Restore.
-  The project list switches to a Timeline that scrolls sideways with names pinned, and a project
+  The project list switches to a Timeline that opens on today and scrolls sideways with names pinned,
+  and a project
   to Board: snap-scrolling status columns of task rows. Holding a card for 350ms lifts it (a short
   buzz, `--shadow-pop`, the target column outlined in `--accent`, a 2px accent line for the gap)
   and it follows the finger across columns; the board and page scroll near their edges and the
   board stops snapping meanwhile. A finger that moves before the hold ends is a scroll, so
   nothing takes touches away from scrolling; a mouse drags past 6px at once. Releasing sets the
   column's status and the order, as the desktop board does; the Status sheet and Move up and
-  Move down remain for keyboards and screen readers. In a project's list, each row of a
-  status group with two or more tasks ends in a 48px grip (`touch-action: none` on the grip alone,
-  so the list still scrolls): drag it past 6px to reorder within the group (the row follows the
-  finger on `--shadow-pop`, a 2px accent line marks the gap, the list scrolls near its edges), or
-  press Up or Down on the focused grip. Task actions opened from a project's
+  Move down remain for keyboards and screen readers. Rows in a project's list lift the same way to
+  reorder within their status group. A row or card held and let go in place opens its actions.
+  Task actions opened from a project's
   list or board add Move up and Move down within the task's status group (the sheet stays open,
-  and the ends are disabled); the smart lists, ordered by date, omit them. The new-task row is the shared
-  smart input; a recognized date takes its own line.
-  Saved task filters sit in a drawer Filters section after Task tags and open as a task list with
+  and the ends are disabled); the smart lists, ordered by date, omit them. New tasks come from
+  the + button.
+  Saved task filters sit on the browse sheet's Filters page and open as a task list with
   the one-line description under the bar. Filter actions (Edit, Duplicate, Delete with undo) are a
-  bottom sheet from the bar; New and Edit reuse the desktop dialog with 44px option chips.
-- **PDFs** are a drawer section and a page: the shared reader under the app bar. Its notes button
-  opens the companion note as an ordinary note page instead of a paired pane.
+  bottom sheet from the bar; New and Edit reuse the desktop dialog with 32px option chips.
+- **Calendar** puts its title and buttons in the app bar: the period, with a chevron, opens the view
+  list; then previous, today, next, and Calendar actions (Go to a date, Arrange tasks, View options)
+  as a bottom sheet. Day view has the week as a 52px strip (36px in landscape) in place of the day's
+  own heading. Hold, drag and resize work as before. Under 900px, blocks in the multi-day views have no
+  checkbox: the name takes the block over two lines, and tapping it opens the task. Month and
+  Multi-Week fit all seven days across with 32px blocks, no flag or time (a late or soon due date
+  colors the name), and tapping a day opens it. Agenda rows are task rows: the name, then when and
+  the project, with the checkbox on the chosen side.
+- **PDFs** are a page of the Notes browse sheet and a reader page: the shared reader under the app bar. Its notes button
+  opens the companion note as an ordinary note page instead of a paired pane. Its top bar is 44px; page and
+  zoom controls take two rows, or one from 640px wide.
 - **Drawings** open on tap in a full-screen dialog with Excalidraw's touch interface.
 - **Settings** are pages with the desktop Settings content and groups, minus desktop-only items
   (translucent sidebar, writing width, formatting toolbar, cursor drawing, shortcuts). Sliders
   stack under their label.
+- **Wide screens** (landscape phones, tablets) use the same pages, not split panes. Settings, task and
+  habit pages keep a 640px column; lists, boards and notes use the full width.
+- **Empty lists** say what the list is: "Trash is empty", "No notes here", and the welcome line only
+  in All notes. Don't point at the + on a page without one.
 - Keep the safe-area padding, the visual-viewport variables (`--mobile-height`, `--mobile-top`,
   `--mobile-bottom`) and the short-screen rules that keep a writing line visible with the
   keyboard open in landscape.
@@ -862,8 +936,8 @@ surfaces. Don't add colors there; use the tokens.
 
 - Check 1280×800 and 900×650 in light and dark, in each theme, with two or more accent colors,
   a custom accent, and each Surface color.
-- For Android changes, check `?mobile=1` at 390×844 and 844×390 in light and dark, plus a short
-  viewport (about 844×260) for the keyboard-open case.
+- For Android changes, check `?mobile=1` at 360×780, 390×844 and 844×390 in light and dark, plus a
+  short viewport (about 844×260) for the keyboard-open case and 800×1280 for tablets.
 - Check the sidebar hidden, notes list hidden, focus mode, a PDF with notes, split notes, and
   Settings at a narrow width.
 - Check hover, selection (active and inactive pane), keyboard focus, disabled and error states,

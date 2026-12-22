@@ -69,7 +69,7 @@ test('body search publishes before a slow final read and keeps selection stable'
   await page.evaluate(() => Reflect.get(window, 'releaseSyntheticSearchRead')('synthetic-slow'))
   await expect(page.locator('.content-search-results')).toHaveAttribute('aria-busy', 'false')
   await field.press('Enter')
-  await expect(page.locator('input.note-title')).toHaveValue('synthetic-old')
+  await expect(page.locator('.note-title')).toHaveValue('synthetic-old')
   await expect(page.locator('.note-find-match.current-match')).toContainText('needlemarker')
 })
 

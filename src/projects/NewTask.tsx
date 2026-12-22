@@ -6,7 +6,7 @@ import {
   subscribeDisplayZone,
   type TaskSchedule,
 } from './schedule'
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import * as Dropdown from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
 import AppTooltip from '../components/AppTooltip'
@@ -18,7 +18,7 @@ import { createTaskConfirmed } from './actions'
 import { daysBetween, formatDate, priorities, today, type Priority, type Task } from './model'
 import ProjectRing from './ProjectRing'
 import type { TaskRepeat } from './repeat'
-import SmartDatePicker, { repeatShortLabel } from './SmartDatePicker'
+import SmartDatePicker, { formatTime12, repeatShortLabel } from './SmartDatePicker'
 import {
   findPriorityTrigger,
   findProjectMention,
@@ -74,8 +74,10 @@ export function NewTaskForm({
   projectId,
   disabled,
   dueToday = false,
+  defaultDue,
   tags = [],
   variant = 'inline',
+  renderDatePicker,
   appearance,
   onAppearance,
   onCreated,
@@ -85,8 +87,20 @@ export function NewTaskForm({
   projectId: string | null
   disabled: boolean
   dueToday?: boolean
+  /** The day a new task falls on unless its text or picker says otherwise. */
+  defaultDue?: string
   /** Tags every new task starts with, so a task added from a tag's page stays on it. */
   tags?: string[]
+  /**
+   * Lays the form out for a phone's Add sheet: date, priority and project as buttons under the
+   * field, with this picker opening in the sheet instead of a popover.
+   */
+  renderDatePicker?: (props: {
+    date: string | null
+    time: string | null
+    endTime: string | null
+    onChange: (next: { date: string | null; time: string | null; endTime?: string | null }) => void
+  }) => ReactNode
   /** `quickAdd` starts as a compact spotlight row and expands its action bar on first keystroke. */
   variant?: 'inline' | 'quickAdd'
   appearance: Appearance
@@ -199,6 +213,7 @@ export function NewTaskForm({
   ].sort((a, b) => a.start - b.start)
   const defaultDueDate = (() => {
     if (dueToday) return current
+    if (defaultDue) return defaultDue
     switch (appearance.defaultTaskDate) {
       case 'today':
         return current
@@ -249,6 +264,7 @@ export function NewTaskForm({
     setExplicit(null)
     setOffset('')
     setError('')
+    if (sheet) setOpen(false)
   }
   const formatDateToken = (iso: string) => {
     const [y, m, d] = iso.split('-').map(Number)
@@ -386,6 +402,7 @@ export function NewTaskForm({
   }
 
   const quickAdd = variant === 'quickAdd'
+  const sheet = !!renderDatePicker
   const expanded =
     quickAdd && (draft.length > 0 || showDescription || (explicitOrParsedPriority ?? 0) > 0)
   const liveProjects = projects.filter((p) => p.deletedAt === null)
@@ -668,8 +685,9 @@ export function NewTaskForm({
               value={draft}
               maxLength={500}
               disabled={disabled}
-              readOnly={saving}
-              autoFocus={quickAdd}
+              // Android closes the keyboard for a read-only field; the sheet ignores typing instead.
+              readOnly={saving && !sheet}
+              autoFocus={quickAdd || sheet}
               autoComplete="off"
               enterKeyHint="done"
               onFocus={(event) => {
@@ -695,6 +713,7 @@ export function NewTaskForm({
                 composing.current = false
               }}
               onChange={(event) => {
+                if (saving) return
                 const next = event.target.value
                 setDismissed((items) => moveDismissedDates(draft, next, items))
                 setDraft(next)
@@ -932,7 +951,7 @@ export function NewTaskForm({
           }}
         />
       )}
-      {!quickAdd && pickedOption && (
+      {!quickAdd && !sheet && pickedOption && (
         <span className="smart-task-project">
           {pickedOption.project ? (
             <ProjectRing project={pickedOption.project} ratio={null} />
@@ -956,6 +975,95 @@ export function NewTaskForm({
           </AppTooltip>
         </span>
       )}
+      {sheet && (
+        <div className="add-task-buttons">
+          <div className="add-task-chips">
+            <button
+              type="button"
+              className={`detail-chip is-date${dueDate ? ' is-set' : ''}`}
+              aria-expanded={open}
+              aria-label={`${prefix}: ${label}. Change date`}
+              disabled={disabled || saving}
+              onClick={() => {
+                // The picker takes the keyboard's place.
+                if (!open) input.current?.blur()
+                setOptionsOpen(!open)
+              }}
+            >
+              <Calendar aria-hidden="true" />
+              {dueDate
+                ? `${dayLabel}${dueTime ? ` · ${formatTime12(dueTime)}${endTime ? ` – ${formatTime12(endTime)}` : ''}` : ''}`
+                : 'Date'}
+            </button>
+            <button
+              type="button"
+              className="detail-chip is-priority"
+              data-priority={effectivePriority}
+              aria-label={`Priority: ${priorities[effectivePriority].label}`}
+              disabled={disabled || saving}
+              onClick={() => setPriority(((effectivePriority + 1) % 4) as Priority)}
+            >
+              <Flag aria-hidden="true" />
+              {effectivePriority ? priorities[effectivePriority].label : 'Priority'}
+            </button>
+            <Dropdown.Root open={projectMenuOpen} onOpenChange={setProjectMenuOpen}>
+              <Dropdown.Trigger asChild>
+                <button
+                  type="button"
+                  className="detail-chip"
+                  aria-label={`Project: ${destinationOption.name}`}
+                  disabled={disabled || saving}
+                >
+                  {destinationOption.project ? (
+                    <ProjectRing project={destinationOption.project} ratio={null} />
+                  ) : (
+                    <Inbox aria-hidden="true" />
+                  )}
+                  <span className="truncate">{destinationOption.name}</span>
+                </button>
+              </Dropdown.Trigger>
+              <Dropdown.Portal>
+                <Dropdown.Content className="menu" align="start" sideOffset={6} collisionPadding={8}>
+                  {[null, ...liveProjects].map((project) => (
+                    <Dropdown.Item
+                      key={project?.id ?? 'inbox'}
+                      className="menu-item"
+                      onSelect={() => setSelectedProject({ id: project?.id ?? null })}
+                    >
+                      {project ? (
+                        <span className="menu-icon" aria-hidden="true">
+                          <ProjectRing project={project} ratio={null} />
+                        </span>
+                      ) : (
+                        <Inbox className="menu-icon" aria-hidden="true" />
+                      )}
+                      <span className="menu-text">{project?.name ?? 'Inbox'}</span>
+                    </Dropdown.Item>
+                  ))}
+                </Dropdown.Content>
+              </Dropdown.Portal>
+            </Dropdown.Root>
+          </div>
+          <button
+            type="submit"
+            className="add-task-submit"
+            // Keeps the field focused, so the keyboard stays up for the next task.
+            onMouseDown={(event) => event.preventDefault()}
+            aria-label="Add task"
+            disabled={disabled || saving || !draft.trim()}
+          >
+            <ArrowUp aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {open &&
+        renderDatePicker?.({
+          date: dueDate,
+          time: dueTime,
+          endTime: endTime ?? null,
+          onChange: setExplicit,
+        })}
+      {!sheet && (
       <div className={quickAdd ? 'quick-add-footer-wrap' : 'smart-task-date-inline-wrap'}>
         <div className={quickAdd ? 'quick-add-footer' : 'smart-task-date'}>
           {quickAdd && (
@@ -1260,7 +1368,8 @@ export function NewTaskForm({
           )}
         </div>
       </div>
-      {!quickAdd && draft.trim() && (
+      )}
+      {!quickAdd && !sheet && draft.trim() && (
         <button
           type="submit"
           className="btn btn-primary btn-sm new-task-submit"

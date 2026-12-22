@@ -125,6 +125,7 @@ export {
   Redo2,
   RotateCcw,
   Rows3,
+  Ruler,
   Scissors,
   Strikethrough,
   Subscript,

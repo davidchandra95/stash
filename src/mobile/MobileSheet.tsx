@@ -1,47 +1,43 @@
 import { useRef, type PointerEvent, type ReactNode } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
-import { X } from '../icons'
+import { ArrowLeft, X } from '../icons'
 import { animate, motion } from '../motion'
 
 /** Dragging the header this far (or flicking it) dismisses the sheet. */
 const dismissFraction = 0.3
 const flickSpeed = 0.5 // px per ms
 
-/** A bottom sheet, or the navigation drawer. Theme comes from <html data-theme>. */
+/** A bottom sheet. Theme comes from <html data-theme>. */
 export default function MobileSheet({
   title,
   close,
   children,
-  drawer,
+  onBack,
+  backLabel = 'Back',
+  done,
 }: {
   title: string
   close: () => void
   children: ReactNode
-  drawer?: boolean
+  /** Returns from a page inside the sheet to its first page. */
+  onBack?: () => void
+  backLabel?: string
+  /** Edits save as they are made, so closing reads as Done instead of a cross. */
+  done?: boolean
 }) {
   const content = useRef<HTMLDivElement>(null)
   const drag = useRef<{ id: number; start: number; at: number; time: number; speed: number }>(
     undefined,
   )
-  // Sheets pull down and the drawer pushes left; the header is the handle, so the
-  // sheet's scrolling content keeps its own gestures.
-  const offset = (event: PointerEvent) => {
-    const position = drawer ? event.clientX : event.clientY
-    const delta = position - drag.current!.start
-    return drawer ? Math.min(0, delta) : Math.max(0, delta)
-  }
+  // The header is the handle, so the sheet's scrolling content keeps its own gestures.
+  const offset = (event: PointerEvent) => Math.max(0, event.clientY - drag.current!.start)
   const place = (value: number) => {
-    content.current!.style.transform = value
-      ? drawer
-        ? `translateX(${value}px)`
-        : `translateY(${value}px)`
-      : ''
+    content.current!.style.transform = value ? `translateY(${value}px)` : ''
   }
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     if (!event.isPrimary || (event.target as Element).closest('button')) return
     event.currentTarget.setPointerCapture(event.pointerId)
-    const start = drawer ? event.clientX : event.clientY
-    drag.current = { id: event.pointerId, start, at: 0, time: event.timeStamp, speed: 0 }
+    drag.current = { id: event.pointerId, start: event.clientY, at: 0, time: event.timeStamp, speed: 0 }
     content.current!.style.animation = 'none'
   }
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {
@@ -59,24 +55,23 @@ export default function MobileSheet({
     if (!current || current.id !== event.pointerId) return
     drag.current = undefined
     const element = content.current!
-    const size = drawer ? element.offsetWidth : element.offsetHeight
+    const size = element.offsetHeight
     const distance = Math.abs(current.at)
-    const axis = drawer ? 'translateX' : 'translateY'
-    const from = { transform: `${axis}(${current.at}px)` }
+    const from = { transform: `translateY(${current.at}px)` }
     place(0)
     if (
       event.type === 'pointerup' &&
       (distance > size * dismissFraction || (distance > 24 && current.speed > flickSpeed))
     ) {
-      element.style.transform = `${axis}(${drawer ? -size : size}px)`
+      element.style.transform = `translateY(${size}px)`
       animate(
         element,
-        [from, { transform: `${axis}(${drawer ? -size : size}px)` }],
+        [from, { transform: `translateY(${size}px)` }],
         motion.sheet,
         close,
       )
     } else if (distance) {
-      animate(element, [from, { transform: `${axis}(0)` }], motion.sheet)
+      animate(element, [from, { transform: 'translateY(0)' }], motion.sheet)
     }
   }
   return (
@@ -90,7 +85,7 @@ export default function MobileSheet({
         <Dialog.Overlay className="mobile-scrim" />
         <Dialog.Content
           ref={content}
-          className={drawer ? 'mobile-drawer' : 'mobile-sheet'}
+          className="mobile-sheet"
           onOpenAutoFocus={(e) => {
             e.preventDefault()
           }}
@@ -103,13 +98,22 @@ export default function MobileSheet({
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
           >
+            {onBack && (
+              <button className="icon-btn" aria-label={backLabel} onClick={onBack}>
+                <ArrowLeft aria-hidden="true" />
+              </button>
+            )}
             <Dialog.Title>{title}</Dialog.Title>
-            <Dialog.Close className="icon-btn" aria-label={`Close ${title}`}>
-              <X aria-hidden="true" />
-            </Dialog.Close>
+            {done ? (
+              <Dialog.Close className="mobile-sheet-done">Done</Dialog.Close>
+            ) : (
+              <Dialog.Close className="icon-btn" aria-label={`Close ${title}`}>
+                <X aria-hidden="true" />
+              </Dialog.Close>
+            )}
           </header>
           <Dialog.Description className="sr-only">
-            {drawer ? 'Choose a library view or notebook.' : `${title} options`}
+            {`${title} options`}
           </Dialog.Description>
           {children}
         </Dialog.Content>

@@ -158,3 +158,32 @@ it('keeps empty diagrams local and refreshes previews on ancestor appearance cha
   expect(render).toHaveBeenCalledTimes(2)
   expect(editor.getJSON()).toEqual(before)
 })
+
+it('shows a language badge and copies code without mutating the document', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText },
+  })
+  const editor = make(content('const x = 42', 'typescript'))
+  const before = editor.getJSON()
+  const lang = editor.view.dom.querySelector<HTMLElement>('.code-block-lang')!
+  const copy = editor.view.dom.querySelector<HTMLButtonElement>('.code-block-copy')!
+  expect(lang.hidden).toBe(false)
+  expect(lang.textContent).toBe('typescript')
+  expect(copy.textContent).toBe('Copy')
+
+  copy.click()
+  await Promise.resolve()
+  expect(writeText).toHaveBeenCalledWith('const x = 42')
+  expect(copy.textContent).toBe('Copied')
+  expect(copy.dataset.copied).toBe('true')
+  expect(editor.getJSON()).toEqual(before)
+
+  await vi.advanceTimersByTimeAsync(1500)
+  expect(copy.textContent).toBe('Copy')
+  expect(copy.dataset.copied).toBeUndefined()
+
+  editor.commands.updateAttributes('codeBlock', { language: 'plaintext' })
+  expect(lang.hidden).toBe(true)
+})

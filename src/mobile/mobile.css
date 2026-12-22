@@ -4,28 +4,28 @@
  *
  * Colors, accent and color mode come unchanged from tokens.css. This file raises geometry
  * and type tokens to touch sizes, resizes shared controls to match, and lays out the mobile
- * surfaces: app bar, notes list, drawer, bottom sheets, note editor and settings pages.
- * Action targets are at least 48px; rows and fields at least 44px.
+ * surfaces: app bar, tab bar, notes list, bottom sheets, note editor and settings pages.
+ * Rows, bar buttons and other action targets are 44px; buttons draw at 40px, or 32px small.
  */
 
 html[data-platform='mobile'] {
   --font-ui: system-ui, Roboto, 'Segoe UI', sans-serif;
 
   --text-xs: 12px;
-  --text-sm: 14px;
-  --text-md: 16px;
-  --text-lg: 18px;
-  --text-xl: 20px;
-  --leading: 22px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 19px;
+  --leading: 21px;
 
-  --bar: 48px;
-  --row: 48px;
-  --control: 44px;
-  --control-sm: 36px;
-  --icon: 22px;
-  --icon-sm: 18px;
+  --bar: 44px;
+  --row: 44px;
+  --control: 40px;
+  --control-sm: 32px;
+  --icon: 20px;
+  --icon-sm: 17px;
   /* Minimum touch target for anything that acts on tap. */
-  --target: 48px;
+  --target: 44px;
   --radius-sheet: 16px;
 
   -webkit-tap-highlight-color: transparent;
@@ -59,8 +59,8 @@ select {
   .mobile-note-header .icon-btn:hover:not(:active) {
     background: var(--fill-1);
   }
-  .task-check:hover:not(:disabled, .is-doing, .is-done, .is-cancelled) {
-    box-shadow: inset 0 0 0 1.25px var(--line-strong);
+  .task-check:hover:not(:disabled, .is-doing, .is-done, .is-cancelled, [data-priority='2'], [data-priority='3']) {
+    border-color: var(--line-strong);
   }
   .task-ref:hover:not(.ProseMirror-selectednode) {
     background: none;
@@ -85,7 +85,7 @@ select {
   height: var(--icon);
 }
 
-/* Push buttons draw at 44px (36px small) and take taps across a 48px band. */
+/* Push buttons draw at 40px (32px small) and take taps across a 44px band. */
 .btn {
   position: relative;
   min-height: var(--control);
@@ -113,7 +113,8 @@ select {
 }
 
 .field {
-  padding: 10px 12px;
+  padding: 8px 12px;
+  font-size: 16px;
   border-radius: 10px;
 }
 .field-shell {
@@ -128,7 +129,7 @@ select {
 }
 .field-shell > input {
   height: calc(var(--target) - 2px);
-  font-size: var(--text-md);
+  font-size: 16px;
 }
 .field-shell .icon-btn {
   width: var(--target);
@@ -148,25 +149,25 @@ select {
   line-height: 20px;
 }
 
-/* Switches grow to 44×26 and take taps across a 48px band. */
+/* Switches grow to 40×24 and take taps across a 44px band. */
 .switch {
-  width: 44px;
-  height: 26px;
-  border-radius: 13px;
+  width: 40px;
+  height: 24px;
+  border-radius: 12px;
 }
 .switch::before {
   content: '';
   position: absolute;
-  inset: -11px -2px;
+  inset: -10px -2px;
 }
 .switch::after {
   top: 2px;
   left: 2px;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
 }
 .switch[aria-checked='true']::after {
-  transform: translateX(18px);
+  transform: translateX(16px);
 }
 
 .segmented {
@@ -174,7 +175,7 @@ select {
   border-radius: 10px;
 }
 .segmented > button {
-  min-height: 38px;
+  min-height: 32px;
   padding: 0 14px;
   border-radius: var(--radius-lg);
   font-size: var(--text-sm);
@@ -184,8 +185,8 @@ select {
   border-radius: var(--radius-lg);
 }
 .tab-chips > button {
-  min-height: 36px;
-  padding: 6px 12px;
+  min-height: 32px;
+  padding: 5px 12px;
   border-radius: var(--radius-lg);
   font-size: var(--text-sm);
 }
@@ -617,15 +618,19 @@ select {
   position: absolute;
   z-index: 4;
   right: calc(var(--space-6) + env(safe-area-inset-right));
-  bottom: calc(var(--space-7) + env(safe-area-inset-bottom));
+  bottom: calc(var(--space-7) + var(--mobile-tab-bar, 0px) + env(safe-area-inset-bottom));
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 56px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
   background: var(--accent);
   box-shadow: var(--shadow-pop);
   color: var(--on-accent);
+}
+.mobile-compose > .ui-icon {
+  width: 22px;
+  height: 22px;
 }
 .mobile-compose:active:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 85%, black);
@@ -633,6 +638,57 @@ select {
 .mobile-compose:disabled {
   background: var(--fill-3);
   color: var(--text-4);
+}
+
+/* Bottom tabs. Lists above them end with room for the + button beside the last checkbox. */
+.mobile-app[data-tabs] {
+  --mobile-tab-bar: 52px;
+}
+.mobile-tabs {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  height: var(--mobile-tab-bar);
+  border-top: 1px solid var(--line);
+  background: var(--bg-content);
+}
+.mobile-tabs > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+}
+.mobile-tabs > button > .ui-icon {
+  width: 21px;
+  height: 21px;
+}
+.mobile-tabs > button[aria-current='page'] {
+  color: var(--accent-text);
+}
+.mobile-tabs > button:active {
+  background: var(--fill-1);
+}
+.mobile-title-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--target);
+  font: inherit;
+}
+.mobile-title-button > .ui-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+}
+.mobile-header > h1:first-child {
+  margin-inline-start: var(--space-5);
 }
 
 .mobile-empty {
@@ -666,7 +722,7 @@ select {
   text-align: center;
 }
 
-/* ───────── Drawer and bottom sheets ───────── */
+/* ───────── Bottom sheets ───────── */
 
 .mobile-scrim {
   position: fixed;
@@ -675,7 +731,6 @@ select {
   background: var(--bg-scrim);
   animation: fade-in var(--normal) var(--ease);
 }
-.mobile-drawer,
 .mobile-sheet {
   position: fixed;
   z-index: 801;
@@ -686,7 +741,6 @@ select {
   line-height: var(--leading);
   outline: none;
 }
-.mobile-drawer > header,
 .mobile-sheet > header {
   display: flex;
   flex: none;
@@ -694,7 +748,6 @@ select {
   gap: var(--space-2);
   min-height: var(--bar);
 }
-.mobile-drawer > header h2,
 .mobile-sheet > header h2 {
   flex: 1;
   min-width: 0;
@@ -711,66 +764,72 @@ select {
   line-height: var(--leading);
 }
 
-/* The drawer is the desktop sidebar: same surface, icons and selection. */
-.mobile-drawer {
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: min(84vw, 320px);
-  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
-  background: var(--bg-sidebar);
-  box-shadow: var(--shadow-pop);
-  animation: drawer-in var(--normal) var(--ease);
-}
-.mobile-drawer > header {
-  padding: 0 var(--space-2) 0 var(--space-7);
-}
-.mobile-drawer-scroll {
-  flex: 1;
+/* Browse: the sheet under a page title, with the tab's lists and everything around them. */
+.mobile-browse {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 var(--space-4) var(--space-6);
 }
-.mobile-drawer nav > button {
+.mobile-browse nav.is-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.mobile-browse-new {
   display: flex;
   align-items: center;
   gap: var(--space-5);
   width: 100%;
-  min-height: var(--row);
+  min-height: 42px;
+  padding: 0 var(--space-5);
+  color: var(--accent);
+  font-weight: 600;
+}
+.mobile-browse-new:disabled {
+  color: var(--text-4);
+}
+.mobile-browse-new > .ui-icon {
+  width: 20px;
+  height: 20px;
+}
+.mobile-browse nav > button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  width: 100%;
+  min-height: 42px;
   padding: 0 var(--space-5);
   border-radius: 10px;
   text-align: start;
 }
-.mobile-drawer nav > button > .ui-icon {
+.mobile-browse nav > button > .ui-icon {
   width: 20px;
   height: 20px;
   color: var(--text-2);
 }
-.mobile-drawer nav > button.selected > .ui-icon,
-.mobile-drawer nav > button.selected > .mobile-tag-icon {
+.mobile-browse nav > button.selected > .ui-icon,
+.mobile-browse nav > button.selected > .mobile-tag-icon {
   color: var(--accent);
 }
-.mobile-drawer nav > button > span:not(.mobile-tag-icon) {
+.mobile-browse nav > button > span:not(.mobile-tag-icon) {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.mobile-drawer nav > button:active,
-.mobile-drawer .mobile-book-label:active {
+.mobile-browse nav > button:active,
+.mobile-browse .mobile-book-label:active {
   background: var(--fill-1);
 }
-.mobile-drawer .selected,
-.mobile-drawer .selected .mobile-book-label:active {
+.mobile-browse .selected,
+.mobile-browse .selected .mobile-book-label:active {
   background: var(--fill-3);
 }
-.mobile-drawer .mobile-book-label {
+.mobile-browse .mobile-book-label {
   padding: 0 var(--space-2) 0 var(--space-5);
   border-radius: 10px;
 }
-.mobile-drawer .mobile-book-row > .icon-btn {
+.mobile-browse .mobile-book-row > .icon-btn {
   width: 44px;
 }
 .mobile-tag-icon {
@@ -796,7 +855,7 @@ select {
   width: 20px;
   height: 20px;
 }
-.mobile-drawer-footer {
+.mobile-browse-footer {
   display: grid;
   flex: none;
   grid-template-columns: 1fr 1fr;
@@ -804,7 +863,7 @@ select {
   padding: var(--space-4);
   border-top: 1px solid var(--line);
 }
-.mobile-drawer-footer button {
+.mobile-browse-footer button {
   display: flex;
   align-items: center;
   gap: var(--space-5);
@@ -812,18 +871,18 @@ select {
   padding: 0 var(--space-5);
   border-radius: 10px;
 }
-.mobile-drawer-footer button:active:not(:disabled) {
+.mobile-browse-footer button:active:not(:disabled) {
   background: var(--fill-1);
 }
-.mobile-drawer-footer button:disabled {
+.mobile-browse-footer button:disabled {
   color: var(--text-4);
 }
-.mobile-drawer-footer .ui-icon {
+.mobile-browse-footer .ui-icon {
   width: 20px;
   height: 20px;
   color: var(--text-2);
 }
-.mobile-drawer-footer small {
+.mobile-browse-footer small {
   grid-column: 1 / -1;
   padding: 0 var(--space-5) var(--space-2);
   color: var(--text-3);
@@ -859,9 +918,9 @@ select {
 .mobile-sheet-actions > button {
   display: flex;
   align-items: center;
-  gap: var(--space-6);
+  gap: var(--space-5);
   width: 100%;
-  min-height: var(--row);
+  min-height: 42px;
   padding: 0 var(--space-5);
   border-radius: 10px;
   text-align: start;
@@ -902,6 +961,11 @@ select {
   display: flex;
   min-width: 0;
   margin-inline-start: auto;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mobile-sheet-actions > button:active,
 .mobile-list-modes label:active,
@@ -959,16 +1023,11 @@ select {
   padding: 0 var(--space-5) var(--space-4);
 }
 
-/* The header is the drag handle: pull a sheet down, or the drawer left, to dismiss. */
+/* The header is the drag handle: pull a sheet down to dismiss. */
 .mobile-sheet-handle {
   touch-action: none;
 }
 
-@keyframes drawer-in {
-  from {
-    transform: translateX(-100%);
-  }
-}
 @keyframes sheet-in {
   from {
     transform: translateY(100%);
@@ -983,10 +1042,12 @@ select {
 .mobile-app .mobile-note-scroll {
   flex: 1;
   min-height: 0;
-  /* The floating formatting bar sits below the scroll area, so the caret stays above it. */
-  margin-bottom: 64px;
   padding: 0;
   overscroll-behavior: contain;
+}
+/* The floating formatting bar sits below the scroll area, so the caret stays above it. */
+.mobile-app[data-writing] .mobile-note-scroll {
+  margin-bottom: 64px;
 }
 .mobile-app .note-article {
   max-width: none;
@@ -1019,7 +1080,11 @@ select {
   overflow-x: auto;
 }
 
-/* The formatting bar floats above the keyboard and scrolls sideways. */
+/* The formatting bar floats above the keyboard and scrolls sideways. Reading a note hides it; its
+   writing-tools sheet keeps it while open. */
+.mobile-app:not([data-writing]) .writing-dock:not(:has(.rich-menu)) {
+  display: none;
+}
 .mobile-app .writing-dock {
   position: fixed;
   z-index: 20;
@@ -1370,7 +1435,7 @@ select {
 }
 .mobile-settings .settings-row {
   gap: var(--space-5);
-  min-height: 56px;
+  min-height: 48px;
   padding: var(--space-4) var(--space-6);
 }
 .mobile-settings .settings-label small {
@@ -1423,7 +1488,7 @@ select {
   align-items: center;
   gap: var(--space-5);
   width: 100%;
-  min-height: 56px;
+  min-height: 48px;
   padding: 0 var(--space-5) 0 var(--space-6);
   text-align: start;
 }
@@ -1498,7 +1563,7 @@ select {
   line-height: 1.3;
 }
 .mobile-settings .heading-style summary {
-  min-height: 56px;
+  min-height: 48px;
   padding: var(--space-3) var(--space-6);
 }
 .mobile-settings .heading-style-preview {
@@ -1548,8 +1613,19 @@ select {
 
 /* ───────── Projects and tasks ───────── */
 
-.mobile-header-fill {
-  flex: 1;
+.mobile-header-context > button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-height: var(--target);
+  font-weight: inherit;
+}
+.mobile-header-context > button > .ui-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
 }
 .mobile-header-context {
   flex: 1;
@@ -1568,6 +1644,10 @@ select {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-bottom: var(--space-8);
+}
+/* Room for the last row's checkbox to scroll clear of the + button. */
+.mobile-app:has(> .mobile-compose) :is(.mobile-project-scroll, .calendar-scroll) {
+  padding-bottom: 88px;
 }
 .mobile-row-copy,
 .mobile-task-label {
@@ -1591,16 +1671,16 @@ select {
   gap: var(--space-4);
   min-width: 0;
   overflow: hidden;
-  color: var(--text-2);
-  font-size: 13px;
-  line-height: 18px;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 16px;
   white-space: nowrap;
 }
-.mobile-row-meta .is-late,
+:is(.mobile-row-meta, .mobile-row-end) .is-late,
 .mobile-prop-value .is-late {
   color: var(--danger);
 }
-.mobile-row-meta .is-soon,
+:is(.mobile-row-meta, .mobile-row-end) .is-soon,
 .mobile-prop-value .is-soon {
   color: var(--warning);
 }
@@ -1612,7 +1692,7 @@ select {
   align-items: center;
   gap: var(--space-6);
   width: 100%;
-  min-height: 56px;
+  min-height: 50px;
   padding: var(--space-3) var(--space-6);
   text-align: start;
 }
@@ -1629,96 +1709,54 @@ select {
   background: var(--fill-1);
 }
 .mobile-project-row > .ui-icon {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   color: var(--text-2);
 }
 
-/* Drawer rows */
-.mobile-drawer nav > button > .project-ring {
+/* Browse rows */
+.mobile-browse nav > button > .project-ring {
   width: 20px;
   height: 20px;
 }
-.mobile-drawer nav > button > .health-dot {
+.mobile-browse nav > button > .health-dot {
   width: 7px;
   height: 7px;
 }
 
-/* Project page */
-.mobile-project-head {
-  padding: var(--space-5) var(--space-6) var(--space-6);
-  border-bottom: 1px solid var(--line);
-}
-.mobile-project-head h1 {
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 30px;
-  letter-spacing: -0.01em;
-  overflow-wrap: anywhere;
-}
-.mobile-project-head > p {
-  margin-top: var(--space-2);
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  line-height: 20px;
-}
-.mobile-project-pills {
+/* Project page: one line of facts that opens the project's sheet, over a thin progress line. */
+.mobile-project-facts {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  margin-top: var(--space-4);
-}
-.mobile-pill {
-  position: relative;
-  display: inline-flex;
   align-items: center;
   gap: var(--space-3);
-  min-height: var(--control-sm);
-  padding: 0 var(--space-5) 0 10px;
-  border-radius: 18px;
-  background: var(--fill-1);
+  width: 100%;
+  min-height: 40px;
+  padding: 0 var(--space-6);
+  color: var(--text-2);
   font-size: var(--text-sm);
+  text-align: start;
 }
-.mobile-pill::before {
-  content: '';
-  position: absolute;
-  inset: calc((var(--control-sm) - var(--target)) / 2) 0;
+.mobile-project-facts:active:not(:disabled) {
+  background: var(--fill-1);
 }
-.mobile-pill:active:not(:disabled) {
-  background: var(--fill-2);
+.mobile-project-count {
+  flex: none;
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
 }
-.mobile-pill > .ui-icon {
-  width: 16px;
-  height: 16px;
-  color: var(--text-3);
+.mobile-project-health.is-on_track {
+  color: var(--success);
+}
+.mobile-project-health.is-at_risk {
+  color: var(--warning);
+}
+.mobile-project-health.is-overdue {
+  color: var(--danger);
 }
 .mobile-project-head .progress-track {
   width: 100%;
-  margin-top: var(--space-6);
-}
-.mobile-project-progress {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  margin-top: var(--space-4);
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-.mobile-project-progress strong {
-  color: var(--text);
-  font-weight: 600;
-}
-.mobile-project-scroll > .new-task {
-  height: var(--target);
-  margin: var(--space-5) var(--space-6) var(--space-1);
-  padding: 0 var(--space-5);
-  gap: var(--space-5);
-  border-radius: 10px;
-}
-.mobile-project-scroll > .new-task > .ui-icon {
-  width: 20px;
-  height: 20px;
+  height: 2px;
+  border-radius: 0;
 }
 .mobile-project-empty {
   padding-inline: var(--space-7);
@@ -1731,10 +1769,10 @@ select {
   align-items: center;
   gap: var(--space-3);
   width: 100%;
-  min-height: var(--target);
-  padding: var(--space-2) var(--space-7) 0;
+  min-height: 40px;
+  padding: var(--space-2) var(--space-6) 0;
   color: var(--text-3);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   text-align: start;
 }
@@ -1746,15 +1784,18 @@ select {
   position: relative;
   display: flex;
   align-items: center;
-  min-height: 56px;
-  padding-inline: 0 var(--space-2);
+  min-height: 44px;
+  /* Holding a row lifts it or opens its actions, so it must not start a text selection. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 .mobile-task-row::after {
   content: '';
   position: absolute;
   right: 0;
   bottom: 0;
-  left: 52px;
+  left: 46px;
   height: 1px;
   background: var(--line);
 }
@@ -1762,15 +1803,20 @@ select {
   background: var(--fill-1);
 }
 .mobile-task-row > .task-check {
-  margin-inline: var(--space-6) 14px;
+  margin-inline: var(--space-6) var(--space-5);
 }
-.mobile-task-row > .icon-btn {
+.mobile-task-row > .btn {
+  margin-inline-end: var(--space-6);
+}
+.mobile-row-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-4);
   color: var(--text-3);
-}
-/* The grip alone takes touches (so the list still scrolls); a dragged row follows the finger. */
-.mobile-drag-handle {
-  touch-action: none;
-  cursor: grab;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .mobile-task-row.is-dragging {
   z-index: 2;
@@ -1784,34 +1830,25 @@ select {
   box-shadow: inset 0 -2px 0 var(--accent);
 }
 .mobile-task-label {
+  display: flex;
+  align-items: center;
   align-self: stretch;
-  align-content: center;
+  gap: var(--space-5);
   padding-block: var(--space-3);
+  padding-inline-end: var(--space-6);
 }
 .mobile-task-label:focus-visible {
   outline-offset: -2px;
 }
-/* Checkboxes draw at 22px and take taps across the 48px target. */
+/* Checkboxes draw at 18px and take taps across the 44px target; the border shows the priority. */
 .mobile-app :is(.mobile-task-row, .mobile-task-title) > .task-check {
-  width: 22px;
-  height: 22px;
-  border: 1.5px solid var(--line-strong);
-  border-radius: 6px;
-  box-shadow: none;
-}
-.mobile-app :is(.mobile-task-row, .mobile-task-title) > .task-check.is-doing {
-  border-color: var(--accent);
-}
-.mobile-app :is(.mobile-task-row, .mobile-task-title) > .task-check.is-doing::after {
-  inset: 3.5px 3.5px 3.5px 9.5px;
-}
-.mobile-app :is(.mobile-task-row, .mobile-task-title) > .task-check.is-done {
-  border-color: transparent;
-  box-shadow: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
 }
 .mobile-app :is(.mobile-task-row, .mobile-task-title) > .task-check .ui-icon {
-  width: 15px;
-  height: 15px;
+  width: 12px;
+  height: 12px;
 }
 .task-check::before {
   content: '';
@@ -1845,9 +1882,89 @@ select {
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 22px;
+  font-size: 19px;
   font-weight: 650;
-  line-height: 28px;
+  line-height: 25px;
+}
+/* The task's buttons draw at 28px and take taps across 38px; rows sit 10px apart so the bands meet
+   without overlapping. */
+.mobile-task-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px var(--space-3);
+  margin: var(--space-5) 0 var(--space-4);
+}
+.mobile-task-buttons .status-split-pill {
+  overflow: visible;
+}
+.mobile-task-buttons .status-split-main {
+  width: 84px;
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+}
+.mobile-task-buttons .status-split-next {
+  width: 32px;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+.mobile-task-buttons .status-done-btn {
+  width: 34px;
+  background: var(--fill-2);
+}
+.mobile-task-buttons button {
+  position: relative;
+}
+.mobile-task-buttons button::before {
+  content: '';
+  position: absolute;
+  inset: -5px 0;
+}
+.mobile-task-buttons .detail-chip {
+  max-width: 100%;
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.mobile-task-buttons .detail-chip .ui-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.mobile-task-buttons .detail-chip:is(.is-set, [data-priority='1'], [data-priority='2'], [data-priority='3']) {
+  box-shadow: none;
+}
+.detail-chip.is-date.is-set {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.detail-chip.is-date.is-soon {
+  background: color-mix(in srgb, var(--warning) 13%, transparent);
+  color: var(--warning);
+}
+.detail-chip.is-date.is-late {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+.detail-chip.is-repeat.is-set {
+  background: color-mix(in srgb, var(--success) 13%, transparent);
+  color: var(--success);
+}
+.detail-chip.is-reminder.is-set {
+  background: color-mix(in srgb, var(--warning) 13%, transparent);
+  color: var(--warning);
+}
+/* Notifications are off, so a chosen reminder will not appear. */
+.detail-chip.is-reminder.is-off {
+  text-decoration: line-through;
+}
+.mobile-task-buttons button:active:not(:disabled) {
+  filter: brightness(0.9);
+}
+.mobile-task-page .task-tags-editor {
+  padding-inline: 0;
+}
+.mobile-task-start {
+  margin-bottom: var(--space-4);
+  color: var(--text-3);
+  font-size: 12.5px;
 }
 .mobile-task-props {
   overflow: hidden;
@@ -1875,12 +1992,6 @@ select {
   width: 20px;
   height: 20px;
   color: var(--text-3);
-}
-.mobile-prop-key {
-  flex: none;
-  width: 72px;
-  color: var(--text-2);
-  font-size: var(--text-sm);
 }
 .mobile-prop-value {
   display: flex;
@@ -1920,7 +2031,7 @@ select {
   height: 20px;
 }
 .mobile-task-page .subtask-title {
-  font-size: 16px;
+  font-size: var(--text-md);
 }
 .mobile-task-page .subtask-remove {
   width: 36px;
@@ -1941,6 +2052,26 @@ select {
 .mobile-task-page .subtask-add-input {
   height: 42px;
   font-size: 16px;
+}
+/* Checkboxes sit at the right edge, in thumb reach, unless "Checkbox side" is Left. Trash rows have
+   no checkbox, so they start at the edge on either side. */
+[data-checkbox-side='right'] .mobile-task-row > .mobile-task-label,
+.mobile-task-row > .mobile-task-label:first-child {
+  padding-inline-start: var(--space-6);
+}
+[data-checkbox-side='right'] .mobile-task-row::after {
+  left: var(--space-6);
+}
+[data-checkbox-side='right'] .mobile-task-row > .task-check {
+  order: 1;
+  margin-inline: 0 var(--space-6);
+}
+[data-checkbox-side='right'] :is(.mobile-task-title > .task-check, .subtask > .subtask-check) {
+  order: 1;
+}
+/* Beside the checkbox a missed tap would delete the subtask, so Remove waits until it is edited. */
+[data-checkbox-side='right'] .mobile-task-page .subtask:not(:focus-within) > .subtask-remove {
+  visibility: hidden;
 }
 .mobile-task-description {
   display: block;
@@ -2054,23 +2185,7 @@ select {
   width: auto;
 }
 
-/* Legacy due time and the Created / Started footers of the task and habit pages. */
-.mobile-legacy-time {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  margin-top: var(--space-4);
-  padding: 0 var(--space-2);
-}
-.mobile-legacy-time label {
-  flex: none;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-.mobile-legacy-time .field {
-  flex: 1;
-  min-height: var(--control);
-}
+/* The Created / Started footers of the task and habit pages. */
 .mobile-detail-footer {
   margin: var(--space-8) var(--space-2) 0;
   color: var(--text-3);
@@ -2078,9 +2193,551 @@ select {
   line-height: 18px;
 }
 
+/* Date, time, repeat and reminders: one sheet, with every control at 36px and rows at 42px. */
+.mobile-sheet-done {
+  min-height: var(--target);
+  padding: 0 var(--space-5);
+  color: var(--accent);
+  font-weight: 650;
+}
+.mobile-when-page {
+  outline: none;
+}
+.mobile-when {
+  display: grid;
+  gap: var(--space-4);
+  padding: 0 var(--space-5);
+}
+.mobile-when > .btn {
+  min-height: 36px;
+}
+.mobile-when-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.mobile-when-field {
+  display: flex;
+  min-width: 0;
+  border-radius: 9px;
+  background: var(--fill-1);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.mobile-when-field.is-active {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.mobile-when-field > button:first-child {
+  display: grid;
+  flex: 1;
+  align-content: center;
+  min-width: 0;
+  min-height: 42px;
+  padding-inline-start: var(--space-5);
+  font-weight: 600;
+  line-height: 17px;
+  text-align: start;
+}
+.mobile-when-field :is(small, span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-when-field small {
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+}
+.mobile-when-field .is-empty {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.mobile-when-clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  color: var(--text-3);
+}
+.mobile-when-clear .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+.mobile-when-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: 9px;
+  outline: 0;
+  background: var(--fill-1);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+.mobile-when-input:focus {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.mobile-when-input::placeholder {
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+.mobile-when-presets {
+  display: flex;
+  gap: var(--space-3);
+  margin-inline: calc(var(--space-5) * -1);
+  padding-inline: var(--space-5);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.mobile-when-presets > button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 var(--space-5);
+  border-radius: 9px;
+  background: var(--fill-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: start;
+}
+.mobile-when-presets small {
+  display: block;
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 13px;
+}
+.mobile-when-presets > button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.mobile-when-parsed {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 36px;
+  padding: 0 var(--space-5);
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--text-sm);
+}
+.mobile-when-parsed > b {
+  margin-inline-start: auto;
+}
+.mobile-when-parsed .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+.mobile-when-calendar .date-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 650;
+}
+.mobile-when-calendar .date-picker-nav {
+  display: flex;
+}
+.mobile-when-calendar .date-picker-nav button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 36px;
+  color: var(--text-2);
+}
+.mobile-when-calendar .date-picker-nav .ui-icon {
+  width: 18px;
+  height: 18px;
+}
+.mobile-when-calendar .date-picker-today-dot {
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+.mobile-when-calendar .date-calendar-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.mobile-when-calendar [role='columnheader'] {
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 20px;
+  text-align: center;
+}
+.mobile-when-calendar [role='gridcell'] {
+  display: grid;
+  height: 36px;
+  padding-block: 1px;
+}
+.mobile-when-calendar [role='gridcell']:is([data-in-range], [data-range-start], [data-range-end]) {
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)) center / 100% 34px no-repeat;
+}
+.mobile-when-calendar [data-range-start] {
+  border-radius: 17px 0 0 17px;
+}
+.mobile-when-calendar [data-range-end] {
+  border-radius: 0 17px 17px 0;
+}
+.mobile-when-calendar [data-calendar-day] {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+/* The whole cell takes the tap. */
+.mobile-when-calendar [role='gridcell'] {
+  position: relative;
+}
+.mobile-when-calendar [data-calendar-day]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.mobile-when-calendar [data-past] {
+  color: var(--text-3);
+}
+.mobile-when-calendar [data-outside] {
+  color: var(--text-4);
+}
+.mobile-when-calendar [aria-current='date'] {
+  color: var(--accent);
+  font-weight: 700;
+}
+.mobile-when-calendar [data-range-start] > button {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.mobile-when-calendar [aria-selected='true'] > button,
+.mobile-when-calendar [data-range-end] > button {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 650;
+}
+.mobile-when-link,
+.mobile-when-row,
+.mobile-when-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  width: 100%;
+  min-height: 42px;
+  text-align: start;
+}
+.mobile-when > :is(.mobile-when-link, .mobile-when-option) + :is(.mobile-when-link, .mobile-when-option) {
+  margin-top: calc(var(--space-4) * -1);
+}
+.mobile-when-link {
+  border-top: 1px solid var(--line);
+}
+.mobile-when-link > .ui-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--text-2);
+}
+.mobile-when-link > .mobile-sheet-value {
+  display: block;
+}
+.mobile-when-link > .mobile-sheet-value.is-set {
+  color: var(--accent);
+  font-weight: 600;
+}
+.mobile-when-link > .mobile-prop-chevron {
+  width: 15px;
+  height: 15px;
+  color: var(--text-4);
+}
+.mobile-when-row {
+  justify-content: space-between;
+}
+.mobile-when-option:active:not(:disabled),
+.mobile-when-link:active:not(:disabled) {
+  background: var(--fill-1);
+}
+.mobile-when-option[aria-pressed='true'] {
+  font-weight: 600;
+}
+.mobile-when-option .mobile-sheet-value {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.mobile-when-option .is-past {
+  text-decoration: line-through;
+}
+.mobile-when-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+}
+.is-square > .mobile-when-mark {
+  border-radius: 5px;
+}
+[aria-pressed='true'] > .mobile-when-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.mobile-when-mark .ui-icon {
+  width: 12px;
+  height: 12px;
+}
+.mobile-segments {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--fill-2);
+}
+.mobile-segments > button {
+  height: 32px;
+  border-radius: 7px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.mobile-segments > button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.mobile-stepper {
+  display: flex;
+  align-items: center;
+  border-radius: 9px;
+  background: var(--fill-2);
+}
+.mobile-stepper > button {
+  width: 40px;
+  height: 36px;
+  color: var(--accent);
+  font-size: 18px;
+}
+.mobile-stepper > button:disabled {
+  color: var(--text-4);
+}
+.mobile-stepper > output {
+  min-width: 26px;
+  font-weight: 600;
+  text-align: center;
+}
+.mobile-weekdays {
+  display: flex;
+  justify-content: space-between;
+}
+.mobile-weekdays > button {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--fill-1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.mobile-weekdays > button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+  opacity: 1;
+}
+.mobile-segments > button,
+.mobile-stepper > button,
+.mobile-weekdays > button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  text-align: center;
+}
+.mobile-when-label {
+  color: var(--text-3);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.mobile-when-hint {
+  padding: var(--space-3) var(--space-5);
+  border-radius: 9px;
+  background: var(--fill-1);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  line-height: 18px;
+}
+.mobile-when-hint.is-warning {
+  background: color-mix(in srgb, var(--warning) 13%, transparent);
+  color: var(--warning);
+}
+.mobile-wheels {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--space-4);
+}
+.mobile-wheel-column {
+  position: relative;
+  color: var(--text-3);
+  font-size: 12.5px;
+  text-align: center;
+}
+.mobile-wheel-frame {
+  position: relative;
+}
+/* The middle row: whatever stops here is the time. */
+.mobile-wheel-frame::before {
+  content: '';
+  position: absolute;
+  inset: 72px 0;
+  border-radius: 9px;
+  background: var(--accent-soft);
+}
+.mobile-wheel {
+  position: relative;
+  height: 180px;
+  padding-block: 72px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(transparent, #000 40%, #000 60%, transparent);
+  mask-image: linear-gradient(transparent, #000 40%, #000 60%, transparent);
+}
+.mobile-wheel::-webkit-scrollbar {
+  display: none;
+}
+.mobile-wheel > button {
+  display: block;
+  width: 100%;
+  height: 36px;
+  color: var(--text);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  scroll-snap-align: center;
+  white-space: nowrap;
+}
+.mobile-wheel small {
+  margin-inline-start: var(--space-3);
+  color: var(--text-3);
+  font-size: 11px;
+}
+.mobile-wheel-select:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Add task: the shared smart input over its date, priority and project buttons. */
+.mobile-add-task {
+  min-height: 0;
+  padding: 0 var(--space-5);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.mobile-add-task .new-task {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.mobile-add-task .new-task > .ui-icon {
+  display: none;
+}
+.mobile-add-task :is(.smart-task-field, .smart-task-field .new-task-input) {
+  height: var(--control);
+  font-size: 16px;
+  line-height: var(--control);
+}
+.add-task-buttons {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-4);
+}
+.add-task-chips {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px var(--space-3);
+  min-width: 0;
+  min-height: 36px;
+}
+.add-task-chips > .detail-chip {
+  position: relative;
+  min-width: 0;
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.add-task-chips > .detail-chip::before {
+  content: '';
+  position: absolute;
+  inset: -5px 0;
+}
+.add-task-chips > .detail-chip :is(.ui-icon, .project-ring) {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.add-task-submit {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 36px;
+  margin-inline-start: auto;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.add-task-submit:disabled {
+  background: var(--fill-2);
+  color: var(--text-4);
+}
+.mobile-add-task .mobile-when {
+  padding: var(--space-3) 0 0;
+}
+.mobile-draft-time {
+  display: flex;
+}
+.mobile-draft-time > select {
+  min-height: 36px;
+}
+.mobile-add-task-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 24px;
+  margin-top: var(--space-3);
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+.mobile-add-task-note > .ui-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--success);
+}
+
 /* Undo sits above the keyboard, clear of the home indicator. */
 .mobile-app .notices {
-  bottom: calc(var(--mobile-bottom, 0px) + var(--space-6) + env(safe-area-inset-bottom));
+  bottom: calc(
+    var(--mobile-bottom, 0px) + var(--space-6) + var(--mobile-tab-bar, 0px) +
+      env(safe-area-inset-bottom)
+  );
   left: 50%;
   justify-items: center;
   width: calc(100% - var(--space-8));
@@ -2131,8 +2788,8 @@ select {
   gap: var(--space-3);
 }
 button.chip.filter-option {
-  min-height: var(--control);
-  padding-inline: 14px;
+  min-height: var(--control-sm);
+  padding-inline: 12px;
 }
 .filter-matches {
   grid-column: 1;
@@ -2143,14 +2800,14 @@ button.chip.filter-option {
   color: var(--text-3);
   font-size: var(--text-sm);
 }
-.mobile-drawer-hint {
+.mobile-browse-hint {
   margin: 0;
   padding: var(--space-2) var(--space-5) var(--space-3);
   color: var(--text-3);
   font-size: var(--text-sm);
 }
 
-/* Mentions: the small checkbox takes taps across the 48px target (see .task-check). */
+/* Mentions: the small checkbox takes taps across the 44px target (see .task-check). */
 .task-ref {
   flex-wrap: wrap;
   white-space: normal;
@@ -2161,15 +2818,39 @@ button.chip.filter-option {
 
 /* ───────── Landscape and short screens ───────── */
 
+/* A landscape phone keeps its tabs in one short line, and a very short screen has none. */
+@media (max-height: 480px) {
+  .mobile-app[data-tabs] {
+    --mobile-tab-bar: 40px;
+  }
+  .mobile-tabs > button {
+    flex-direction: row;
+    gap: var(--space-3);
+    font-size: 12px;
+  }
+  .mobile-tabs > button > .ui-icon {
+    width: 18px;
+    height: 18px;
+  }
+}
+@media (max-height: 300px) {
+  .mobile-app[data-tabs] {
+    --mobile-tab-bar: 0px;
+  }
+  .mobile-tabs {
+    display: none;
+  }
+}
+
 /* Keep a writing line visible with a tall landscape keyboard. */
 @media (max-height: 300px) {
   html[data-platform='mobile'] {
-    --bar: 48px;
+    --bar: 44px;
   }
   .mobile-app .mobile-note-header {
     padding-block: 0;
   }
-  .mobile-app .mobile-note-scroll {
+  .mobile-app[data-writing] .mobile-note-scroll {
     margin-bottom: 56px;
   }
   .mobile-app .writing-dock {
@@ -2232,11 +2913,6 @@ button.chip.filter-option {
 .mobile-board.is-lifting {
   scroll-snap-type: none;
 }
-.mobile-board.is-lifting .mobile-task-row {
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
-}
 .mobile-board-column.is-target {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
@@ -2249,14 +2925,23 @@ button.chip.filter-option {
   padding-inline: var(--space-7);
 }
 .mobile-app .timeline {
-  --label: 116px;
-  padding-inline: var(--space-3);
+  --label: 138px;
 }
 .mobile-app .timeline-row:not(.timeline-header) {
   height: var(--target);
 }
 .mobile-app .timeline-label {
   min-height: var(--target);
+  padding-inline-start: var(--space-6);
+}
+.mobile-app .timeline-undated {
+  position: sticky;
+  left: 0;
+  width: max-content;
+  max-width: 100vw;
+}
+.mobile-app .timeline-undated > .task-detail-heading {
+  padding-inline-start: var(--space-6);
 }
 
 /* PDF reader page. */
@@ -2271,7 +2956,45 @@ button.chip.filter-option {
   min-height: 0;
 }
 .mobile-pdf .pdf-toolbar {
+  height: var(--target);
   overflow-x: auto;
+}
+.mobile-pdf .pdf-outline {
+  width: min(300px, 85%);
+}
+.mobile-pdf .pdf-outline-header {
+  height: var(--target);
+}
+.mobile-pdf .pdf-outline .contents-resizer {
+  display: none;
+}
+.mobile-pdf .pdf-bottom-toolbar {
+  padding-block: 0;
+}
+.mobile-pdf .pdf-bottom-toolbar :is(input, select) {
+  min-height: var(--control-sm);
+}
+/* Pages and zoom share one row once there is width for both, so a page keeps the height. */
+@media (min-width: 640px) {
+  .mobile-app .timeline {
+    --label: 200px;
+  }
+  .mobile-pdf .pdf-bottom-toolbar {
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+  }
+  .mobile-pdf .pdf-bottom-toolbar .pdf-zoom-controls {
+    grid-column: 2;
+  }
+}
+/* Drawings: the dialog's bar and the block's Edit button take the shared touch sizes. */
+.drawing-dialog-mobile.drawing-dialog .drawing-heading button {
+  min-width: var(--target);
+  min-height: var(--target);
+}
+.mobile-app .drawing-edit {
+  min-height: var(--control-sm);
+  padding-inline: 12px;
 }
 /* The timeline scrolls sideways so month labels stay readable; project names stay in view. */
 .mobile-app .timeline {
@@ -2300,15 +3023,15 @@ button.chip.filter-option {
 }
 :is(.mobile-app, .task-picker) .new-task .smart-task-field {
   flex: 1 1 0;
-  height: var(--target);
-  font-size: var(--text-md);
-  line-height: var(--target);
+  height: var(--control);
+  font-size: 16px;
+  line-height: var(--control);
 }
 :is(.mobile-app, .task-picker) .new-task .new-task-input {
-  height: var(--target);
+  height: var(--control);
   min-height: 0;
-  font-size: var(--text-md);
-  line-height: var(--target);
+  font-size: 16px;
+  line-height: var(--control);
 }
 :is(.mobile-app, .task-picker) .new-task .smart-task-project {
   order: 1;
@@ -2324,8 +3047,8 @@ button.chip.filter-option {
   padding-left: var(--space-7);
 }
 
-/* Recent reminders page and its drawer mark. */
-.mobile-drawer nav > button > span.mobile-reminder-dot {
+/* Recent reminders page and its mark in the browse sheet. */
+.mobile-browse nav > button > span.mobile-reminder-dot {
   flex: none;
   width: 8px;
   height: 8px;
@@ -2334,6 +3057,9 @@ button.chip.filter-option {
   background: var(--accent);
 }
 .recent-reminders {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   padding: var(--space-3) var(--space-6);
 }
 .recent-reminders ul {
@@ -2343,90 +3069,149 @@ button.chip.filter-option {
   border-top: 1px solid var(--line);
 }
 .recent-reminders li button {
-  min-height: 56px;
+  min-height: 48px;
   padding: var(--space-3) 0;
   border-radius: 0;
 }
 .recent-reminders li button:active {
   background: var(--fill-1);
 }
-.repeat-editor {
-  grid-template-columns: 64px minmax(0, 1fr);
-  gap: var(--space-3) var(--space-4);
-}
 .repeat-day {
   height: var(--target);
 }
 
 /* Habits: one card per habit with its last seven days; days are touch-sized. */
+/* One grid of seven days. Today is a tinted column, wider and with a larger circle. */
 .mobile-habits {
-  padding: var(--space-4) var(--space-5) var(--space-8, 32px);
+  --habit-day: clamp(30px, 8.6vw, 38px);
+  --habit-today: 48px;
+}
+.mobile-habit-week,
+.mobile-habit-list.is-archived {
+  max-width: 640px;
+  margin-inline: auto;
+}
+.mobile-habit-week {
+  position: relative;
+}
+.mobile-habit-week::before {
+  content: '';
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-3);
+  bottom: 0;
+  width: var(--habit-today);
+  border-radius: 12px;
+  background: var(--accent-soft);
 }
 .mobile-habit-list {
-  display: grid;
-  gap: var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .mobile-habit {
-  padding: var(--space-4) var(--space-5) var(--space-5);
-  border-radius: 12px;
-  background: var(--fill-1);
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(6, var(--habit-day)) var(--habit-today);
+  align-items: center;
+  justify-items: center;
+  min-height: 54px;
+  padding: 0 var(--space-3) 0 var(--space-6);
+}
+.mobile-habit-head {
+  min-height: 48px;
+  padding-top: var(--space-3);
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 14px;
+  text-align: center;
+}
+.mobile-habit-head b {
+  display: block;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+.mobile-habit-head :is(.is-today, .is-today b) {
+  color: var(--accent-text);
+  font-weight: 600;
 }
 .mobile-habit-list.is-archived .mobile-habit-title {
   color: var(--text-3);
 }
 .mobile-habit-name {
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr);
-  column-gap: var(--space-4);
-  align-items: center;
-  width: 100%;
-  min-height: 44px;
+  align-content: center;
+  justify-self: stretch;
+  min-height: 54px;
+  padding: 5px var(--space-3) 5px 0;
   text-align: left;
 }
-.mobile-habit-name .habit-dot {
-  width: 10px;
-  height: 10px;
-}
 .mobile-habit-title {
+  display: -webkit-box;
   overflow: hidden;
-  font-size: 16px;
-  font-weight: 600;
+  overflow-wrap: anywhere;
+  font-size: var(--text-md);
+  font-weight: 500;
+  line-height: 18px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.mobile-habit-meta {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.mobile-habit-meta {
-  display: flex;
-  gap: var(--space-4);
-  color: var(--text-3);
-  font-size: 13px;
+.mobile-habit > .habit-day {
+  width: 22px;
+  height: 22px;
 }
-.mobile-habit-days {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  margin-top: var(--space-3);
+/* Taps land across the whole cell. */
+.mobile-habit > .habit-day::before {
+  content: '';
+  position: absolute;
+  inset: -17px calc((22px - var(--habit-day)) / 2 - 1.5px);
 }
-.mobile-habit-day {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-2);
-  color: var(--text-3);
-  font-size: 12px;
+.mobile-habit > .habit-day.is-today {
+  width: 30px;
+  height: 30px;
+  border-width: 2px;
 }
-.mobile-habit-day .habit-day {
-  width: 36px;
-  height: 36px;
+.mobile-habit > .habit-day.is-today:not(.is-off, .is-done) {
+  border-color: var(--habit);
 }
-.mobile-habit-day .habit-day .ui-icon {
+.mobile-habit > .habit-day.is-today::before {
+  inset: -14px calc((30px - var(--habit-today)) / 2 - 2px);
+}
+.mobile-habit > .habit-day.is-today .ui-icon {
   width: 16px;
   height: 16px;
+}
+/* A past day the habit wasn't due on is a dot, still tappable. */
+.mobile-habit > .habit-day.is-off:not(.is-done, .is-today) {
+  border-color: transparent;
+}
+.mobile-habit > .habit-day.is-off:not(.is-done, .is-today)::after {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text-4);
 }
 .mobile-habit-page .habit-month .habit-day {
   width: 36px;
   height: 36px;
   font-size: 13px;
+}
+/* Sentence case, so the longest label stays on one line at 360px. */
+.mobile-habit-page .habit-stat-card dt {
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
 }
 .mobile-habit-page .habit-checkin-note,
 .habit-checkin .field.habit-checkin-note {
@@ -2444,7 +3229,7 @@ button.chip.filter-option {
 }
 
 /* Activity: the shared grid keeps its sizes and scrolls sideways; the page padding follows the
-   other mobile pages. Days are read by tapping them, which is not an action, so no 48px targets. */
+   other mobile pages. Days are read by tapping them, which is not an action, so no 44px targets. */
 .mobile-activity .activity {
   padding: var(--space-5) var(--space-5) var(--space-8);
 }

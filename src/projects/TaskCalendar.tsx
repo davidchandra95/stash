@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type DragEvent,
 } from 'react'
+import { createPortal } from 'react-dom'
 import * as Dropdown from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
 import CalendarOptions, { readCalendarOptions } from './CalendarOptions'
@@ -21,11 +22,14 @@ import {
   ChevronRight,
   Ellipsis,
   Flag,
+  ListTodo,
   Minus,
   Plus,
+  Settings2,
 } from '../icons'
 import AppTooltip from '../components/AppTooltip'
 import CalendarViewSheet from '../mobile/CalendarViewSheet'
+import MobileSheet from '../mobile/MobileSheet'
 import { DateCalendar } from '../components/DateField'
 import { notebookColorValue } from '../notebookColors'
 import { holdDragCursor } from '../dragCursor'
@@ -71,6 +75,8 @@ interface Props {
   onSelect: (id: string | null) => void
   notify: Notify
   mobile?: boolean
+  /** The phone's app bar, which takes the calendar's title and buttons. */
+  mobileHeader?: HTMLElement | null
   /** Compact side-by-side mode rendered beside the task list. */
   split?: boolean
   onCloseSplit?: () => void
@@ -156,6 +162,20 @@ const blankDragImage = typeof Image === 'undefined' ? null : new Image()
 if (blankDragImage)
   blankDragImage.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
 
+/** The day the calendar last showed. */
+export function savedCalendarDate() {
+  try {
+    const saved = localStorage.getItem('stash-calendar-date')
+    if (saved) {
+      calendarDate(saved)
+      return saved
+    }
+  } catch {
+    /* Use today. */
+  }
+  return today()
+}
+
 /** Shared desktop week and touch day/three-day surface. All edits use the task store. */
 export default function TaskCalendar({
   tasks,
@@ -165,23 +185,14 @@ export default function TaskCalendar({
   onSelect,
   notify,
   mobile = false,
+  mobileHeader,
   split = false,
   onCloseSplit,
 }: Props) {
   const splitCtx = useCalendarSplit()
   const suppressClick = useRef(false)
   const [date, setDate] = useState(() => {
-    if (split) return today()
-    try {
-      const saved = localStorage.getItem('stash-calendar-date')
-      if (saved) {
-        calendarDate(saved)
-        return saved
-      }
-    } catch {
-      /* Use today. */
-    }
-    return today()
+    return split ? today() : savedCalendarDate()
   })
   const [options, setOptions] = useState(readCalendarOptions)
   // Each half-hour slot is at least 48px tall on touch screens.
@@ -191,6 +202,7 @@ export default function TaskCalendar({
   const [viewOpen, setViewOpen] = useState(false)
   const [jumpOpen, setJumpOpen] = useState(false)
   const [optionsOpen, setOptionsOpen] = useState(false)
+  const [mobileSheet, setMobileSheet] = useState<'actions' | 'jump' | null>(null)
   const [arrange, setArrange] = useState(false)
   const [filter, setFilter] = useState('*')
   const [draft, setDraft] = useState<ScheduleDraft | null>(null)
@@ -1305,6 +1317,18 @@ export default function TaskCalendar({
       : mode === 'month' || (split && mode === 'day')
         ? calendarDate(date).toLocaleString('en-US', { month: 'long', year: 'numeric' })
         : `${formatDate(start)}${daysCount > 1 ? ` – ${formatDate(days.at(-1)!)}` : ''}`
+  const monthDay = (day: string) =>
+    calendarDate(day).toLocaleString('en-US', { month: 'short', day: 'numeric' })
+  /** The phone's page title: short, with the year only when it isn't this one. */
+  const mobileTitle =
+    mode === 'year'
+      ? date.slice(0, 4)
+      : mode === 'week' || mode === 'days'
+        ? `${monthDay(start)} – ${days.at(-1)!.slice(0, 7) === start.slice(0, 7) ? Number(days.at(-1)!.slice(-2)) : monthDay(days.at(-1)!)}`
+        : calendarDate(date).toLocaleString('en-US', {
+            month: 'long',
+            ...(date.slice(0, 4) !== current.slice(0, 4) && { year: 'numeric' }),
+          })
   // A block armed for resizing stays so until the next touch lands elsewhere or the view changes.
   useEffect(() => {
     if (!armedId) return
@@ -1371,68 +1395,163 @@ export default function TaskCalendar({
       }
       aria-label="Task calendar"
     >
-      <div className={`calendar-toolbar${split ? ' is-compact' : ''}`} data-tauri-drag-region>
-        {!split && (
-          <>
-            <Calendar className="ui-icon" aria-hidden="true" />
-            <h1>Calendar</h1>
-          </>
-        )}
-        <Popover.Root open={jumpOpen} onOpenChange={setJumpOpen}>
-          <Popover.Trigger asChild>
-            <button
-              className={`btn btn-plain calendar-range${split ? ' is-split-title' : ''}`}
-              aria-label="Jump to a date"
+      {mobile ? (
+        <>
+          {mobileHeader &&
+            createPortal(
+              <>
+                <h1>
+                  <button
+                    className="mobile-title-button calendar-view-trigger"
+                    aria-haspopup="dialog"
+                    aria-label={`${mobileTitle}, calendar view: ${viewLabel}`}
+                    onClick={() => setViewOpen(true)}
+                  >
+                    <span className="mobile-heading-title">{mobileTitle}</span>
+                    <ChevronDown aria-hidden="true" className="ui-icon" />
+                  </button>
+                </h1>
+                <button className="icon-btn" aria-label="Previous period" onClick={() => navigate(-1)}>
+                  <ChevronLeft aria-hidden="true" />
+                </button>
+                <button className="icon-btn" aria-label="Go to today" onClick={goToday}>
+                  <Calendar aria-hidden="true" />
+                </button>
+                <button className="icon-btn" aria-label="Next period" onClick={() => navigate(1)}>
+                  <ChevronRight aria-hidden="true" />
+                </button>
+                <button
+                  ref={optionsRef}
+                  className="icon-btn"
+                  aria-label="Calendar actions"
+                  aria-haspopup="dialog"
+                  onClick={() => setMobileSheet('actions')}
+                >
+                  <Ellipsis aria-hidden="true" />
+                </button>
+              </>,
+              mobileHeader,
+            )}
+          {mode === 'day' && (
+            <div className="mobile-calendar-week" role="group" aria-label="Days of the week">
+              {viewDays('week', date, options.firstDay, spans).map((day) => (
+                <button
+                  key={day}
+                  className={day === current ? 'is-today' : undefined}
+                  aria-label={calendarDate(day).toLocaleString('en-US', {
+                    weekday: 'long',
+                    month: 'long',
+                    day: 'numeric',
+                  })}
+                  aria-pressed={day === date}
+                  onClick={() => setDate(day)}
+                >
+                  <span>
+                    {calendarDate(day).toLocaleString('en-US', { weekday: 'narrow' })}
+                  </span>
+                  <b>{Number(day.slice(-2))}</b>
+                </button>
+              ))}
+            </div>
+          )}
+          {mobileSheet && (
+            <MobileSheet
+              title={mobileSheet === 'jump' ? 'Go to a date' : 'Calendar'}
+              close={() => setMobileSheet(null)}
             >
-              {rangeLabel}
-            </button>
-          </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content
-              className="popover date-picker"
-              side="bottom"
-              align="start"
-              sideOffset={5}
-              collisionPadding={8}
-              aria-label="Jump to a date"
-            >
-              <DateCalendar
-                value={date}
-                onChange={(next) => {
-                  setDate(next)
-                  setJumpOpen(false)
-                }}
-              />
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
-        <span className="pane-spacer" data-tauri-drag-region />
-        {split && (
-          <AppTooltip label="New task (N)" instant>
-            <button
-              ref={draftRef}
-              className="icon-btn calendar-split-add"
-              aria-label="Add task"
-              disabled={disabled}
-              onClick={(event) =>
-                openDraft({ kind: 'allDay', start: date, end: addDays(date, 1) }, event.currentTarget)
-              }
-            >
-              <Plus className="ui-icon" />
-            </button>
-          </AppTooltip>
-        )}
-        {mobile ? (
-          <button
-            className="btn btn-plain calendar-view-trigger"
-            aria-label={`Calendar view: ${viewLabel}`}
-            aria-haspopup="dialog"
-            onClick={() => setViewOpen(true)}
-          >
-            {viewLabel}
-            <ChevronDown aria-hidden="true" className="ui-icon" />
-          </button>
-        ) : (
+              {mobileSheet === 'jump' ? (
+                <div className="mobile-when mobile-calendar-jump">
+                  <div className="mobile-when-calendar">
+                    <DateCalendar
+                      value={date}
+                      onChange={(next) => {
+                        setDate(next)
+                        setMobileSheet(null)
+                      }}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="mobile-sheet-actions">
+                  <button onClick={() => setMobileSheet('jump')}>
+                    <Calendar aria-hidden="true" />
+                    Go to a date…
+                  </button>
+                  <button
+                    onClick={() => {
+                      setArrange(!arrange)
+                      setMobileSheet(null)
+                    }}
+                  >
+                    <ListTodo aria-hidden="true" />
+                    {arrange ? 'Hide unscheduled tasks' : 'Arrange tasks'}
+                  </button>
+                  <button
+                    onClick={() => {
+                      setMobileSheet(null)
+                      setOptionsOpen(true)
+                    }}
+                  >
+                    <Settings2 aria-hidden="true" />
+                    View options
+                  </button>
+                </div>
+              )}
+            </MobileSheet>
+          )}
+        </>
+      ) : (
+        <div className={`calendar-toolbar${split ? ' is-compact' : ''}`} data-tauri-drag-region>
+          {!split && (
+            <>
+              <Calendar className="ui-icon" aria-hidden="true" />
+              <h1>Calendar</h1>
+            </>
+          )}
+          <Popover.Root open={jumpOpen} onOpenChange={setJumpOpen}>
+            <Popover.Trigger asChild>
+              <button
+                className={`btn btn-plain calendar-range${split ? ' is-split-title' : ''}`}
+                aria-label="Jump to a date"
+              >
+                {rangeLabel}
+              </button>
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content
+                className="popover date-picker"
+                side="bottom"
+                align="start"
+                sideOffset={5}
+                collisionPadding={8}
+                aria-label="Jump to a date"
+              >
+                <DateCalendar
+                  value={date}
+                  onChange={(next) => {
+                    setDate(next)
+                    setJumpOpen(false)
+                  }}
+                />
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+          <span className="pane-spacer" data-tauri-drag-region />
+          {split && (
+            <AppTooltip label="New task (N)" instant>
+              <button
+                ref={draftRef}
+                className="icon-btn calendar-split-add"
+                aria-label="Add task"
+                disabled={disabled}
+                onClick={(event) =>
+                  openDraft({ kind: 'allDay', start: date, end: addDays(date, 1) }, event.currentTarget)
+                }
+              >
+                <Plus className="ui-icon" />
+              </button>
+            </AppTooltip>
+          )}
           <Dropdown.Root>
             <Dropdown.Trigger asChild>
               <button className="btn btn-plain calendar-view-trigger" aria-label={`Calendar view: ${viewLabel}`}>
@@ -1531,85 +1650,85 @@ export default function TaskCalendar({
               </Dropdown.Content>
             </Dropdown.Portal>
           </Dropdown.Root>
-        )}
-        <div className="calendar-navigation">
-          <AppTooltip label="Previous (←)" instant>
-            <button className="icon-btn" aria-label="Previous period" onClick={() => navigate(-1)}>
-              <ChevronLeft />
-            </button>
-          </AppTooltip>
-          <AppTooltip label="Go to today (T)">
-            <button className="btn btn-plain" onClick={goToday}>
-              Today
-            </button>
-          </AppTooltip>
-          <AppTooltip label="Next (→)" instant>
-            <button className="icon-btn" aria-label="Next period" onClick={() => navigate(1)}>
-              <ChevronRight />
-            </button>
-          </AppTooltip>
-        </div>
-        {split ? (
-          <Dropdown.Root>
-            <AppTooltip label="Calendar options" instant>
-              <Dropdown.Trigger asChild>
-                <button
-                  ref={optionsRef}
-                  className="icon-btn"
-                  aria-label="Calendar options"
-                >
-                  <Ellipsis aria-hidden="true" />
-                </button>
-              </Dropdown.Trigger>
+          <div className="calendar-navigation">
+            <AppTooltip label="Previous (←)" instant>
+              <button className="icon-btn" aria-label="Previous period" onClick={() => navigate(-1)}>
+                <ChevronLeft />
+              </button>
             </AppTooltip>
-            <Dropdown.Portal>
-              <Dropdown.Content className="menu" align="end" sideOffset={6} collisionPadding={8}>
-                <Dropdown.Item className="menu-item" onSelect={() => setOptionsOpen(true)}>
-                  <span className="menu-text">View options…</span>
-                </Dropdown.Item>
-                {onCloseSplit && (
-                  <>
-                    <Dropdown.Separator className="menu-separator" />
-                    <Dropdown.Item className="menu-item" onSelect={onCloseSplit}>
-                      <span className="menu-text">Hide calendar</span>
-                    </Dropdown.Item>
-                  </>
-                )}
-              </Dropdown.Content>
-            </Dropdown.Portal>
-          </Dropdown.Root>
-        ) : (
-          <div className="calendar-tools">
-            <button
-              className="btn btn-plain"
-              aria-expanded={arrange}
-              onClick={() => setArrange(!arrange)}
-            >
-              Arrange tasks
-            </button>
-            <button
-              ref={optionsRef}
-              className="btn btn-plain"
-              onClick={() => setOptionsOpen(true)}
-            >
-              View options
-            </button>
-            <AppTooltip label="New task (N)">
-              <button
-                ref={draftRef}
-                className="btn"
-                disabled={disabled}
-                onClick={(event) =>
-                  openDraft({ kind: 'allDay', start: date, end: addDays(date, 1) }, event.currentTarget)
-                }
-              >
-                <Plus className="ui-icon" />
-                Add task
+            <AppTooltip label="Go to today (T)">
+              <button className="btn btn-plain" onClick={goToday}>
+                Today
+              </button>
+            </AppTooltip>
+            <AppTooltip label="Next (→)" instant>
+              <button className="icon-btn" aria-label="Next period" onClick={() => navigate(1)}>
+                <ChevronRight />
               </button>
             </AppTooltip>
           </div>
-        )}
-      </div>
+          {split ? (
+            <Dropdown.Root>
+              <AppTooltip label="Calendar options" instant>
+                <Dropdown.Trigger asChild>
+                  <button
+                    ref={optionsRef}
+                    className="icon-btn"
+                    aria-label="Calendar options"
+                  >
+                    <Ellipsis aria-hidden="true" />
+                  </button>
+                </Dropdown.Trigger>
+              </AppTooltip>
+              <Dropdown.Portal>
+                <Dropdown.Content className="menu" align="end" sideOffset={6} collisionPadding={8}>
+                  <Dropdown.Item className="menu-item" onSelect={() => setOptionsOpen(true)}>
+                    <span className="menu-text">View options…</span>
+                  </Dropdown.Item>
+                  {onCloseSplit && (
+                    <>
+                      <Dropdown.Separator className="menu-separator" />
+                      <Dropdown.Item className="menu-item" onSelect={onCloseSplit}>
+                        <span className="menu-text">Hide calendar</span>
+                      </Dropdown.Item>
+                    </>
+                  )}
+                </Dropdown.Content>
+              </Dropdown.Portal>
+            </Dropdown.Root>
+          ) : (
+            <div className="calendar-tools">
+              <button
+                className="btn btn-plain"
+                aria-expanded={arrange}
+                onClick={() => setArrange(!arrange)}
+              >
+                Arrange tasks
+              </button>
+              <button
+                ref={optionsRef}
+                className="btn btn-plain"
+                onClick={() => setOptionsOpen(true)}
+              >
+                View options
+              </button>
+              <AppTooltip label="New task (N)">
+                <button
+                  ref={draftRef}
+                  className="btn"
+                  disabled={disabled}
+                  onClick={(event) =>
+                    openDraft({ kind: 'allDay', start: date, end: addDays(date, 1) }, event.currentTarget)
+                  }
+                >
+                  <Plus className="ui-icon" />
+                  Add task
+                </button>
+              </AppTooltip>
+            </div>
+          )}
+        </div>
+      )}
       {viewOpen && (
         <CalendarViewSheet
           mode={mode}
