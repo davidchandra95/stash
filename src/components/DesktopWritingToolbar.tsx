@@ -53,8 +53,6 @@ export default function DesktopWritingToolbar({
   readOnly: boolean
   appearance?: Appearance
 }) {
-  // Render reads command availability from here; computing it per button is costly.
-  const presentation = useToolbarPresentation(editor)
   const hasSelection = useEditorState({
     editor,
     selector: ({ editor: current }) => !current.state.selection.empty,
@@ -72,6 +70,18 @@ export default function DesktopWritingToolbar({
   const [hidden, setHidden] = useState(new Set<string>())
   const [overflow, setOverflow] = useState(false)
   const [picker, setPicker] = useState<WritingPicker | null>(null)
+  // Unless pinned, stay out of the way until there is something to format or a
+  // tool is in use. Collapsed tools keep their layout so fitting and picker
+  // anchors still work.
+  const collapsed =
+    !appearance.showFormattingToolbar &&
+    !(hasSelection && editorFocused && !readOnly) &&
+    !focusWithin &&
+    !picker &&
+    !overflow &&
+    !nativeOpen
+  // Render reads command availability from here; computing it per button is costly.
+  const presentation = useToolbarPresentation(editor, collapsed)
   const [url, setUrl] = useState('')
   const [linkTitle, setLinkTitle] = useState('')
   const linkTarget = useRef<LinkTarget | null>(null)
@@ -452,7 +462,6 @@ export default function DesktopWritingToolbar({
     place()
     placeToolbar.current = place
     const scroller = editor.view.dom.closest('.note-scroll')
-    editor.on('selectionUpdate', place)
     editor.on('transaction', place)
     scroller?.addEventListener('scroll', place, { passive: true })
     window.addEventListener('resize', place)
@@ -462,7 +471,6 @@ export default function DesktopWritingToolbar({
     return () => {
       placeToolbar.current = null
       observer?.disconnect()
-      editor.off('selectionUpdate', place)
       editor.off('transaction', place)
       scroller?.removeEventListener('scroll', place)
       window.removeEventListener('resize', place)
@@ -571,16 +579,6 @@ export default function DesktopWritingToolbar({
     </AppTooltip>
   )
 
-  // Unless pinned, stay out of the way until there is something to format or a
-  // tool is in use. Collapsed tools keep their layout so fitting and picker
-  // anchors still work.
-  const collapsed =
-    !appearance.showFormattingToolbar &&
-    !(hasSelection && editorFocused && !readOnly) &&
-    !focusWithin &&
-    !picker &&
-    !overflow &&
-    !nativeOpen
   // Runs after React applies data-collapsed, so the expanding toolbar is measured.
   useLayoutEffect(() => {
     if (!collapsed) placeToolbar.current?.()

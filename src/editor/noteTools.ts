@@ -47,8 +47,16 @@ export const FindInNote = Extension.create({
         state: {
           init: () => ({ query: '', active: -1, decorations: DecorationSet.empty }),
           apply: (tr, previous) => {
-            const value = tr.getMeta(findKey) ?? previous
-            if (!tr.docChanged && value === previous) return previous
+            const meta = tr.getMeta(findKey) as { query: string; active: number } | undefined
+            const value = meta ?? previous
+            if (!tr.docChanged && !meta) return previous
+            if (!value.query) {
+              return previous.query === '' &&
+                previous.active === value.active &&
+                previous.decorations === DecorationSet.empty
+                ? previous
+                : { query: '', active: value.active, decorations: DecorationSet.empty }
+            }
             return {
               ...value,
               decorations: DecorationSet.create(
@@ -96,7 +104,8 @@ export const NavigationReveal = Extension.create({
           init: () => new Set<number>(),
           apply(tr, previous) {
             const action = tr.getMeta(revealKey)
-            if (action?.clear) return new Set<number>()
+            if (!action && (!previous.size || !tr.docChanged)) return previous
+            if (action?.clear) return previous.size ? new Set<number>() : previous
             const next = new Set<number>()
             for (const pos of previous) {
               const mapped = tr.mapping.mapResult(pos)
@@ -110,9 +119,11 @@ export const NavigationReveal = Extension.create({
         },
         props: {
           decorations(state) {
+            const positions = revealKey.getState(state)
+            if (!positions?.size) return DecorationSet.empty
             return DecorationSet.create(
               state.doc,
-              [...revealKey.getState(state)!].flatMap((pos) => {
+              [...positions].flatMap((pos) => {
                 const node = state.doc.nodeAt(pos)
                 return node?.type.name === 'collapsible' && node.attrs.collapsed
                   ? [

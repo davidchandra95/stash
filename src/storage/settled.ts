@@ -15,12 +15,14 @@ export function sameEditorNote(a: Note | undefined, b: Note | undefined) {
   if (a === b) return true
   if (!a || !b) return false
   // Only new content the editor produced counts as typing; other changes show at once.
-  const typing = a.content !== b.content && isEditorContent(b.content)
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)])
-  return (
-    typing &&
-    [...keys].every((key) => typedFields.has(key) || a[key as keyof Note] === b[key as keyof Note])
-  )
+  if (a.content === b.content || !isEditorContent(b.content)) return false
+  for (const key in a) {
+    if (!typedFields.has(key) && a[key as keyof Note] !== b[key as keyof Note]) return false
+  }
+  for (const key in b) {
+    if (!typedFields.has(key) && !(key in a) && b[key as keyof Note] !== undefined) return false
+  }
+  return true
 }
 /** Lists that differ only by the editor's own typing. */
 export function sameEditorNotes(a: readonly Note[], b: readonly Note[]) {
@@ -69,6 +71,7 @@ export function useSettledLibrary<T>(
     // What the view last rendered.
     let rendered = current
     const apply = () => {
+      if (latest.current.looksSame(rendered, current)) return
       rendered = current
       setSettled({ key, value: current })
     }
@@ -83,7 +86,6 @@ export function useSettledLibrary<T>(
       const deferred = latest.current.typed(current, next)
       current = next
       pending.delete(apply)
-      if (latest.current.looksSame(rendered, next)) return
       if (deferred) applyWhenSettled(apply)
       else apply()
     })

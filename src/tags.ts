@@ -73,15 +73,16 @@ function confirmedRun(tag: string | undefined, text: string): tag is string {
 }
 
 // Editor documents share unchanged nodes between versions, so each block's tags are reused.
+const emptyTags: string[] = []
 const nodeTags = new WeakMap<import('@tiptap/pm/model').Node, string[]>()
-function blockTags(node: import('@tiptap/pm/model').Node): string[] {
+export function blockTags(node: import('@tiptap/pm/model').Node): string[] {
   const cached = nodeTags.get(node)
   if (cached) return cached
-  const tags: string[] = []
+  let tags: string[] | undefined
   let tag: string | undefined,
     text = ''
   const flush = () => {
-    if (confirmedRun(tag, text)) tags.push(tag)
+    if (confirmedRun(tag, text)) (tags ??= []).push(tag)
     tag = undefined
     text = ''
   }
@@ -93,15 +94,20 @@ function blockTags(node: import('@tiptap/pm/model').Node): string[] {
     if (next) {
       tag = next
       text += child.text ?? ''
-    } else if (!child.isText) tags.push(...blockTags(child))
+    } else if (!child.isText) {
+      const childTags = blockTags(child)
+      if (childTags.length) (tags ??= []).push(...childTags)
+    }
   })
   flush()
-  nodeTags.set(node, tags)
-  return tags
+  const result = tags ?? emptyTags
+  nodeTags.set(node, result)
+  return result
 }
 /** The same tags as `tagsFromContent`, read from an editor document. */
 export function tagsFromDocument(doc: import('@tiptap/pm/model').Node): string[] {
-  return [...new Set(blockTags(doc))]
+  const tags = blockTags(doc)
+  return tags.length > 1 ? [...new Set(tags)] : tags.length ? [tags[0]] : []
 }
 
 const knownContentTags = new WeakMap<import('@tiptap/core').JSONContent, string[]>()

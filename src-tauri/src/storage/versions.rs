@@ -100,18 +100,18 @@ fn keep_version_row(
 /// Called before a body is replaced: keeps the current one when the new body differs.
 pub(super) fn before_body_change(conn: &Connection, note_id: &str, next_body: &str, force: bool) -> Result<()> {
     let linked: bool = conn
-        .query_row("SELECT EXISTS(SELECT 1 FROM linked_notes WHERE note_id=?)", [note_id], |r| r.get(0))
+        .prepare_cached("SELECT EXISTS(SELECT 1 FROM linked_notes WHERE note_id=?)")
+        .map_err(db_err)?
+        .query_row([note_id], |r| r.get(0))
         .map_err(db_err)?;
     if linked {
         return Ok(());
     }
     let at = now();
     let last_meta: Option<(i64, i64)> = conn
-        .query_row(
-            "SELECT id,captured FROM note_versions WHERE note_id=? ORDER BY id DESC LIMIT 1",
-            [note_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
+        .prepare_cached("SELECT id,captured FROM note_versions WHERE note_id=? ORDER BY id DESC LIMIT 1")
+        .map_err(db_err)?
+        .query_row([note_id], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()
         .map_err(db_err)?;
     if let Some((_, captured)) = last_meta {
@@ -120,11 +120,9 @@ pub(super) fn before_body_change(conn: &Connection, note_id: &str, next_body: &s
         }
     }
     let current: Option<(String, String, String, i64)> = conn
-        .query_row(
-            "SELECT title,body,plain_text,updated FROM notes WHERE id=?",
-            [note_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
+        .prepare_cached("SELECT title,body,plain_text,updated FROM notes WHERE id=?")
+        .map_err(db_err)?
+        .query_row([note_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
         .optional()
         .map_err(db_err)?;
     let Some((title, body, text, saved)) = current else { return Ok(()) };

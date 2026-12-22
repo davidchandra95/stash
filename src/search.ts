@@ -1,7 +1,7 @@
 import type { Node } from '@tiptap/pm/model'
 import type { Note, Notebook } from './model'
 import type { Project, Task } from './projects/model'
-import { documentSchema } from './editor/documentSchema'
+import { consumeValidatedDocument, validateDocumentNode } from './editor/documentSchema'
 import { compileQuery, parseQuery, type CompiledQuery } from './search/query'
 import {
   documentText,
@@ -255,11 +255,10 @@ export function quickTitleParts(
 }
 
 export function searchDocument(note: Note): Node {
-  // The search hook owns document reuse and its bounded warm cache. A global
-  // JSON-keyed cache would retain every parsed body while library JSON survives.
-  const doc = documentSchema(!!note.source).nodeFromJSON(note.content)
-  doc.check()
-  return doc
+  // Reuse the validated document when readSearchNote just parsed this exact
+  // snapshot, without retaining parsed bodies globally.
+  const markdown = !!note.source
+  return consumeValidatedDocument(note.content, markdown) ?? validateDocumentNode(note.content, markdown)
 }
 
 const segmentCache = new WeakMap<

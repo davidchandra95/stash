@@ -28,9 +28,15 @@ export function taskIdFromLink(href: string) {
   return validNoteId(id) ? id : null
 }
 
+const taskLookupCache = new WeakMap<readonly Task[], Map<string, Task>>()
 const findTask = (id: string) => {
   const { tasks, ready } = projectStore.getSnapshot()
-  return { task: tasks.find((t) => t.id === id), ready }
+  let lookup = taskLookupCache.get(tasks)
+  if (!lookup) {
+    lookup = new Map(tasks.map((task) => [task.id, task]))
+    taskLookupCache.set(tasks, lookup)
+  }
+  return { task: lookup.get(id), ready }
 }
 export function taskTitle(id: string, fallback: string) {
   return findTask(id).task?.title || fallback || 'Task'
@@ -63,6 +69,15 @@ export function mentionMatch(editor: Editor) {
     $from.marks().some((mark) => mark.type.name === 'code')
   )
     return null
+  let hasAt = false
+  for (let i = 0; i < $from.parent.childCount; i++) {
+    const child = $from.parent.child(i)
+    if (child.isText && child.text!.includes('@')) {
+      hasAt = true
+      break
+    }
+  }
+  if (!hasAt) return null
   const before = $from.parent.textBetween(0, $from.parentOffset, '\n', '￼')
   const result = /(^|[\s([{"'“‘])@([^\n@￼]{0,60})$/.exec(before)
   if (!result) return null
@@ -274,9 +289,31 @@ export const TaskReference = Node.create({
         tip.update(label)
         metaTooltips.push(tip)
       }
-      const refresh = () => {
-        clearMetaTooltips()
+      let initialized = false
+      let lastTask: Task | undefined
+      let lastReady = false
+      let lastEditable = false
+      let lastTaskId = ''
+      let lastFallbackTitle = ''
+      const refresh = (force = false) => {
         const { task, ready } = findTask(current.attrs.taskId)
+        if (
+          !force &&
+          initialized &&
+          task === lastTask &&
+          ready === lastReady &&
+          editor.isEditable === lastEditable &&
+          current.attrs.taskId === lastTaskId &&
+          current.attrs.fallbackTitle === lastFallbackTitle
+        )
+          return
+        initialized = true
+        lastTask = task
+        lastReady = ready
+        lastEditable = editor.isEditable
+        lastTaskId = current.attrs.taskId
+        lastFallbackTitle = current.attrs.fallbackTitle
+        clearMetaTooltips()
         const missing = ready && (!task || task.deletedAt !== null)
         const label = task?.title || current.attrs.fallbackTitle || 'Task'
         dom.dataset.taskId = current.attrs.taskId
@@ -406,9 +443,9 @@ export const TaskReference = Node.create({
           open()
         }
       }
-      const unsubscribe = projectStore.subscribe(refresh)
-      const unsubscribeZone = subscribeDisplayZone(refresh)
-      refresh()
+      const unsubscribe = projectStore.subscribe(() => refresh())
+      const unsubscribeZone = subscribeDisplayZone(() => refresh(true))
+      refresh(true)
       return {
         dom,
         ignoreMutation: () => true,
@@ -436,7 +473,8 @@ export const TaskReference = Node.create({
       selected = 0,
       previous = '',
       dismissed: number | null = null,
-      active = true
+      active = true,
+      menuOpen = false
     const match = () => {
       const m = mentionMatch(editor)
       return m && m.from !== dismissed && projectStore.getSnapshot().ready ? m : null
@@ -446,9 +484,13 @@ export const TaskReference = Node.create({
       return m ? taskSuggestions(projectStore.getSnapshot().tasks, m.query) : []
     }
     const hide = () => {
+      if (!menuOpen && (!menu || menu.hidden)) return
+      menuOpen = false
       if (menu) hideMenu(menu)
-      editor.view.dom.removeAttribute('aria-activedescendant')
-      editor.view.dom.removeAttribute('aria-controls')
+      if (!menu || editor.view.dom.getAttribute('aria-controls') === menu.id) {
+        editor.view.dom.removeAttribute('aria-activedescendant')
+        editor.view.dom.removeAttribute('aria-controls')
+      }
     }
     const position = () => {
       if (!menu || menu.hidden) return
@@ -496,6 +538,7 @@ export const TaskReference = Node.create({
       const { projects } = projectStore.getSnapshot()
       menu.replaceChildren()
       menu.hidden = false
+      menuOpen = true
       const heading = document.createElement('div')
       heading.className = 'task-mention-heading'
       heading.textContent = 'Tasks'

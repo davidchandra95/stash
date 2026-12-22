@@ -235,4 +235,19 @@ describe('numbered headings and list interactions', () => {
     expect(e.state.doc.content.content.filter((n) => n.type.name === 'mixedList')).toHaveLength(1)
     expect(listItemNumberInfo(e.state.doc, itemPos('Three'))?.current).toBe(3)
   })
+
+  it('keeps numbered heading widgets anchored during inline typing', () => {
+    const e = make('<p>Intro</p><h2 data-numbered="true">First</h2><h2 data-numbered="true">Second</h2>')
+    // Type into paragraph above, shifting both headings.
+    e.view.dispatch(e.state.tr.insertText(' text', 6, 6))
+    // Type at the very start of the first numbered heading.
+    const firstPos = [...headingNumbers(e.state.doc).keys()][0]
+    e.view.dispatch(e.state.tr.insertText('New ', firstPos + 1, firstPos + 1))
+    const headings = [...e.view.dom.querySelectorAll('h2')]
+    expect(headings.map((h) => h.querySelector('.heading-number')?.textContent)).toEqual([
+      '1.',
+      '2.',
+    ])
+    expect(headings[0].textContent).toBe('1.New First')
+  })
 })

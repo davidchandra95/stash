@@ -22,22 +22,46 @@ import type { FileSource, LinkedRoot, View } from '../model'
 import { normalizePdfNotes, normalizeRecentNotes, type WorkspacePreferences } from '../workspace'
 import type { JSONContent } from '@tiptap/core'
 import { defaultCursorSettings } from '../editor/cursor'
-import { getInitialNotes, initialNotebooks, type Appearance, type Note, type Notebook } from '../model'
+import {
+  getInitialNotes,
+  initialNotebooks,
+  rememberContentHasTasks,
+  type Appearance,
+  type Note,
+  type Notebook,
+} from '../model'
 import { notebookDeleteScope } from '../notebooks'
 import { normalizePaneWidths, type PaneWidths } from '../paneLayout'
 import { calendarSplitLimits, normalizeContentsWidth, taskDetailLimits } from '../contentsWidth'
 import { SaveQueue, type SaveStatus } from './saveQueue'
-import { tagsFromContent } from '../tags'
+import { rememberContentTags, tagsFromContent, tagsFromDocument } from '../tags'
 import { defaultHeadingStyles, normalizeHeadingStyles } from '../headingStyles'
-import { documentSchema } from '../editor/documentSchema'
+import { rememberValidatedDocument, validateDocumentNode } from '../editor/documentSchema'
+import { docHasTasks } from '../editor/session'
 import { recordNotePatch } from './librarySelectors'
 import { defaultNotebookColor } from '../notebookColors'
 import { sidebarOrderVersion, sidebarSections } from '../sidebarLayout'
 import { projectStore } from '../projects/store'
 import { habitStore } from '../habits/store'
 
-// Documents are immutable snapshots. Metadata edits can reuse their confirmed tags.
+// Documents are immutable snapshots. Metadata edits can reuse their confirmed tags
+// and cache-size estimates without re-stringifying unchanged blocks on every save.
 const bodyTagCache = new WeakMap<JSONContent, string[]>()
+const contentJsonLengthCache = new WeakMap<JSONContent, number>()
+function estimateContentJsonLength(node: JSONContent): number {
+  const cached = contentJsonLengthCache.get(node)
+  if (cached !== undefined) return cached
+  let length = 12 + (node.type?.length ?? 0)
+  if (node.text) length += 10 + node.text.length
+  if (node.attrs) length += 10 + JSON.stringify(node.attrs).length
+  if (node.marks?.length) length += 10 + JSON.stringify(node.marks).length
+  if (node.content?.length) {
+    length += 12
+    for (const child of node.content) length += estimateContentJsonLength(child) + 1
+  }
+  contentJsonLengthCache.set(node, length)
+  return length
+}
 function withBodyTags(note: Note): Note {
   let tags = bodyTagCache.get(note.content)
   if (!tags) {
@@ -390,9 +414,13 @@ export class LibraryStore {
   }
   private rememberBody(note: Pick<Note, 'id' | 'content' | 'source'>) {
     if (!this.transport) return
-    // Estimate at load/save boundaries, never on each keystroke.
-    const bytes = 2 * (JSON.stringify(note.content).length +
-      (note.source?.markdown?.length ?? 0) + (this.fileBases.get(note.id)?.signature.length ?? 0))
+    // Estimate at load/save boundaries using cached per-block sizes rather than
+    // re-stringifying the whole document on the main thread after every save.
+    const bytes =
+      2 *
+      (estimateContentJsonLength(note.content) +
+        (note.source?.markdown?.length ?? 0) +
+        (this.fileBases.get(note.id)?.signature.length ?? 0))
     this.bodyCache.delete(note.id)
     this.bodyCache.set(note.id, bytes)
     this.scheduleCacheTrim()
@@ -568,7 +596,9 @@ export class LibraryStore {
           throw Error(
             'This note uses an unsupported document format. Its saved content has not been changed.',
           )
-        documentSchema(!!note.source).nodeFromJSON(content).check()
+        const validated = validateDocumentNode(content, !!note.source)
+        rememberContentTags(content, tagsFromDocument(validated))
+        rememberContentHasTasks(content, docHasTasks(validated))
         if (this.pendingNotes.has(id) || this.state.conflicts[id]) return
         // The body just read is this revision. Another window may have saved since the list
         // was opened, and saving against the older revision would be a false conflict.
@@ -652,7 +682,8 @@ export class LibraryStore {
     const content =
       saved.source?.markdown !== undefined ? parseMarkdown(saved.source.markdown) : saved.content
     if (!content) throw Error('This note could not be read.')
-    documentSchema(!!saved.source).nodeFromJSON(content).check()
+    const validated = validateDocumentNode(content, !!saved.source)
+    rememberValidatedDocument(content, !!saved.source, validated)
     if (
       latest.text !== current.text ||
       latest.updated !== current.updated ||
@@ -822,7 +853,11 @@ export class LibraryStore {
     }
     const loaded = this.state.loaded.has(id)
     try {
-      if (loaded) documentSchema(false).nodeFromJSON(saved.content).check()
+      if (loaded) {
+        const validated = validateDocumentNode(saved.content, false)
+        rememberContentTags(saved.content, tagsFromDocument(validated))
+        rememberContentHasTasks(saved.content, docHasTasks(validated))
+      }
     } catch (error) {
       this.publish({ noteErrors: { ...this.state.noteErrors, [id]: String(error) } })
       return

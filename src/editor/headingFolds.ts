@@ -1,8 +1,9 @@
 import { Extension, type Editor } from '@tiptap/core'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
-import { Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/state'
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { ReplaceStep } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { onlyInlineTextChanges } from './mixedLists'
 
 /**
  * Folding under top-level headings. A folded heading hides the blocks after it up to the next
@@ -10,7 +11,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
  * the undo history or the saved note, and it is remembered per note on this device.
  */
 type Fold = { pos: number; key: string }
-type FoldState = { folds: Fold[] }
+type FoldState = { folds: Fold[]; ranges: HiddenRange[]; decorations: DecorationSet }
 type FoldAction = { toggle?: number; fold?: number[]; unfold?: number[] }
 export type HiddenRange = { heading: number; from: number; to: number }
 
@@ -53,6 +54,19 @@ export function hiddenRanges(doc: ProseMirrorNode, folded: Iterable<number>): Hi
 export const foldedHeadings = (state: EditorState) =>
   (headingFoldKey.getState(state)?.folds ?? []).map((fold) => fold.pos)
 
+function stateHiddenRanges(state: EditorState): HiddenRange[] {
+  const foldState = headingFoldKey.getState(state)
+  return foldState ? foldState.ranges : []
+}
+
+function onlyNonHeadingInlineTextChanges(tr: Transaction) {
+  if (!onlyInlineTextChanges(tr)) return false
+  return tr.steps.every((step, index) => {
+    const $from = tr.docs[index].resolve((step as ReplaceStep).from)
+    return !($from.depth === 1 && $from.parent.type.name === 'heading')
+  })
+}
+
 function readStored(noteId: string): string[] {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) || '{}')[noteId]
@@ -85,10 +99,32 @@ export const toggleHeadingFold = (editor: Editor, pos: number) =>
 
 /** Unfolds every heading that hides the position, so navigation can land on it. */
 export function unfoldAround(editor: Editor, pos: number) {
-  const unfold = hiddenRanges(editor.state.doc, foldedHeadings(editor.state))
+  const unfold = stateHiddenRanges(editor.state)
     .filter((range) => pos >= range.from && pos < range.to)
     .map((range) => range.heading)
   if (unfold.length) dispatchFolds(editor, { unfold })
+}
+
+const arrowSvgTemplates = new WeakMap<Document, SVGSVGElement>()
+function foldArrowSvg(doc: Document) {
+  let template = arrowSvgTemplates.get(doc)
+  if (!template) {
+    template = doc.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    template.setAttribute('viewBox', '0 0 12 12')
+    template.setAttribute('width', '12')
+    template.setAttribute('height', '12')
+    template.setAttribute('aria-hidden', 'true')
+    const path = doc.createElementNS(template.namespaceURI, 'path')
+    path.setAttribute('d', 'M2.5 4.5 6 8l3.5-3.5')
+    path.setAttribute('fill', 'none')
+    path.setAttribute('stroke', 'currentColor')
+    path.setAttribute('stroke-width', '1.6')
+    path.setAttribute('stroke-linecap', 'round')
+    path.setAttribute('stroke-linejoin', 'round')
+    template.append(path)
+    arrowSvgTemplates.set(doc, template)
+  }
+  return template.cloneNode(true)
 }
 
 function arrow(folded: boolean, onToggle: () => void) {
@@ -99,8 +135,7 @@ function arrow(folded: boolean, onToggle: () => void) {
   button.dataset.folded = String(folded)
   button.setAttribute('aria-label', folded ? 'Expand section' : 'Collapse section')
   button.setAttribute('aria-expanded', String(!folded))
-  button.innerHTML =
-    '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  button.append(foldArrowSvg(button.ownerDocument))
   button.onmousedown = (event) => event.preventDefault()
   button.onclick = (event) => {
     event.preventDefault()
@@ -113,9 +148,9 @@ function arrow(folded: boolean, onToggle: () => void) {
 /** Hidden ranges that a non-empty selection crosses. */
 function spannedHiddenRanges(state: EditorState, from = state.selection.from, to = state.selection.to) {
   if (from >= to) return []
-  return hiddenRanges(state.doc, foldedHeadings(state)).filter(
-    (range) => range.from < to && range.to > from,
-  )
+  const ranges = stateHiddenRanges(state)
+  if (!ranges.length) return []
+  return ranges.filter((range) => range.from < to && range.to > from)
 }
 
 /** Top-level block position when the caret sits at its very start. */
@@ -145,9 +180,7 @@ export const HeadingFolds = Extension.create<{ noteId: string | null }>({
       if (!selection.empty) return unfoldSpanned(editor)
       const blockStart = topLevelBlockStart(selection.$from)
       if (blockStart === null) return false
-      const range = hiddenRanges(state.doc, foldedHeadings(state)).find(
-        (candidate) => candidate.to === blockStart,
-      )
+      const range = stateHiddenRanges(state).find((candidate) => candidate.to === blockStart)
       if (!range) return false
       dispatchFolds(editor, { unfold: [range.heading] })
       return true
@@ -159,9 +192,7 @@ export const HeadingFolds = Extension.create<{ noteId: string | null }>({
       const { $from } = selection
       if ($from.depth !== 1 || $from.parentOffset !== $from.parent.content.size) return false
       const heading = $from.before(1)
-      const range = hiddenRanges(state.doc, foldedHeadings(state)).find(
-        (candidate) => candidate.heading === heading,
-      )
+      const range = stateHiddenRanges(state).find((candidate) => candidate.heading === heading)
       if (!range) return false
       dispatchFolds(editor, { unfold: [range.heading] })
       return true
@@ -176,9 +207,7 @@ export const HeadingFolds = Extension.create<{ noteId: string | null }>({
         if (selection.$from.depth !== 1) return false
         const heading = selection.$from.before(1)
         if (selection.$from.parentOffset !== selection.$from.parent.content.size) return false
-        const range = hiddenRanges(state.doc, foldedHeadings(state)).find(
-          (candidate) => candidate.heading === heading,
-        )
+        const range = stateHiddenRanges(state).find((candidate) => candidate.heading === heading)
         if (!range) return false
         const level = selection.$from.parent.attrs.level
         const tr = state.tr.insert(range.to, state.schema.nodes.heading.create({ level }))
@@ -202,26 +231,106 @@ export const HeadingFolds = Extension.create<{ noteId: string | null }>({
       const wanted = new Set(keys)
       return headings(doc).filter((heading) => wanted.has(heading.key))
     }
-    let cached: {
-      doc: ProseMirrorNode
-      folds: FoldState | undefined
-      spanned: string
+    const buildDecorations = (
+      doc: ProseMirrorNode,
+      folds: Fold[],
+      ranges: HiddenRange[],
+    ): DecorationSet => {
+      const foldSet = folds.length ? new Set(folds.map((fold) => fold.pos)) : null
+      const decorations: Decoration[] = []
+      doc.forEach((node, pos) => {
+        if (node.type.name !== 'heading') return
+        const folded = !!foldSet?.has(pos)
+        decorations.push(
+          Decoration.widget(
+            pos + 1,
+            (_view, getPos) =>
+              arrow(folded, () => {
+                // The widget can outlive edits above it, so find its heading on click.
+                const currentPos = getPos()
+                if (currentPos !== undefined) toggleHeadingFold(editor, currentPos - 1)
+              }),
+            {
+              side: -1,
+              ignoreSelection: true,
+              key: `fold-${folded ? 1 : 0}`,
+              stopEvent: () => true,
+            },
+          ),
+        )
+        if (folded)
+          decorations.push(
+            Decoration.node(pos, pos + node.nodeSize, {
+              class: 'heading-folded',
+            }),
+          )
+      })
+      for (const range of ranges)
+        doc.nodesBetween(range.from, range.to, (node, pos) => {
+          decorations.push(
+            Decoration.node(pos, pos + node.nodeSize, { class: 'heading-fold-hidden' }),
+          )
+          return false
+        })
+      return DecorationSet.create(doc, decorations)
+    }
+    const buildState = (doc: ProseMirrorNode, folds: Fold[]): FoldState => {
+      const ranges = folds.length ? hiddenRanges(doc, folds.map((fold) => fold.pos)) : []
+      return { folds, ranges, decorations: buildDecorations(doc, folds, ranges) }
+    }
+    let cachedSpanned: {
+      base: DecorationSet
+      key: string
       set: DecorationSet
     } | null = null
     return [
       new Plugin<FoldState>({
         key: headingFoldKey,
         state: {
-          init: (_config, state) => ({
-            folds: noteId
+          init: (_config, state) => {
+            const folds = noteId
               ? fromKeys(state.doc, readStored(noteId)).map(({ pos, key }) => ({ pos, key }))
-              : [],
-          }),
+              : []
+            return buildState(state.doc, folds)
+          },
           apply(tr, previous) {
             const action = tr.getMeta(headingFoldKey) as FoldAction | undefined
             if (!tr.docChanged && !action) return previous
-            // With nothing folded, an edit has no folds to carry over.
-            if (!action && !previous.folds.length) return previous
+            if (!action && onlyInlineTextChanges(tr)) {
+              // Inline typing inside a textblock never adds, removes, or changes heading
+              // levels. When nothing is folded—or when typing outside top-level headings—map
+              // positions and decorations incrementally instead of rescanning the document.
+              if (!previous.folds.length) {
+                return {
+                  folds: previous.folds,
+                  ranges: previous.ranges,
+                  decorations: previous.decorations.map(tr.mapping, tr.doc),
+                }
+              }
+              if (onlyNonHeadingInlineTextChanges(tr)) {
+                return {
+                  folds: previous.folds.map((fold) => ({
+                    pos: tr.mapping.map(fold.pos + 1, -1) - 1,
+                    key: fold.key,
+                  })),
+                  ranges: previous.ranges.map((range) => ({
+                    heading: tr.mapping.map(range.heading + 1, -1) - 1,
+                    from: tr.mapping.map(range.from, 1),
+                    to: tr.mapping.map(range.to, 1),
+                  })),
+                  decorations: previous.decorations.map(tr.mapping, tr.doc),
+                }
+              }
+            }
+            // With nothing folded and no action, structural edits still refresh fold widgets
+            // in case a heading was added, removed, or converted.
+            if (!action && !previous.folds.length) {
+              return {
+                folds: previous.folds,
+                ranges: previous.ranges,
+                decorations: buildDecorations(tr.doc, previous.folds, previous.ranges),
+              }
+            }
             const current = headings(tr.doc)
             const byPos = new Map(current.map((heading) => [heading.pos, heading]))
             const next = new Map<number, string>()
@@ -252,14 +361,16 @@ export const HeadingFolds = Extension.create<{ noteId: string | null }>({
               else if (byPos.has(action.toggle))
                 next.set(action.toggle, byPos.get(action.toggle)!.key)
             }
-            return { folds: [...next].map(([pos, key]) => ({ pos, key })) }
+            return buildState(
+              tr.doc,
+              [...next].map(([pos, key]) => ({ pos, key })),
+            )
           },
         },
         appendTransaction(transactions, oldState, state) {
-          const folds = foldedHeadings(state)
-          if (!folds.length) return null
+          const ranges = stateHiddenRanges(state)
+          if (!ranges.length) return null
           const { selection } = state
-          const ranges = hiddenRanges(state.doc, folds)
           const inside = ranges.filter(
             (range) => selection.from >= range.from && selection.from < range.to,
           )
@@ -280,13 +391,17 @@ export const HeadingFolds = Extension.create<{ noteId: string | null }>({
           )
         },
         view(view) {
-          const signature = (state: EditorState) =>
-            (headingFoldKey.getState(state)?.folds ?? []).map((fold) => fold.key).join('\n')
-          let last = signature(view.state)
+          let lastFolds = headingFoldKey.getState(view.state)?.folds
+          const signature = (folds: Fold[] | undefined) =>
+            (folds ?? []).map((fold) => fold.key).join('\n')
+          let last = signature(lastFolds)
           return {
             update(view) {
               if (!noteId) return
-              const next = signature(view.state)
+              const folds = headingFoldKey.getState(view.state)?.folds
+              if (folds === lastFolds) return
+              lastFolds = folds
+              const next = signature(folds)
               if (next === last) return
               last = next
               writeStored(noteId, next ? next.split('\n') : [])
@@ -311,62 +426,26 @@ export const HeadingFolds = Extension.create<{ noteId: string | null }>({
             },
           },
           decorations(state) {
-            // Selection-only updates keep the document and folds, so reuse the last set
-            // unless a non-empty selection starts or stops spanning a collapsed section.
             const foldState = headingFoldKey.getState(state)
-            const spannedHeadings = spannedHiddenRanges(state).map((range) => range.heading)
-            const spannedKey = spannedHeadings.join(',')
-            if (
-              cached?.doc === state.doc &&
-              cached.folds === foldState &&
-              cached.spanned === spannedKey
-            )
-              return cached.set
-            const folds = new Set(foldedHeadings(state))
-            const spannedSet = new Set(spannedHeadings)
-            const decorations: Decoration[] = []
-            const positions: number[] = []
-            // Only positions are needed here, not the text keys `headings` builds.
-            state.doc.forEach((node, pos) => {
-              if (node.type.name === 'heading') positions.push(pos)
-            })
-            for (const pos of positions) {
-              const folded = folds.has(pos)
-              decorations.push(
-                Decoration.widget(
-                  pos + 1,
-                  (_view, getPos) =>
-                    arrow(folded, () => {
-                      // The widget can outlive edits above it, so find its heading on click.
-                      const pos = getPos()
-                      if (pos !== undefined) toggleHeadingFold(editor, pos - 1)
+            if (!foldState) return DecorationSet.empty
+            if (!foldState.ranges.length || state.selection.empty) return foldState.decorations
+            const spanned = spannedHiddenRanges(state)
+            if (!spanned.length) return foldState.decorations
+            const spannedKey = spanned.map((range) => range.heading).join(',')
+            if (cachedSpanned?.base === foldState.decorations && cachedSpanned.key === spannedKey)
+              return cachedSpanned.set
+            const overlays = spanned.flatMap((range) => {
+              const node = state.doc.nodeAt(range.heading)
+              return node
+                ? [
+                    Decoration.node(range.heading, range.heading + node.nodeSize, {
+                      class: 'heading-fold-spanned',
                     }),
-                  {
-                    side: -1,
-                    ignoreSelection: true,
-                    key: `fold-${folded ? 1 : 0}`,
-                    stopEvent: () => true,
-                  },
-                ),
-              )
-              if (folded)
-                decorations.push(
-                  Decoration.node(pos, pos + state.doc.nodeAt(pos)!.nodeSize, {
-                    class: spannedSet.has(pos)
-                      ? 'heading-folded heading-fold-spanned'
-                      : 'heading-folded',
-                  }),
-                )
-            }
-            for (const range of hiddenRanges(state.doc, folds))
-              state.doc.nodesBetween(range.from, range.to, (node, pos) => {
-                decorations.push(
-                  Decoration.node(pos, pos + node.nodeSize, { class: 'heading-fold-hidden' }),
-                )
-                return false
-              })
-            const set = DecorationSet.create(state.doc, decorations)
-            cached = { doc: state.doc, folds: foldState, spanned: spannedKey, set }
+                  ]
+                : []
+            })
+            const set = foldState.decorations.add(state.doc, overlays)
+            cachedSpanned = { base: foldState.decorations, key: spannedKey, set }
             return set
           },
         },

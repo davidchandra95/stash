@@ -20,22 +20,19 @@ pub struct ActivityDay {
 
 /// Remembers that a note was edited at `at` (milliseconds).
 pub(super) fn record(conn: &Connection, note_id: &str, at: i64) -> Result<()> {
-    conn.execute(
-        "INSERT OR IGNORE INTO note_activity(note_id,slot) VALUES(?,?)",
-        params![note_id, at / SLOT_MS],
-    )
-    .map_err(db_err)?;
+    conn.prepare_cached("INSERT OR IGNORE INTO note_activity(note_id,slot) VALUES(?,?)")
+        .map_err(db_err)?
+        .execute(params![note_id, at / SLOT_MS])
+        .map_err(db_err)?;
     Ok(())
 }
 
 /// Whether saving `title` and `body` (when sent) would change the stored note.
 pub(super) fn is_edit(conn: &Connection, note_id: &str, title: &str, body: Option<&str>) -> Result<bool> {
     let same: Option<bool> = conn
-        .query_row(
-            "SELECT title=?1 AND (?2 IS NULL OR body=?2) FROM notes WHERE id=?3",
-            params![title, body, note_id],
-            |r| r.get(0),
-        )
+        .prepare_cached("SELECT title=?1 AND (?2 IS NULL OR body=?2) FROM notes WHERE id=?3")
+        .map_err(db_err)?
+        .query_row(params![title, body, note_id], |r| r.get(0))
         .optional()
         .map_err(db_err)?;
     Ok(same != Some(true))

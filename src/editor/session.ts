@@ -4,13 +4,14 @@ import { writingExtensions } from './extensions'
 import { markdownExtensions } from './markdown'
 import { undoDepth, redoDepth } from '@tiptap/pm/history'
 import { Selection, type Transaction } from '@tiptap/pm/state'
-import { Step } from '@tiptap/pm/transform'
+import { ReplaceStep, Step } from '@tiptap/pm/transform'
 import type { Mark, Node as PMNode, Schema } from '@tiptap/pm/model'
 import { findKey, revealKey } from './noteTools'
 import { registerEditorLifetime, retainEditorOperation } from './lifecycle'
 import { pendingFragments } from './fileNavigation'
 import { HeadingFolds } from './headingFolds'
-import { rememberContentTags, tagsFromDocument } from '../tags'
+import { onlyInlineTextChanges } from './mixedLists'
+import { blockTags, rememberContentTags } from '../tags'
 import { rememberContentHasTasks } from '../model'
 
 // ProseMirror nodes are immutable and structurally shared across transactions, so caching
@@ -34,23 +35,9 @@ function cachedNodeToJSON(node: PMNode): JSONContent {
   nodeJsonCache.set(node, obj)
   return obj
 }
-function docToJSON(doc: PMNode): JSONContent {
-  // Always return a fresh root object so editorContent tracking and reference checks distinguish edits.
-  const obj: JSONContent = { type: doc.type.name }
-  for (const _ in doc.attrs) {
-    obj.attrs = doc.attrs
-    break
-  }
-  if (doc.content.size) {
-    const content: JSONContent[] = []
-    doc.forEach((child) => content.push(cachedNodeToJSON(child)))
-    obj.content = content
-  }
-  return obj
-}
 
 const nodeTasksCache = new WeakMap<PMNode, boolean>()
-function docHasTasks(node: PMNode): boolean {
+export function docHasTasks(node: PMNode): boolean {
   const cached = nodeTasksCache.get(node)
   if (cached !== undefined) return cached
   let found = node.type.name === 'inlineCheckbox' || node.attrs.kind === 'task'
@@ -101,19 +88,174 @@ function blockText(
   if (!dynamic) nodeTextCache.set(node, result)
   return result
 }
+function getSchemaSerializers(schema: Schema) {
+  let serializers = schemaSerializers.get(schema)
+  if (!serializers) {
+    serializers = getTextSerializersFromSchema(schema)
+    schemaSerializers.set(schema, serializers)
+  }
+  return serializers
+}
 function docToText(editor: Editor): string {
   const doc = editor.state.doc
-  let serializers = schemaSerializers.get(editor.schema)
-  if (!serializers) {
-    serializers = getTextSerializersFromSchema(editor.schema)
-    schemaSerializers.set(editor.schema, serializers)
-  }
+  const serializers = getSchemaSerializers(editor.schema)
   if (!doc.childCount) return ''
   const parts: string[] = new Array(doc.childCount)
   for (let i = 0; i < doc.childCount; i++) {
     parts[i] = blockText(doc.child(i), doc, serializers).text
   }
   return parts.join('\n\n')
+}
+type DocSnapshotCache = {
+  doc: PMNode
+  content: JSONContent[]
+  textParts: string[]
+  hasDynamicText: boolean
+  taskBlocks: number
+  blockTags: Map<number, string[]>
+  tags: string[]
+}
+function buildDocSnapshot(editor: Editor, doc: PMNode): {
+  cache: DocSnapshotCache
+  json: JSONContent
+  text: string
+  tags: string[]
+  hasTasks: boolean
+} {
+  const serializers = getSchemaSerializers(editor.schema)
+  const count = doc.childCount
+  const content: JSONContent[] = new Array(count)
+  const textParts: string[] = new Array(count)
+  let hasDynamicText = false
+  let taskBlocks = 0
+  const tagsByBlock = new Map<number, string[]>()
+  const collectedTags: string[] = []
+  for (let i = 0; i < count; i++) {
+    const child = doc.child(i)
+    content[i] = cachedNodeToJSON(child)
+    const part = blockText(child, doc, serializers)
+    textParts[i] = part.text
+    if (part.dynamic) hasDynamicText = true
+    if (docHasTasks(child)) taskBlocks++
+    const childTags = blockTags(child)
+    if (childTags.length) {
+      tagsByBlock.set(i, childTags)
+      collectedTags.push(...childTags)
+    }
+  }
+  const tags =
+    collectedTags.length > 1
+      ? [...new Set(collectedTags)]
+      : collectedTags.length
+        ? [collectedTags[0]]
+        : []
+  const json: JSONContent = { type: doc.type.name }
+  for (const _ in doc.attrs) {
+    json.attrs = doc.attrs
+    break
+  }
+  if (doc.content.size) json.content = content
+  return {
+    cache: {
+      doc,
+      content,
+      textParts,
+      hasDynamicText,
+      taskBlocks,
+      blockTags: tagsByBlock,
+      tags,
+    },
+    json,
+    text: count ? textParts.join('\n\n') : '',
+    tags,
+    hasTasks: taskBlocks > 0,
+  }
+}
+function sameStrings(a: readonly string[], b: readonly string[]) {
+  return a.length === b.length && a.every((value, index) => value === b[index])
+}
+function updateDocSnapshot(
+  editor: Editor,
+  previous: DocSnapshotCache | undefined,
+  transaction: Transaction | undefined,
+) {
+  const doc = editor.state.doc
+  if (
+    !previous ||
+    !transaction ||
+    previous.doc !== transaction.before ||
+    doc !== transaction.doc ||
+    doc.childCount !== previous.doc.childCount ||
+    !onlyInlineTextChanges(transaction)
+  ) {
+    return buildDocSnapshot(editor, doc)
+  }
+  const serializers = getSchemaSerializers(editor.schema)
+  const touched = new Set<number>()
+  for (let i = 0; i < transaction.steps.length; i++) {
+    const step = transaction.steps[i] as ReplaceStep
+    touched.add(transaction.docs[i].resolve(step.from).index(0))
+  }
+  const content = previous.content.slice()
+  const textParts = previous.textParts
+  let hasDynamicText = previous.hasDynamicText
+  let taskBlocks = previous.taskBlocks
+  const tagsByBlock = previous.blockTags
+  let tagsDirty = false
+  for (const index of touched) {
+    const oldChild = previous.doc.child(index)
+    const newChild = doc.child(index)
+    content[index] = cachedNodeToJSON(newChild)
+    if (!hasDynamicText) {
+      const part = blockText(newChild, doc, serializers)
+      textParts[index] = part.text
+      if (part.dynamic) hasDynamicText = true
+    }
+    const hadTasks = docHasTasks(oldChild)
+    const nowTasks = docHasTasks(newChild)
+    if (hadTasks !== nowTasks) taskBlocks += nowTasks ? 1 : -1
+    const oldTags = blockTags(oldChild)
+    const newTags = blockTags(newChild)
+    if (!sameStrings(oldTags, newTags)) {
+      if (newTags.length) tagsByBlock.set(index, newTags)
+      else tagsByBlock.delete(index)
+      tagsDirty = true
+    }
+  }
+  let tags = previous.tags
+  if (tagsDirty) {
+    const ordered: string[] = []
+    for (const index of [...tagsByBlock.keys()].sort((a, b) => a - b)) {
+      ordered.push(...tagsByBlock.get(index)!)
+    }
+    tags = ordered.length > 1 ? [...new Set(ordered)] : ordered.length ? [ordered[0]] : []
+  }
+  const json: JSONContent = { type: doc.type.name }
+  for (const _ in doc.attrs) {
+    json.attrs = doc.attrs
+    break
+  }
+  if (doc.content.size) json.content = content
+  const text = hasDynamicText
+    ? docToText(editor)
+    : doc.childCount
+      ? textParts.join('\n\n')
+      : ''
+  return {
+    cache: {
+      doc,
+      content,
+      textParts,
+      hasDynamicText,
+      taskBlocks,
+      blockTags: tagsByBlock,
+      tags,
+    },
+    json,
+    text,
+    tags,
+    hasTasks: taskBlocks > 0,
+  }
 }
 
 // Views are bounded; edited documents and their session undo stay authoritative.
@@ -268,7 +410,7 @@ function createEditor(
   id: string,
   content: JSONContent,
   markdown: boolean,
-  onUpdate: (props: { editor: Editor }) => void = () => {},
+  onUpdate: (props: { editor: Editor; transaction: Transaction }) => void = () => {},
 ) {
   return new Editor({
     extensions: (markdown ? markdownExtensions : writingExtensions)
@@ -395,14 +537,19 @@ export function getEditor(id: string, content: JSONContent, onChange?: Change, m
   const currentSession = session
   if (onChange) session.onChange = onChange
   if (!session.editor) {
-    const editor = createEditor(id, content, markdown, ({ editor: current }) => {
+    let lastSnapshot: DocSnapshotCache | undefined
+    const editor = createEditor(id, content, markdown, ({ editor: current, transaction }) => {
       currentSession.changed = true
-      if (!currentSession.onChange) return
-      const json = docToJSON(current.state.doc)
-      editorContent.add(json)
-      rememberContentTags(json, tagsFromDocument(current.state.doc))
-      rememberContentHasTasks(json, docHasTasks(current.state.doc))
-      currentSession.onChange(json, docToText(current))
+      if (!currentSession.onChange) {
+        lastSnapshot = undefined
+        return
+      }
+      const next = updateDocSnapshot(current, lastSnapshot, transaction)
+      lastSnapshot = next.cache
+      editorContent.add(next.json)
+      rememberContentTags(next.json, next.tags)
+      rememberContentHasTasks(next.json, next.hasTasks)
+      currentSession.onChange(next.json, next.text)
     })
     session.editor = editor
     session.changed = false

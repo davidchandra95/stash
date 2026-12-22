@@ -186,3 +186,26 @@ it('editing inside a folded heading itself still works without unfolding', () =>
   e.view.someProp('handleKeyDown', (handle) => handle(e.view, backspace))
   expect(hiddenText(e)).toEqual(['First'])
 })
+
+it('maps folded positions and widgets incrementally when typing above or at the start of headings', () => {
+  const e = editor('<p>Lead</p><h1>Alpha</h1><p>Hidden</p><h1>Beta</h1><p>Tail</p>')
+  const alpha = headingPos(e, 'Alpha')
+  toggleHeadingFold(e, alpha)
+  expect(hiddenText(e)).toEqual(['Hidden'])
+
+  // Inline typing in a paragraph above shifts the folded heading and its hidden blocks.
+  e.view.dispatch(e.state.tr.insertText(' extended', 5, 5))
+  const shiftedAlpha = headingPos(e, 'Alpha')
+  expect(shiftedAlpha).toBe(alpha + ' extended'.length)
+  expect(foldedHeadings(e.state)).toEqual([shiftedAlpha])
+  expect(hiddenText(e)).toEqual(['Hidden'])
+  expect(e.view.dom.querySelectorAll('.heading-fold-toggle')).toHaveLength(2)
+
+  // Typing at the start of a heading preserves its fold toggle widget at the start of the heading.
+  const beta = headingPos(e, 'Beta')
+  e.view.dispatch(e.state.tr.insertText('Pre ', beta + 1, beta + 1))
+  const betaEl = [...e.view.dom.querySelectorAll('h1')].find((el) =>
+    el.textContent?.includes('Pre Beta'),
+  )
+  expect(betaEl?.firstElementChild?.classList.contains('heading-fold-toggle')).toBe(true)
+})

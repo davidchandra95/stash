@@ -21,14 +21,22 @@ export const Slash = Extension.create({
       active = true
     let menu: HTMLDivElement | null = null
     let dateAttempt: { from: number; to: number; query: string } | null = null
+    const hasSlash = (node: typeof editor.state.selection.$from.parent) => {
+      for (let i = 0; i < node.childCount; i++) {
+        const child = node.child(i)
+        if (child.isText && child.text!.includes('/')) return true
+      }
+      return false
+    }
     const match = () => {
       const { $from, empty } = editor.state.selection
       if (
         !editor.isEditable ||
-        referenceMatch(editor) ||
         !empty ||
         !$from.parent.isTextblock ||
         $from.parent.type.spec.code ||
+        !hasSlash($from.parent) ||
+        referenceMatch(editor) ||
         $from.marks().some((mark) => mark.type.name === 'code') ||
         editor.view.composing
       )
@@ -277,7 +285,12 @@ export const Slash = Extension.create({
           return {
             update: () => {
               const { $from } = editor.state.selection
-              if (!$from.parent.textContent.includes('/')) dismissed = null
+              if (!hasSlash($from.parent)) {
+                dismissed = null
+                dateAttempt = null
+                if (menu && !menu.hidden) hideMenu(menu)
+                return
+              }
               render()
             },
             destroy: () => {

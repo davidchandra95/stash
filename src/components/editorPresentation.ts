@@ -2,6 +2,7 @@ import { useLayoutEffect, useState } from 'react'
 import { CommandManager, type Editor } from '@tiptap/core'
 import type { Transaction } from '@tiptap/pm/state'
 import { commands } from '../editor/commands'
+import { onlyInlineTextChanges } from '../editor/mixedLists'
 import { toolActive, toolbarTools } from './writingToolbar'
 
 export type EditorPresentation = Record<string, string | number | boolean | null | undefined>
@@ -64,9 +65,11 @@ export const capabilityDelayMs = 150
 /**
  * The toolbar's presentation, kept current on every transaction. Checking which commands can
  * run dry-runs each one, which dominated typing cost, so edits defer that part until typing
- * pauses. Selection and other non-editing transactions still update it at once.
+ * pauses. While the floating toolbar is collapsed, typing defers the entire presentation read
+ * until typing pauses or the toolbar expands. Selection and other non-editing transactions
+ * still update it at once.
  */
-export function useToolbarPresentation(editor: Editor) {
+export function useToolbarPresentation(editor: Editor, collapsed = false) {
   const [value, setValue] = useState(() => toolbarPresentation(editor))
   useLayoutEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -84,7 +87,8 @@ export function useToolbarPresentation(editor: Editor) {
     }
     const onTransaction = ({ transaction }: { transaction: Transaction }) => {
       if (!transaction.docChanged) return publish(true)
-      publish(false)
+      clearTimeout(timer)
+      if (!(collapsed && onlyInlineTextChanges(transaction))) publish(false)
       timer = setTimeout(() => publish(true), capabilityDelayMs)
     }
     publish(true)
@@ -93,7 +97,7 @@ export function useToolbarPresentation(editor: Editor) {
       clearTimeout(timer)
       editor.off('transaction', onTransaction)
     }
-  }, [editor])
+  }, [editor, collapsed])
   return value
 }
 

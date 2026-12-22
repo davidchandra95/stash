@@ -17,6 +17,7 @@ import {
   type SelectionBookmark,
   type Transaction,
 } from '@tiptap/pm/state'
+import { ReplaceStep } from '@tiptap/pm/transform'
 
 export interface LinkTarget {
   bookmark: SelectionBookmark
@@ -140,13 +141,30 @@ export const AutoLinkPunctuation = Extension.create({
         appendTransaction(transactions, oldState, newState) {
           const linkType = newState.schema.marks.link
           if (!linkType) return null
-          const docChanged =
-            transactions.some((transaction) => transaction.docChanged) &&
-            !oldState.doc.eq(newState.doc)
           const preventAutolink = transactions.some((transaction) =>
             transaction.getMeta('preventAutolink'),
           )
-          if (!docChanged || preventAutolink) return null
+          if (preventAutolink) return null
+          // Plain non-whitespace inline edits can never complete a URL boundary.
+          let mayTrigger = false
+          for (const transaction of transactions) {
+            if (!transaction.docChanged) continue
+            for (const step of transaction.steps) {
+              if (!(step instanceof ReplaceStep) || step.slice.openStart || step.slice.openEnd) {
+                mayTrigger = true
+                break
+              }
+              const content = step.slice.content
+              if (content.childCount === 0) continue
+              const last = content.lastChild!
+              if (!last.isText || /\s/.test(last.text!)) {
+                mayTrigger = true
+                break
+              }
+            }
+            if (mayTrigger) break
+          }
+          if (!mayTrigger || oldState.doc.eq(newState.doc)) return null
           const { tr } = newState
           const transform = combineTransactionSteps(oldState.doc, [...transactions])
           for (const { newRange } of getChangedRanges(transform)) {

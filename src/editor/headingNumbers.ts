@@ -3,7 +3,7 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { isMarkdownEditor } from './markdownContext'
-import { unwrapItem } from './mixedLists'
+import { onlyInlineTextChanges, unwrapItem } from './mixedLists'
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -333,7 +333,12 @@ export const HeadingNumbers = Extension.create({
         key: numbersKey,
         state: {
           init: (_config, state) => numberDecorations(state.doc),
-          apply: (tr, previous) => (tr.docChanged ? numberDecorations(tr.doc) : previous),
+          apply: (tr, previous) => {
+            if (!tr.docChanged) return previous
+            return onlyInlineTextChanges(tr)
+              ? previous.map(tr.mapping, tr.doc)
+              : numberDecorations(tr.doc)
+          },
         },
         props: { decorations: (state) => numbersKey.getState(state) },
       }),

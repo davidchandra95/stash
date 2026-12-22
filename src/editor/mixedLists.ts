@@ -9,7 +9,7 @@ export type ListKind = 'bullet' | 'number' | 'task'
 
 // Plain typing changes positions, but cannot change a list item's nesting depth.
 // Use each step's input document: chained edits can shift the later positions.
-function onlyInlineTextChanges(tr: Transaction) {
+export function onlyInlineTextChanges(tr: Transaction) {
   return tr.steps.every((step, index) => {
     if (!(step instanceof ReplaceStep) || step.slice.openStart || step.slice.openEnd) return false
     let textOnly = true
@@ -374,15 +374,23 @@ export const MixedListItem = Node.create({
       const dom = document.createElement('li'),
         marker = document.createElement('button'),
         contentDOM = document.createElement('div')
+      let glyph: HTMLSpanElement | null = null
       dom.dataset.type = 'mixedListItem'
       marker.className = 'list-marker'
       marker.contentEditable = 'false'
       marker.type = 'button'
-      marker.append(checkboxGlyph())
       dom.append(marker, contentDOM)
       const update = (current: typeof node) => {
         if (current.type.name !== 'mixedListItem') return false
         node = current
+        const isTask = node.attrs.kind === 'task'
+        if (isTask && !glyph) {
+          glyph = checkboxGlyph(dom.ownerDocument)
+          marker.append(glyph)
+        } else if (!isTask && glyph) {
+          glyph.remove()
+          glyph = null
+        }
         dom.dataset.kind = node.attrs.kind
         dom.dataset.checked = String(node.attrs.checked)
         marker.dataset.checked = String(node.attrs.checked)

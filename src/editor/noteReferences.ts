@@ -59,6 +59,15 @@ export function referenceMatch(editor: Editor) {
     $from.marks().some((m) => m.type.name === 'code')
   )
     return null
+  let hasBracket = false
+  for (let i = 0; i < $from.parent.childCount; i++) {
+    const child = $from.parent.child(i)
+    if (child.isText && child.text!.includes('[')) {
+      hasBracket = true
+      break
+    }
+  }
+  if (!hasBracket) return null
   const before = $from.parent.textBetween(0, $from.parentOffset, '\n', '\ufffc')
   const result = /\[\[([^\[\]\n\ufffc]*)(\]{0,2})$/.exec(before)
   if (!result) return null
@@ -175,7 +184,8 @@ export const NoteReference = Node.create({
       selected = 0,
       previous = '',
       dismissed: number | null = null,
-      active = true
+      active = true,
+      menuOpen = false
     const match = () => {
       const m = referenceMatch(editor)
       return m && m.from !== dismissed ? m : null
@@ -200,9 +210,13 @@ export const NoteReference = Node.create({
       return results
     }
     const hide = () => {
+      if (!menuOpen && (!menu || menu.hidden)) return
+      menuOpen = false
       if (menu) hideMenu(menu)
-      editor.view.dom.removeAttribute('aria-activedescendant')
-      editor.view.dom.removeAttribute('aria-controls')
+      if (!menu || editor.view.dom.getAttribute('aria-controls') === menu.id) {
+        editor.view.dom.removeAttribute('aria-activedescendant')
+        editor.view.dom.removeAttribute('aria-controls')
+      }
     }
     const position = () => {
       if (!menu || menu.hidden) return
@@ -256,6 +270,7 @@ export const NoteReference = Node.create({
       selected = Math.max(0, Math.min(selected, rows.length - 1))
       menu.replaceChildren()
       menu.hidden = false
+      menuOpen = true
       if (!rows.length) {
         const empty = document.createElement('div')
         empty.className = 'note-link-empty'

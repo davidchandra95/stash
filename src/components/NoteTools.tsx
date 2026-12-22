@@ -305,35 +305,49 @@ export default function NoteTools({
     const update = () => {
       if (editor.isDestroyed) return
       const viewport = scroll.getBoundingClientRect()
+      const editorBottom = editor.view.dom.getBoundingClientRect().bottom
       const visible = new Set<number>()
-      for (const [index, heading] of flat.entries()) {
-        // A heading owns only the content before the next heading, not its descendants.
-        const end = flat[index + 1]?.pos ?? outlineDoc.content.size
+      let pending: { pos: number; top: number } | null = null
+      for (const heading of flat) {
         const element = editor.view.nodeDOM(heading.pos)
         if (!(element instanceof HTMLElement) || !element.getClientRects().length) continue
-        const next = end < outlineDoc.content.size ? editor.view.nodeDOM(end) : null
-        const bottom =
-          next instanceof HTMLElement && next.getClientRects().length
-            ? next.getBoundingClientRect().top
-            : editor.view.dom.getBoundingClientRect().bottom
-        if (element.getBoundingClientRect().top < viewport.bottom && bottom > viewport.top)
-          visible.add(heading.pos)
+        const top = element.getBoundingClientRect().top
+        if (pending) {
+          if (pending.top < viewport.bottom && top > viewport.top) visible.add(pending.pos)
+          pending = null
+        }
+        // Headings are in document order; once one starts below the viewport, later ones do too.
+        if (top >= viewport.bottom) break
+        pending = { pos: heading.pos, top }
       }
+      if (pending && pending.top < viewport.bottom && editorBottom > viewport.top)
+        visible.add(pending.pos)
       setVisibleSections((previous) =>
         previous.size === visible.size && [...visible].every((pos) => previous.has(pos))
           ? previous
           : visible,
       )
     }
+    let frame = 0
+    const scheduleUpdate = () => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        update()
+      })
+    }
     update()
+    // Browsers already coalesce scroll events per frame; throttle resize/line-wrap observers.
     scroll.addEventListener('scroll', update, { passive: true })
-    window.addEventListener('resize', update)
-    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    window.addEventListener('resize', scheduleUpdate)
+    const resize =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(scheduleUpdate)
     resize?.observe(scroll)
     resize?.observe(editor.view.dom)
     return () => {
+      if (frame) cancelAnimationFrame(frame)
       scroll.removeEventListener('scroll', update)
-      window.removeEventListener('resize', update)
+      window.removeEventListener('resize', scheduleUpdate)
       resize?.disconnect()
     }
   }, [editor, outlineDoc, headings, contentsOpen])
