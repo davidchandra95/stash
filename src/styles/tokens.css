@@ -15,6 +15,13 @@
   --text-xl: 20px;
   --text-page-title: 24px;
   --leading: 21px;
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --tracking-tight: -0.014em;
+  --tracking-ui: -0.006em;
+  --tracking-micro: 0.06em;
 
   /* Geometry */
   --app-bar: 34px;
@@ -47,8 +54,12 @@
 
   /* Motion */
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
   --fast: 120ms;
   --normal: 180ms;
+  --motion-tab: 200ms;
+  --motion-panel: 220ms;
+  --motion-press: 160ms;
 
   /* Accent (overridden at runtime) */
   --accent: #007aff;

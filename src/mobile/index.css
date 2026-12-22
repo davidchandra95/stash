@@ -5,6 +5,7 @@
  */
 @import '../styles/tokens.css';
 @import '../styles/theme-workspace.css';
+@import '../styles/theme-studio.css';
 @import '../styles/theme-sepia.css';
 @import '../styles/theme-color.css';
 @import '../styles/theme-density.css';

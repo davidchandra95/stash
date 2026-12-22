@@ -8,6 +8,7 @@ const hosts: HTMLElement[] = []
 Element.prototype.scrollIntoView = vi.fn()
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList
 Range.prototype.getBoundingClientRect = () => new DOMRect()
+document.elementFromPoint = () => null
 
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
@@ -98,4 +99,23 @@ it('does not clear a selection while composing text', async () => {
     new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true }),
   )
   expect(editor.state.selection.empty).toBe(false)
+})
+
+it('defers inline selection decorations during a double-click gesture and restores them on mouseup', async () => {
+  const editor = make()
+  expect(editor.view.dom.dataset.selectionLayer).toBe('true')
+  expect(editor.view.dom.querySelector('.selection-highlight')).not.toBeNull()
+
+  editor.view.dom.dispatchEvent(
+    new MouseEvent('mousedown', { bubbles: true, button: 0, detail: 2 }),
+  )
+  expect(editor.view.dom.dataset.selectionLayer).toBeUndefined()
+  expect(editor.view.dom.querySelector('.selection-highlight')).toBeNull()
+
+  window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0, detail: 2 }))
+  await vi.waitFor(() => {
+    expect(editor.view.dom.dataset.selectionLayer).toBe('true')
+    expect(editor.view.dom.querySelector('.selection-highlight')).not.toBeNull()
+  })
+  expect(editor.can().undo()).toBe(false)
 })

@@ -65,6 +65,10 @@ select {
   .task-ref:hover:not(.ProseMirror-selectednode) {
     background: none;
   }
+  .tab-chips > button:hover:not(:active, [aria-selected='true'], [aria-pressed='true'], [aria-checked='true']) {
+    background: transparent;
+    color: var(--text-2);
+  }
 }
 
 /* ───────── Shared controls at touch size ───────── */
@@ -174,6 +178,21 @@ select {
   padding: 0 14px;
   border-radius: var(--radius-lg);
   font-size: var(--text-sm);
+}
+
+.tab-chip-indicator {
+  border-radius: var(--radius-lg);
+}
+.tab-chips > button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--radius-lg);
+  font-size: var(--text-sm);
+}
+.tab-chips > button::before {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
 }
 
 .select-native {

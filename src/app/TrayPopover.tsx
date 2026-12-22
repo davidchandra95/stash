@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import AppTooltip from '../components/AppTooltip'
+import TabChips from '../components/TabChips'
 import { useDocumentTheme, useSystemAccent } from '../appearance'
 import { setCheckin } from '../habits/actions'
 import { checkinId, isDue, type Habit } from '../habits/model'
@@ -384,6 +385,7 @@ export default function TrayPopover() {
       </div>
 
       <main className="tray-body">
+        <div key={tab} className="tray-tab-panel panel-reveal">
         {tab === 'today' ? (
           todayEmpty ? (
             <div className="tray-empty">
@@ -502,10 +504,11 @@ export default function TrayPopover() {
             )}
           </>
         )}
+        </div>
       </main>
 
       <footer className="tray-footer">
-        <div className="tray-tabs" role="tablist" aria-label="Menu bar sections">
+        <TabChips className="tray-tabs" role="tablist" aria-label="Menu bar sections" activeKey={tab}>
           <button
             type="button"
             role="tab"
@@ -527,7 +530,7 @@ export default function TrayPopover() {
             <NotebookPen aria-hidden="true" />
             <span>Notes</span>
           </button>
-        </div>
+        </TabChips>
 
         <AppTooltip label="Settings" instant>
           <button

@@ -184,6 +184,7 @@ it('applies a theme preset and saves, renames and deletes your own', async () =>
     'Sunset',
     'Paper',
     'Midnight',
+    'Studio',
   ])
   await act(() => radio('Theme preset', 'Midnight').click())
   expect(current).toEqual({

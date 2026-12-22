@@ -18,6 +18,7 @@ import {
 } from '../icons'
 import { describeFilter, filterGroups, filterOf, isFilterView, newTaskDefaults } from './filters'
 import AppTooltip from '../components/AppTooltip'
+import TabChips from '../components/TabChips'
 import {
   deleteTask,
   rescheduleTask,
@@ -536,7 +537,7 @@ export default function TaskDateView({ view }: { view: DateView }) {
                 </span>
               )}
               <div className="project-actions">
-                <div className="segmented" role="group" aria-label="Filter by priority">
+                <TabChips role="group" aria-label="Filter by priority" activeKey={priorityFilter}>
                   <button
                     aria-pressed={priorityFilter === 'all'}
                     onClick={() => setPriorityFilter('all')}
@@ -549,7 +550,7 @@ export default function TaskDateView({ view }: { view: DateView }) {
                   >
                     High priority
                   </button>
-                </div>
+                </TabChips>
                 <CalendarSplitToggle />
               </div>
             </>
@@ -586,14 +587,14 @@ export default function TaskDateView({ view }: { view: DateView }) {
           )}
           {name === 'summary' && (
             <div className="project-actions">
-              <div className="segmented" role="group" aria-label="Summary period">
+              <TabChips role="group" aria-label="Summary period" activeKey={period}>
                 <button aria-pressed={period === 7} onClick={() => setPeriod(7)}>
                   Last 7 days
                 </button>
                 <button aria-pressed={period === 30} onClick={() => setPeriod(30)}>
                   Last 30 days
                 </button>
-              </div>
+              </TabChips>
             </div>
           )}
         </div>
@@ -635,6 +636,7 @@ export default function TaskDateView({ view }: { view: DateView }) {
           <NewTask key={filter.id} disabled={blocked} {...defaults} />
         )}
         <div className="task-list" ref={listRef} role="listbox" aria-label="Tasks">
+          <div key={`${view}:${period}:${priorityFilter}`} className="panel-reveal">
           {groups.map((group) => {
             const open = !collapsed[group.id]
             const isDropTarget = activeDropGroup === group.id
@@ -738,6 +740,7 @@ export default function TaskDateView({ view }: { view: DateView }) {
               {isToday && priorityFilter === 'high' ? 'No high priority tasks for today.' : meta.empty}
             </p>
           )}
+          </div>
         </div>
         </div>
       </div>

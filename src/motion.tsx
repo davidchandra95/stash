@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type HTMLAttributes,
   type ReactElement,
   type Ref,
@@ -18,7 +19,10 @@ export const motion = {
   menu: 120,
   dialog: 180,
   contents: 200,
-  control: 100,
+  control: 180,
+  tab: 200,
+  panel: 220,
+  press: 160,
   row: 180,
   reorder: 120,
   find: 140,
@@ -29,6 +33,7 @@ export const motion = {
   sheet: 200,
 } as const
 export const motionEase = 'cubic-bezier(0.2, 0, 0, 1)'
+export const motionEaseStrong = 'cubic-bezier(0.23, 1, 0.32, 1)'
 const listeners = new Set<() => void>()
 const running = new Set<Animation>()
 let enabled = false
@@ -110,7 +115,7 @@ export function installSegmentedMotion() {
   let from: { group: Element; button: HTMLElement; rect: DOMRect } | null = null
   const before = (event: Event) => {
     from = null
-    const group = (event.target as Element | null)?.closest?.('.segmented')
+    const group = (event.target as Element | null)?.closest?.('.segmented, .smart-date-segmented')
     const button = group && enabled ? checkedSegment(group) : null
     if (group && button) from = { group, button, rect: button.getBoundingClientRect() }
   }
@@ -129,7 +134,7 @@ export function installSegmentedMotion() {
         { left: `${start.rect.left - rect.left}px`, right: `${rect.right - start.rect.right}px` },
         { left: '0px', right: '0px' },
       ],
-      { duration: motion.control, easing: motionEase, pseudoElement: '::after' },
+      { duration: motion.control, easing: motionEaseStrong, pseudoElement: '::after' },
     )
     running.add(animation)
     const settle = () => running.delete(animation)
@@ -140,6 +145,133 @@ export function installSegmentedMotion() {
   return () => {
     document.removeEventListener('click', before, true)
     window.removeEventListener('click', after)
+  }
+}
+
+type ChipIndicatorState = {
+  measured: boolean
+  ready: boolean
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+const emptyIndicator: ChipIndicatorState = {
+  measured: false,
+  ready: false,
+  left: 0,
+  top: 0,
+  width: 0,
+  height: 0,
+}
+
+/**
+ * Measures the active tab/chip inside a `position: relative` container so a single sliding
+ * indicator layer can transition `transform`, `width`, and `height` smoothly without layout shift.
+ */
+export function useChipIndicator(
+  containerRef: RefObject<HTMLElement | null>,
+  activeSelector: string,
+  deps: readonly unknown[],
+  options?: { suppressed?: boolean; observeResize?: boolean },
+): {
+  measured: boolean
+  ready: boolean
+  indicatorStyle: CSSProperties
+} {
+  const suppressed = !!options?.suppressed
+  const observeResize = options?.observeResize !== false
+  const [state, setState] = useState<ChipIndicatorState>(emptyIndicator)
+
+  useLayoutEffect(() => {
+    const container = containerRef.current
+    if (!container || suppressed) {
+      setState((prev) => (prev.measured || prev.ready ? emptyIndicator : prev))
+      return
+    }
+    let mounted = true
+    let frame = 0
+
+    const measure = () => {
+      if (!mounted) return
+      const active = container.querySelector<HTMLElement>(activeSelector)
+      if (!active) {
+        setState((prev) => (prev.measured || prev.ready ? emptyIndicator : prev))
+        return
+      }
+      const sameParent = active.offsetParent === container
+      const left = sameParent
+        ? active.offsetLeft
+        : active.getBoundingClientRect().left - container.getBoundingClientRect().left + container.scrollLeft
+      const top = sameParent
+        ? active.offsetTop
+        : active.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop
+      const width = active.offsetWidth
+      const height = active.offsetHeight
+      if (width <= 0 || height <= 0) {
+        setState((prev) => (prev.measured || prev.ready ? emptyIndicator : prev))
+        return
+      }
+      setState((prev) => {
+        if (
+          prev.measured &&
+          prev.left === left &&
+          prev.top === top &&
+          prev.width === width &&
+          prev.height === height
+        ) {
+          return prev
+        }
+        if (!prev.measured && typeof requestAnimationFrame === 'function') {
+          cancelAnimationFrame(frame)
+          frame = requestAnimationFrame(() => {
+            if (mounted) {
+              setState((current) => (current.measured && !current.ready ? { ...current, ready: true } : current))
+            }
+          })
+        }
+        return {
+          measured: true,
+          ready: prev.measured ? true : prev.ready,
+          left,
+          top,
+          width,
+          height,
+        }
+      })
+    }
+
+    measure()
+    const observer =
+      !observeResize || typeof ResizeObserver === 'undefined'
+        ? undefined
+        : new ResizeObserver(() => measure())
+    observer?.observe(container)
+    const active = container.querySelector<HTMLElement>(activeSelector)
+    if (active) observer?.observe(active)
+    return () => {
+      mounted = false
+      cancelAnimationFrame(frame)
+      observer?.disconnect()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [containerRef, activeSelector, suppressed, observeResize, ...deps])
+
+  const indicatorStyle: CSSProperties =
+    !suppressed && state.measured
+      ? {
+          transform: `translate3d(${state.left}px, ${state.top}px, 0)`,
+          width: `${state.width}px`,
+          height: `${state.height}px`,
+          ...(state.ready ? {} : { transition: 'none' }),
+        }
+      : { opacity: 0, transition: 'none' }
+
+  return {
+    measured: !suppressed && state.measured,
+    ready: !suppressed && state.ready,
+    indicatorStyle,
   }
 }
 

@@ -35,7 +35,7 @@ lists what changes for touch. Shared components must keep working on both.
 | Area                     | Code                                                                     | Styles                                              |
 | ------------------------ | ------------------------------------------------------------------------ | --------------------------------------------------- |
 | Tokens, base, controls   | –                                                                        | `src/styles/tokens.css`, `base.css`, `controls.css` |
-| Themes                   | `src/appearance.ts` (`interfaceThemes`, `themeAccents`, `surfaceColors`) | `src/styles/theme-workspace.css`, `theme-color.css` |
+| Themes                   | `src/appearance.ts` (`interfaceThemes`, `themeAccents`, `surfaceColors`) | `src/styles/theme-workspace.css`, `theme-studio.css`, `theme-color.css` |
 | Menus, popovers, dialogs | Radix + `components/*`                                                   | `src/styles/floating.css`, `dialogs.css`            |
 | Window shell             | `src/App.tsx`, `src/app/WindowControls.tsx`                              | `src/styles/shell.css`                              |
 | Activity rail            | `src/app/ActivityRail.tsx`                                               | `src/styles/sidebar.css`                            |
@@ -66,6 +66,8 @@ when a token exists.
 - **Type:** `--text-xs` 13 (counts, dates, section headers), `--text-sm` 14 (secondary, task group headers),
   `--text-md` 15 (default UI), `--text-lg` 17, `--text-xl` 20 (palette input), `--text-page-title` 24 (project page titles).
   `--font-ui` is the system font; the interface font family is not configurable, while its scale follows `data-ui-text` (`small` / `default` / `large`) on desktop.
+  Weights follow a 4-tier chrome scale (`--weight-normal` 400, `--weight-medium` 500 or 510 in Inter themes, `--weight-semibold` 600 or 590, `--weight-bold` 700) with optical tracking (`--tracking-tight` `-0.014em`, `--tracking-ui` `-0.006em`, `--tracking-micro` `0.06em` for uppercase section/KPI micro-labels) and inline `--font-mono` `.kpi-unit` suffixes paired against bold `tabular-nums` values. Note writing typography stays controlled exclusively by the user's editor settings.
+- **Motion:** `--ease` (`cubic-bezier(0.2, 0.8, 0.2, 1)`), `--ease-out-strong` (`cubic-bezier(0.23, 1, 0.32, 1)`), `--fast` 120ms, `--normal` 180ms, `--motion-tab` 200ms, `--motion-panel` 220ms, `--motion-press` 160ms. `.panel-reveal` gives view switches a `4px` upward fade-in (`panel-fade-in-up`). All transitions, animations, and active-press scales (`0.98`) are disabled under `prefers-reduced-motion: reduce` and `:root[data-motion='off']`.
 - **Geometry:** `--app-bar` 34px (the global app bar), `--bar` 36px (pane title bars), `--rail` 44px (activity rail), `--row` 33px (sidebar rows), `--side-gap` 2px, `--task-row` 42px, `--task-group-gap` 20px, `--control` 30px
   (buttons, fields, icon buttons), `--control-sm` 24px, `--icon` 19px, `--icon-sm` 16px.
 - **Spacing:** `--space-1…8` = 2, 4, 6, 8, 12, 16, 20, 24px.
@@ -105,7 +107,7 @@ when a token exists.
   notebook icon with `NotebookIconGlyph`, which falls back to the Notebook glyph for unknown names.
   The notebook dialog shows the 24 originals as favorites above a search field and a virtualized
   grid of every icon (11 columns, 30px rows, one name hint line instead of per-icon tooltips).
-- **Interface theme** is `<html data-ui="native|workspace">`, set by `useDocumentTheme` from
+- **Interface theme** is `<html data-ui="native|workspace|studio">`, set by `useDocumentTheme` from
   `appearance.interfaceTheme`. See [Themes](#themes).
 - **Color mode** is `<html data-theme="light|dark">`. Portaled menus and dialogs inherit it;
   never put `data-theme` on individual surfaces. Sepia keeps `data-theme="light"` and adds
@@ -128,6 +130,12 @@ Settings › Appearance › Theme. Native is the default.
   It turns off vibrancy (the
   Translucent sidebar setting is disabled) and native context menus, so the themed Radix menus
   show instead.
+- **Studio** (`theme-studio.css`): a warm alabaster & stone border-first workspace (`#f7f5f2`
+  frame/sidebar, `#fbf9f6` content, `#ffffff` cards and controls, `#1c1917` charcoal ink, `#78716c`
+  secondary, `#8c857e` meta, `1px` `#e7e5e4` hairlines; dark mode `#141312` frame, `#1c1a18`
+  content, `#242220` cards, `#f5f3f0` ink) using Inter with `'cv01', 'ss03', 'cv05'` optical features,
+  510/590 variable weights, and a vermilion (`#fb5727` / dark `#ff7043`) automatic accent. Vibrancy
+  and native menus stay off.
 - **Color tones** (every theme, defined in `tokens.css`):
   `--tone-indigo|blue|teal|green|gold|orange|red|pink|purple|slate`, picked with `data-tone`. Sidebar
   view icons and activity rail area switches use bare outline glyphs at rest (`--text-2`) and
@@ -241,14 +249,12 @@ Settings › Appearance › Theme. Native is the default.
   (`data-tauri-drag-region` on the bar and on empty filler elements).
 - Notes bar: view title, count, "Sort and view options" menu, New note. Editor bar: tabs, note
   controls (Focus mode, Table of contents, Find in note, Note actions).
-- The editor bar is a tab strip shaded halfway from `--bg-content` to `--bg-sidebar` (`--tab-strip`),
-  its bottom rule an inset `--line` shadow.
-  Tabs start flush left, fill the bar's height, have square corners and a `--line` right
-  separator. The active tab is painted `--bg-content` over the rule, so it joins the note below.
-  In the Cards layout tabs sit flush in the card's top edge with its
-  `--radius-xl` top corners, so the card outline is the active tab's top (and left, when first).
-  The active tab adds 1px `--line` sides only; inactive tabs are split by short 14px dividers,
-  hidden beside the active or hovered tab.
+- The editor bar is a subtle tab strip shaded toward `--bg-sidebar` (`--tab-strip`), its bottom
+  rule an inset `--line` shadow. Tabs render as floating chip-tabs (`28px` tall, `6px` gap, constant
+  `--weight-medium` so labels never shift width) over a measured `.tab-chip-indicator` layer
+  (`useChipIndicator`) that slides smoothly across tab switches in 200ms (`--motion-tab`,
+  `--ease-out-strong`). During pointer drag-reorder, the indicator hides while dragged tabs track the
+  pointer directly. In unfocused split groups, the indicator dims and active tab text shifts to `--text-2`.
 - Back/Forward follow one timeline across notes, PDFs, project pages and tasks (`timeline.ts`).
   Stops that no longer exist are skipped, and a stop whose tab was closed reopens in a new tab.
 - The editor can split into two groups side by side, each with its own tabs and tab bar. See
@@ -294,9 +300,12 @@ Use the shared classes before writing new CSS:
   buttons (the shell owns the border, the inner input has none). Labels `.field-label`, help
   `.field-help`, errors `.field-error`.
 - Toggles: `button.switch[role=switch][aria-checked]`. Segmented control `.segmented` with
-  `aria-pressed` buttons. The selection pill is the selected button's `::after` layer and
-  slides from the previous option in 100ms (`motion.control`, `installSegmentedMotion`). Native `<select>` in Settings (`.select-native`); `.select` for a
-  custom popup trigger.
+  `aria-pressed` / `aria-checked` buttons (`180ms` sliding `::after` layer via `installSegmentedMotion`).
+  View switchers and section tabs use floating chip-tabs (`TabChips`, `.tab-chips`) with a measured
+  `200ms` `--ease-out-strong` `.tab-chip-indicator` behind constant-weight buttons, paired with
+  `.panel-reveal` content fades on view switches. Interactive push/icon/chip/tab buttons scale
+  subtly (`0.98`) on press when motion is enabled. Native `<select>` in Settings (`.select-native`);
+  `.select` for a custom popup trigger.
 - Menus: Radix content `.menu`, items `.menu-item` containing `.menu-icon`, `.menu-text`,
   optional `.menu-shortcut`; `.menu-separator`, `.menu-label`. `MenuActionContent` renders icon
   and text.
@@ -493,9 +502,11 @@ clicking the Dock icon or choosing Show Stash restores it.
   columns tighten to 32px and the streak column hides. Android shows one `--fill-1` card per habit
   with 36px days, and the habit page reuses the shared inspector body.
 - Activity (`src/activity/*`, `src/styles/activity.css`) is a Projects page after Habits, also a drawer
-  page on Android, that shows streaks and a year of work. A `.segmented` picks All, Notes, Tasks or
-  Habits; four `--fill-1` stat tiles show the current streak (a Flame in `--warning` while active,
-  `--text-4` at zero), the longest streak, active days and the busiest day; below them is a 53-week grid,
+  page on Android, that shows streaks and a year of work. `TabChips` picks All, Notes, Tasks or
+  Habits; a unified 4-column `--bg-control` KPI strip with `1px` dividers shows the current streak
+  (a Flame in `--warning` while active, `--text-4` at zero), the longest streak, active days and
+  the busiest day with uppercase micro-labels and bold `tabular-nums` values + `.kpi-unit` labels;
+  below them is a 53-week grid,
   Monday first and ending with this week, with Mon/Wed/Fri and month labels and a Less-to-More legend.
   Days are the device's own calendar days. Cells are 9–14px, sized by the pane (narrower panes scroll
   sideways from the newest week, the weekday labels stay put) and are tints of `--success` at
@@ -554,9 +565,11 @@ clicking the Dock icon or choosing Show Stash restores it.
   the drop position is a 2px accent line, and the target column gets an accent inset outline.
   Timeline bars use the project color at 28% with the done share filled solid; today is a 1.5px
   `--danger` line.
-- All projects shows a 4-tile KPI summary strip (Active projects, Needs attention, Open tasks,
-  Completion) above a `Cards` / `Table` / `Timeline` switcher. Cards display ring, health badge,
-  description, progress bar and dates; Table uses 38px rows with sortable headers and health badges;
+- All projects shows a unified bordered 4-column KPI summary strip (Active projects, Needs attention,
+  Open tasks, Completion) with `1px` dividers above a `Cards` / `Table` / `Timeline` `TabChips` switcher
+  and `.panel-reveal` view transitions. Cards display ring, health badge,
+  description, progress bar and dates; Table uses 38px rows with medium-weight headers, semibold
+  project names, normal-weight cells, and sortable columns;
   Timeline sits inside a bordered `--bg-control` surface. Missing values render in `--text-4`.
 - A task mention in a note is an inline chip with a `--line` outline: checkbox, title, and the
   task row metadata (timing with calendar icon and reminder bell, repeat, subtasks, priority, and

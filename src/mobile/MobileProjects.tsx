@@ -18,6 +18,7 @@ import {
 import { useBoardDrag } from './useBoardDrag'
 import { useTouchReorder } from './useTouchReorder'
 import { NewTaskForm } from '../projects/NewTask'
+import TabChips from '../components/TabChips'
 import { describeFilter, filterGroups, filterOf, isFilterView, newTaskDefaults } from '../projects/filters'
 import type { TaskDateView } from './navigation'
 import ProjectsTimeline from '../projects/ProjectsTimeline'
@@ -273,7 +274,7 @@ function LayoutSwitch<T extends string>({
   onChange: (value: T) => void
 }) {
   return (
-    <div className="segmented mobile-layout-switch" role="group" aria-label={label}>
+    <TabChips className="mobile-layout-switch" role="group" aria-label={label} activeKey={value}>
       {options.map((option) => (
         <button
           key={option.id}
@@ -283,7 +284,7 @@ function LayoutSwitch<T extends string>({
           {option.label}
         </button>
       ))}
-    </div>
+    </TabChips>
   )
 }
 
@@ -780,14 +781,14 @@ export function TaskDateList({
         />
       )}
       {view === 'summary' && (
-        <div className="segmented mobile-summary-period" role="group" aria-label="Summary period">
+        <TabChips className="mobile-summary-period" role="group" aria-label="Summary period" activeKey={period}>
           <button aria-pressed={period === 7} onClick={() => setPeriod(7)}>
             Last 7 days
           </button>
           <button aria-pressed={period === 30} onClick={() => setPeriod(30)}>
             Last 30 days
           </button>
-        </div>
+        </TabChips>
       )}
       {view.startsWith('tag:') && (
         <NewTaskForm

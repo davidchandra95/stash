@@ -346,7 +346,7 @@
   background: var(--fill-1);
   color: var(--text-3);
   font-size: var(--text-xs);
-  font-weight: 550;
+  font-weight: var(--weight-medium);
   white-space: nowrap;
 }
 .health-badge.is-on_track {
@@ -657,7 +657,7 @@
   background: var(--fill-1);
   color: var(--text-3);
   font-size: var(--text-xs);
-  font-weight: 550;
+  font-weight: var(--weight-medium);
   line-height: 1;
 }
 .task-row {
@@ -2262,8 +2262,10 @@
   display: block;
   margin: 0 0 var(--space-3);
   color: var(--text-3);
-  font-size: var(--text-xs);
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
 }
 
 /* ───────── Subtasks ───────── */
@@ -2689,8 +2691,13 @@ h3.task-detail-heading {
 .overview-kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-4);
+  gap: 0;
   margin-bottom: var(--space-6);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-control);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 @media (max-width: 820px) {
   .overview-kpis {
@@ -2700,24 +2707,34 @@ h3.task-detail-heading {
 .overview-kpi {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
   padding: var(--space-5) var(--space-5);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--bg-control);
+}
+.overview-kpi + .overview-kpi {
+  border-left: 1px solid var(--line);
+}
+@media (max-width: 820px) {
+  .overview-kpi:nth-child(odd) {
+    border-left: 0;
+  }
+  .overview-kpi:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
 }
 .overview-kpi-label {
   color: var(--text-3);
-  font-size: var(--text-xs);
-  font-weight: 500;
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
 }
 .overview-kpi-value {
   color: var(--text);
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 26px;
-  letter-spacing: -0.015em;
+  font-size: 22px;
+  font-weight: var(--weight-bold);
+  line-height: 28px;
+  letter-spacing: var(--tracking-tight);
 }
 .overview-kpi-value.is-warning {
   color: var(--warning);
@@ -2730,8 +2747,9 @@ h3.task-detail-heading {
   color: var(--success);
 }
 .overview-kpi-sub {
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--text-xs);
+  font-weight: var(--weight-normal);
 }
 .overview-surface {
   overflow: hidden;
@@ -2840,16 +2858,20 @@ h3.task-detail-heading {
   padding: 0 var(--space-4);
   overflow: hidden;
   border-bottom: 1px solid var(--line);
-  font-weight: 400;
+  font-weight: var(--weight-normal);
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.overview-table tbody td {
+  color: var(--text-2);
 }
 .overview-table thead th {
   height: 30px;
   color: var(--text-3);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-ui);
 }
 .overview-table .is-name {
   width: 30%;
@@ -2906,7 +2928,12 @@ h3.task-detail-heading {
   min-width: 0;
 }
 .overview-name {
-  font-weight: 600;
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+.overview-table .is-progress .kpi-unit {
+  margin-left: 1px;
+  font-size: 0.9em;
 }
 .overview-progress .progress-track {
   flex: 1;

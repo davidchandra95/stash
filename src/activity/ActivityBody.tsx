@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import TabChips from '../components/TabChips'
 import { Flame } from '../icons'
 import { addDays } from '../projects/schedule'
 import { formatDate } from '../projects/model'
@@ -52,7 +53,7 @@ export default function ActivityBody({
   useEffect(() => {
     const el = scroller.current
     if (el) el.scrollLeft = el.scrollWidth
-  }, [])
+  }, [source])
 
   const move = (event: KeyboardEvent) => {
     const step = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 }[event.key]
@@ -85,24 +86,27 @@ export default function ActivityBody({
           {error}
         </p>
       )}
-      <div className="segmented" role="group" aria-label="Activity source">
+      <TabChips role="group" aria-label="Activity source" activeKey={source}>
         {activitySources.map(({ id, label }) => (
           <button key={id} aria-pressed={source === id} onClick={() => setSource(id)}>
             {label}
           </button>
         ))}
-      </div>
+      </TabChips>
+      <div key={source} className="activity-view panel-reveal">
       <dl className="activity-stats">
         <div className="activity-stat">
           <dt>Current streak</dt>
           <dd className={`activity-streak${stats.current ? ' is-active' : ''}`}>
             <Flame aria-hidden="true" />
-            {plural(stats.current, 'day', 'days')}
+            {stats.current} <span className="kpi-unit">{stats.current === 1 ? 'day' : 'days'}</span>
           </dd>
         </div>
         <div className="activity-stat">
           <dt>Longest streak</dt>
-          <dd>{plural(stats.longest, 'day', 'days')}</dd>
+          <dd>
+            {stats.longest} <span className="kpi-unit">{stats.longest === 1 ? 'day' : 'days'}</span>
+          </dd>
         </div>
         <div className="activity-stat">
           <dt>Active days</dt>
@@ -167,6 +171,7 @@ export default function ActivityBody({
         Notes count when their title or text changes, from this device. Tasks count when completed, habits
         when checked off.
       </p>
+      </div>
     </div>
   )
 }

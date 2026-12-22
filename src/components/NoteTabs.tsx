@@ -3,6 +3,7 @@ import { useTabDrag, type TabDragOutside } from './useTabDrag'
 import { useReorderMotion } from './useReorderMotion'
 import AppTooltip from './AppTooltip'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useChipIndicator } from '../motion'
 import NoteContextMenu from './NoteContextMenu'
 import { constrainTabIndex, type SplitSide } from '../workspace'
 import { BookOpen, Columns2, FileText, Pin, PinOff, X } from '../icons'
@@ -86,6 +87,23 @@ export default function NoteTabs({
     )
   }
   const hasTabs = tabs.length > 0
+  const [resizeTick, setResizeTick] = useState(0)
+  const tabsSignature = JSON.stringify(
+    tabs.map((tab) => [
+      tab.id,
+      !!tab.pinned,
+      !!tab.preview,
+      tab.documentId
+        ? (documents.find((d) => d.id === tab.documentId)?.name ?? '')
+        : (notes.find((n) => n.id === tab.noteId)?.title ?? ''),
+    ]),
+  )
+  const { measured, indicatorStyle } = useChipIndicator(
+    tabsRef,
+    ':scope > .tab.is-active',
+    [activeTabId, tabsSignature, resizeTick],
+    { suppressed: !!drag.visual, observeResize: false },
+  )
   useEffect(() => {
     const strip = tabsRef.current
     if (!strip) return
@@ -120,6 +138,7 @@ export default function NoteTabs({
       typeof ResizeObserver === 'undefined'
         ? undefined
         : new ResizeObserver(() => {
+            setResizeTick((tick) => tick + 1)
             if (drag.session.current?.active) return
             strip
               .querySelector('.tab.is-active')
@@ -139,6 +158,7 @@ export default function NoteTabs({
           ref={tabsRef}
           role="tablist"
           aria-label="Open documents"
+          data-measured={measured ? '' : undefined}
           onClickCapture={(event) => {
             if (drag.suppressClick.current) {
               event.preventDefault()
@@ -195,6 +215,12 @@ export default function NoteTabs({
             }
           }}
         >
+          <span
+            className="tab-chip-indicator"
+            aria-hidden="true"
+            data-chip-indicator="true"
+            style={indicatorStyle}
+          />
           {tabs.map((tab) => {
             const title = tab.documentId
               ? documents.find((d) => d.id === tab.documentId)?.name || 'Unavailable PDF'

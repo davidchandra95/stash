@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import { useApp, useBlocked } from '../app/context'
+import TabChips from '../components/TabChips'
 import { ArrowDown, ArrowUp, Briefcase, Calendar, Plus } from '../icons'
 import { notebookColorValue } from '../notebookColors'
 import ProjectRing from './ProjectRing'
@@ -84,7 +85,7 @@ export default function ProjectsOverview() {
           <Briefcase aria-hidden="true" />
           <h1>Projects</h1>
           <div className="project-actions">
-            <div className="segmented" role="group" aria-label="Overview layout">
+            <TabChips role="group" aria-label="Overview layout" activeKey={layout}>
               <button aria-pressed={layout === 'cards'} onClick={() => setLayout('cards')}>
                 Cards
               </button>
@@ -94,15 +95,15 @@ export default function ProjectsOverview() {
               <button aria-pressed={layout === 'timeline'} onClick={() => setLayout('timeline')}>
                 Timeline
               </button>
-            </div>
-            <div className="segmented" role="group" aria-label="Projects shown">
+            </TabChips>
+            <TabChips role="group" aria-label="Projects shown" activeKey={showAll}>
               <button aria-pressed={!showAll} onClick={() => setShowAll(false)}>
                 Active & planned
               </button>
               <button aria-pressed={showAll} onClick={() => setShowAll(true)}>
                 All
               </button>
-            </div>
+            </TabChips>
           </div>
         </div>
         <p className="project-description">
@@ -151,7 +152,10 @@ export default function ProjectsOverview() {
             </div>
             <div className="overview-kpi">
               <span className="overview-kpi-label">Completion</span>
-              <span className="overview-kpi-value tabular is-success">{completionPct}%</span>
+              <span className="overview-kpi-value tabular is-success">
+                {completionPct}
+                <span className="kpi-unit">%</span>
+              </span>
               <span className="overview-kpi-sub tabular">
                 {totalDone} of {totalCounted} tasks
               </span>
@@ -159,11 +163,11 @@ export default function ProjectsOverview() {
           </div>
         )}
         {rows.length && layout === 'timeline' ? (
-          <div className="overview-surface overview-timeline-surface">
+          <div key={`timeline-${showAll}`} className="overview-surface overview-timeline-surface panel-reveal">
             <ProjectsTimeline rows={rows} current={current} onOpen={app.openProject} />
           </div>
         ) : rows.length && layout === 'cards' ? (
-          <div className="overview-cards" role="list" aria-label="Projects">
+          <div key={`cards-${showAll}`} className="overview-cards panel-reveal" role="list" aria-label="Projects">
             {rows.map(({ project, progress, health, open, overdue }) => {
               const color = notebookColorValue(project.color)
               const pct = Math.round((progress.ratio ?? 0) * 100)
@@ -240,7 +244,7 @@ export default function ProjectsOverview() {
             })}
           </div>
         ) : rows.length ? (
-          <div className="overview-surface">
+          <div key={`table-${showAll}`} className="overview-surface panel-reveal">
             <table className="overview-table">
               <thead>
                 <tr>{columns.map(header)}</tr>
@@ -287,7 +291,10 @@ export default function ProjectsOverview() {
                           >
                             <i />
                           </span>
-                          {progress.done}/{progress.total}
+                          <span>
+                            {progress.done}
+                            <span className="kpi-unit">/{progress.total}</span>
+                          </span>
                         </span>
                       ) : (
                         <span className="overview-none">No tasks</span>

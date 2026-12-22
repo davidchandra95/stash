@@ -87,8 +87,8 @@ export type View =
 
 export type WindowLayout = 'standard' | 'cards'
 export type ColorMode = 'light' | 'sepia' | 'dark' | 'system'
-/** `native` follows macOS; `workspace` is an opaque, bordered indigo theme. */
-export type InterfaceTheme = 'native' | 'workspace'
+/** `native` follows macOS; `workspace` is an opaque indigo theme; `studio` is a warm alabaster/stone theme. */
+export type InterfaceTheme = 'native' | 'workspace' | 'studio'
 export type AccentColor =
   | 'system'
   | 'blue'

@@ -15,6 +15,10 @@
   font-size: var(--text-md);
   line-height: var(--leading);
   white-space: nowrap;
+  transition:
+    background-color var(--motion-press) var(--ease-out-strong),
+    color var(--motion-press) var(--ease-out-strong),
+    transform var(--motion-press) var(--ease-out-strong);
 }
 .btn:hover:not(:disabled) {
   background: color-mix(in srgb, var(--bg-control) 92%, var(--text));
@@ -101,6 +105,10 @@
   height: var(--control);
   border-radius: var(--radius-md);
   color: var(--text-2);
+  transition:
+    background-color var(--motion-press) var(--ease-out-strong),
+    color var(--motion-press) var(--ease-out-strong),
+    transform var(--motion-press) var(--ease-out-strong);
 }
 .icon-btn:hover:not(:disabled) {
   background: var(--fill-1);
@@ -124,6 +132,10 @@
   height: var(--control-sm);
   border-radius: var(--radius-sm);
   color: var(--text-2);
+  transition:
+    background-color var(--motion-press) var(--ease-out-strong),
+    color var(--motion-press) var(--ease-out-strong),
+    transform var(--motion-press) var(--ease-out-strong);
 }
 .icon-btn-sm:hover:not(:disabled) {
   background: var(--fill-1);
@@ -316,7 +328,12 @@ textarea.field {
   border-radius: var(--radius-sm);
   color: var(--text-2);
   font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-ui);
   white-space: nowrap;
+  transition:
+    color var(--motion-press) var(--ease-out-strong),
+    transform var(--motion-press) var(--ease-out-strong);
 }
 .segmented > button:hover:not(:disabled):not([aria-checked='true']):not([aria-pressed='true']) {
   color: var(--text);
@@ -342,6 +359,94 @@ textarea.field {
 :root[data-theme='dark'] .segmented > button[aria-pressed='true']::after,
 :root[data-theme='dark'] .segmented > button[data-state='on']::after {
   background: rgba(255, 255, 255, 0.17);
+}
+
+/* Floating chip-tabs with a measured sliding indicator underneath. */
+.tab-chips {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  color: var(--text-2);
+}
+.tab-chip-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  border: 1px solid color-mix(in srgb, var(--text-3) 38%, var(--line-strong));
+  border-radius: var(--radius-md);
+  background: var(--bg-control);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  opacity: 0;
+  transition:
+    transform var(--motion-tab, 200ms) var(--ease-out-strong),
+    width var(--motion-tab, 200ms) var(--ease-out-strong),
+    height var(--motion-tab, 200ms) var(--ease-out-strong),
+    opacity var(--fast) var(--ease);
+}
+.tab-chips[data-measured] > .tab-chip-indicator {
+  opacity: 1;
+}
+:root[data-theme='dark'] .tab-chip-indicator {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+.tab-chips > button {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-ui);
+  white-space: nowrap;
+  transition:
+    color var(--motion-press) var(--ease-out-strong),
+    background-color var(--motion-press) var(--ease-out-strong),
+    border-color var(--motion-press) var(--ease-out-strong),
+    transform var(--motion-press) var(--ease-out-strong);
+}
+.tab-chips > button:hover:not(:disabled):not([aria-selected='true'], [aria-pressed='true'], [aria-checked='true'], [data-state='on']) {
+  background: var(--fill-1);
+  color: var(--text);
+}
+.tab-chips > button:is([aria-selected='true'], [aria-pressed='true'], [aria-checked='true'], [data-state='on']) {
+  border-color: color-mix(in srgb, var(--text-3) 38%, var(--line-strong));
+  background: var(--bg-control);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  color: var(--text);
+}
+.tab-chips[data-measured] > button:is([aria-selected='true'], [aria-pressed='true'], [aria-checked='true'], [data-state='on']) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+}
+.tab-chips > button:disabled {
+  color: var(--text-4);
+}
+.tab-chips > button .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='off'])
+    :is(.btn, .icon-btn, .icon-btn-sm, button.chip, .tab-chips > button, .segmented > button):active:not(:disabled) {
+    transform: scale(0.98);
+  }
 }
 
 /* Pop-up button, used as a select trigger. */
@@ -404,12 +509,14 @@ kbd,
 .kbd {
   display: inline-flex;
   align-items: center;
-  min-height: 16px;
-  padding: 0 4px;
+  min-height: 17px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
   border-radius: var(--radius-xs);
-  background: var(--fill-1);
+  background: var(--bg-control);
+  box-shadow: 0 1px 0 var(--line);
   color: var(--text-3);
-  font: var(--text-xs) / 1 var(--font-ui);
+  font: var(--weight-semibold) 11px / 1 var(--font-mono);
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
@@ -426,6 +533,12 @@ kbd,
   color: var(--text-2);
   font-size: var(--text-sm);
   white-space: nowrap;
+}
+button.chip {
+  transition:
+    background-color var(--motion-press) var(--ease-out-strong),
+    color var(--motion-press) var(--ease-out-strong),
+    transform var(--motion-press) var(--ease-out-strong);
 }
 button.chip:hover:not(:disabled) {
   background: var(--fill-2);

@@ -81,10 +81,12 @@ const hexColor = /^#[0-9a-f]{6}$/i
 export const interfaceThemes: Record<InterfaceTheme, string> = {
   native: 'Native',
   workspace: 'Workspace',
+  studio: 'Studio',
 }
 /** The accent a theme uses when the accent setting is `system`; native follows macOS. */
 export const themeAccents: Partial<Record<InterfaceTheme, { light: string; dark: string }>> = {
   workspace: { light: '#494bcb', dark: '#7577e6' },
+  studio: { light: '#fb5727', dark: '#ff7043' },
 }
 
 const colorModeValues = Object.keys(colorModes) as ColorMode[]

@@ -58,7 +58,7 @@ it('limits everything to the chosen source', async () => {
   const el = await show({ tasks: [task(0), task(2)] })
   expect(stats(el)[2]).toBe('3')
   const press = async (label: string) =>
-    act(async () => [...el.querySelectorAll<HTMLButtonElement>('.segmented button')].find((b) => b.textContent === label)!.click())
+    act(async () => [...el.querySelectorAll<HTMLButtonElement>('.tab-chips button')].find((b) => b.textContent === label)!.click())
   await press('Tasks')
   expect(stats(el)[2]).toBe('2')
   expect(el.querySelector('[aria-pressed="true"]')!.textContent).toBe('Tasks')

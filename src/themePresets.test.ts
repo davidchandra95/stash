@@ -58,6 +58,18 @@ describe('theme presets', () => {
     )
   })
 
+  it('applies and previews the Studio preset with warm stone surfaces', () => {
+    const applied = applyPreset(defaultAppearance, preset('studio'))
+    expect(applied.interfaceTheme).toBe('studio')
+    expect(applied.colorMode).toBe('light')
+    expect(applied.accent).toBe('system')
+    expect(applied.surfaceColor).toBe('neutral')
+    expect(currentPreset(applied)?.id).toBe('studio')
+    expect(presetPreview(defaultAppearance, preset('studio'), false)['--preview-content']).toBe(
+      '#fbf9f6',
+    )
+  })
+
   it('keeps valid saved presets and drops invalid ones and settings', () => {
     const themePresets = [
       {

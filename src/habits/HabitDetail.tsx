@@ -201,7 +201,7 @@ export function HabitBody({
             Monthly check-ins
           </dt>
           <dd className="tabular">
-            {monthlyDone} <span>{monthlyDone === 1 ? 'day' : 'days'}</span>
+            {monthlyDone} <span className="kpi-unit">{monthlyDone === 1 ? 'day' : 'days'}</span>
           </dd>
         </div>
         <div className="habit-stat-card">
@@ -210,7 +210,7 @@ export function HabitBody({
             Total check-ins
           </dt>
           <dd className="tabular">
-            {stats.total} <span>{stats.total === 1 ? 'day' : 'days'}</span>
+            {stats.total} <span className="kpi-unit">{stats.total === 1 ? 'day' : 'days'}</span>
           </dd>
         </div>
         <div className="habit-stat-card">
@@ -220,7 +220,7 @@ export function HabitBody({
           </dt>
           <dd className="tabular">
             {monthlyRate}
-            <span>%</span>
+            <span className="kpi-unit">%</span>
           </dd>
         </div>
         <div className="habit-stat-card">

@@ -294,14 +294,14 @@ export default function MobileSettings({
       id: 'theme-presets',
       category: 'appearance',
       group: '',
-      search: 'Theme presets preset look save custom calm ocean sunset paper midnight',
+      search: 'Theme presets preset look save custom calm ocean sunset paper midnight studio',
       content: <ThemePresets value={value} onChange={onChange} />,
     },
     {
       id: 'interface-theme',
       category: 'appearance',
       group: '',
-      search: 'Theme interface style native workspace indigo bordered',
+      search: 'Theme interface style native workspace studio indigo warm stone bordered',
       content: (
         <Row label="Theme">
           <span className="segmented" role="radiogroup" aria-label="Theme">

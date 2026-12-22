@@ -1,0 +1,221 @@
+/*
+ * Studio theme (<html data-ui="studio">): an opaque, border-first warm alabaster & stone
+ * workspace inspired by high-density operational dashboards, with Inter optical weights,
+ * crisp 1px hairlines, and a warm vermilion default accent. Loaded after tokens.css.
+ */
+
+:root[data-ui='studio'] {
+  --font-ui: Inter, 'Inter Variable', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  font-feature-settings: 'cv01', 'ss03', 'cv05';
+  --weight-medium: 510;
+  --weight-semibold: 590;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-xl: 8px;
+  --accent-soft: color-mix(in srgb, var(--accent) 11%, var(--bg-content));
+  --text-selection: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+:root[data-ui='studio']:not([data-theme='dark']) {
+  --base-window: #f7f5f2;
+  --base-sidebar: #f7f5f2;
+  --base-sidebar-translucent: #f7f5f2;
+  --base-content: #fbf9f6;
+  --base-elevated: #ffffff;
+  --base-elevated-solid: #ffffff;
+  --bg-input: #ffffff;
+  --bg-control: #ffffff;
+  --bg-code: #f2f0ec;
+  --bg-scrim: rgba(28, 25, 23, 0.3);
+  --bg-notice: #1c1917;
+  --on-notice: #fbf9f6;
+
+  --text: #1c1917;
+  --text-heading: #1c1917;
+  --text-2: #78716c;
+  --text-3: #8c857e;
+  --text-4: #b8b2aa;
+
+  --scrollbar-idle: rgba(28, 25, 23, 0.12);
+  --scrollbar-hover: rgba(28, 25, 23, 0.24);
+  --scrollbar-active: rgba(28, 25, 23, 0.42);
+
+  --base-line: #e7e5e4;
+  --base-line-strong: #d6d3d1;
+  --fill-1: #f2f0ec;
+  --fill-2: #eae7e1;
+  --fill-3: #e3dfd7;
+  --fill-frame: rgba(28, 25, 23, 0.06);
+
+  --danger: #d92d20;
+  --danger-fill: #e40014;
+  --danger-soft: #fef2f2;
+  --warning: #b54708;
+  --success: #16a34a;
+  --success-mark: #22c55e;
+  --mark: rgba(237, 178, 0, 0.32);
+  --mark-current: rgba(249, 156, 0, 0.56);
+
+  --notebook-sage: #4a7c44;
+  --notebook-slate: #64748b;
+  --notebook-lavender: #7c6ec6;
+  --notebook-ochre: #b7860f;
+  --notebook-teal: #2f8582;
+
+  --shadow-control: 0 0 0 1px #e7e5e4, 0 1px 2px rgba(28, 25, 23, 0.04);
+  --shadow-card: 0 0 0 1px #e7e5e4, 0 1px 3px rgba(28, 25, 23, 0.05);
+  --shadow-pop: 0 0 0 1px #e7e5e4, 0 8px 24px rgba(28, 25, 23, 0.1);
+  --shadow-window: 0 0 0 1px #d6d3d1, 0 20px 56px rgba(28, 25, 23, 0.16);
+}
+
+:root[data-ui='studio'][data-theme='dark'] {
+  --base-window: #141312;
+  --base-sidebar: #141312;
+  --base-sidebar-translucent: #141312;
+  --base-content: #1c1a18;
+  --base-elevated: #242220;
+  --base-elevated-solid: #242220;
+  --bg-input: #141312;
+  --bg-control: #242220;
+  --bg-code: #242220;
+  --bg-scrim: rgba(0, 0, 0, 0.52);
+  --bg-notice: #242220;
+  --on-notice: #f5f3f0;
+
+  --text: #f5f3f0;
+  --text-heading: #f5f3f0;
+  --text-2: #a8a29e;
+  --text-3: #78716c;
+  --text-4: #57534e;
+
+  --scrollbar-idle: rgba(245, 243, 240, 0.1);
+  --scrollbar-hover: rgba(245, 243, 240, 0.24);
+  --scrollbar-active: rgba(245, 243, 240, 0.4);
+
+  --base-line: #2e2b28;
+  --base-line-strong: #3f3b37;
+  --fill-1: #242220;
+  --fill-2: #2c2926;
+  --fill-3: #34302c;
+  --fill-frame: rgba(245, 243, 240, 0.06);
+
+  --danger: #f87171;
+  --danger-fill: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.18);
+  --warning: #fbbf24;
+  --success: #4ade80;
+  --success-mark: #22c55e;
+  --mark: rgba(251, 191, 36, 0.26);
+  --mark-current: rgba(245, 158, 11, 0.48);
+
+  --notebook-sage: #7fb877;
+  --notebook-slate: #94a3b8;
+  --notebook-lavender: #a79af0;
+  --notebook-ochre: #e0b44f;
+  --notebook-teal: #5eead4;
+
+  --shadow-control: 0 0 0 1px #2e2b28;
+  --shadow-card: 0 0 0 1px #2e2b28;
+  --shadow-pop: 0 0 0 1px #3f3b37, 0 10px 28px rgba(0, 0, 0, 0.45);
+  --shadow-window: 0 0 0 1px #3f3b37, 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+/* ───────── Surfaces: opaque, bordered, no blur ───────── */
+
+:root[data-ui='studio']
+  :is(
+    .menu,
+    .popover,
+    .notice,
+    .palette,
+    .toolbar,
+    .context-tools,
+    .slash-menu,
+    .rich-menu,
+    .note-outline
+  ) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-ui='studio'] .notice:not(.is-toast) {
+  background: var(--bg-notice);
+  color: var(--on-notice);
+}
+:root[data-ui='studio'] .notice[role='alert'] > span:first-child {
+  color: #fca5a5;
+}
+:root[data-ui='studio'] .notice:not(.is-toast) .btn {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+  color: var(--on-notice);
+}
+:root[data-ui='studio'] .field-error {
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-xs);
+  background: var(--danger-soft);
+}
+:root[data-ui='studio'] .btn-primary {
+  box-shadow: none;
+  font-weight: var(--weight-semibold);
+}
+
+/* ───────── Window: framed warm-stone cards ───────── */
+
+:root[data-ui='studio'] .window {
+  --frame-gap: 8px;
+  background: var(--bg-window);
+}
+:root[data-ui='studio'] .window > .app-bar {
+  border-bottom: 0;
+  background: transparent;
+}
+:root[data-ui='studio'] .window:not(.layout-cards) > .sidebar,
+:root[data-ui='studio'] .window:not(.layout-cards) > .note-list,
+:root[data-ui='studio'] .window:not(.layout-cards) > .editor-pane,
+:root[data-ui='studio'] .window:not(.layout-cards) > .project-pane {
+  overflow: hidden;
+  margin: 0 0 var(--frame-gap);
+  border: 1px solid var(--line);
+  border-left: 0;
+  background: var(--bg-content);
+}
+:root[data-ui='studio'] .window:not(.layout-cards) > .sidebar {
+  margin-left: var(--frame-gap);
+  border-left: 1px solid var(--line);
+  border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+}
+:root[data-ui='studio'] .window:not(.layout-cards) > .editor-pane,
+:root[data-ui='studio'] .window:not(.layout-cards) > .project-pane {
+  margin-right: var(--frame-gap);
+  border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
+}
+:root[data-ui='studio'] .window:not(.layout-cards).no-sidebar > .note-list {
+  margin-left: var(--frame-gap);
+  border-left: 1px solid var(--line);
+  border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+}
+:root[data-ui='studio']
+  .window:not(.layout-cards).no-sidebar:is(.no-note-list, .pdf-active)
+  > .editor-pane,
+:root[data-ui='studio'] .window:not(.layout-cards).no-sidebar > .project-pane {
+  margin-left: var(--frame-gap);
+  border-left: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+}
+:root[data-ui='studio'] .window:not(.layout-cards):is(.no-note-list, .pdf-active) > .note-list {
+  margin: 0;
+  border: 0;
+}
+:root[data-ui='studio'] .window:not(.layout-cards).focus-mode > .editor-pane {
+  margin-left: var(--frame-gap);
+}
+
+/* ───────── Sidebar rows ───────── */
+
+:root[data-ui='studio'] .side-row {
+  font-weight: var(--weight-medium);
+}
+:root[data-ui='studio'] .side-row.is-selected,
+:root[data-ui='studio'] .side-row.is-selected:hover {
+  font-weight: var(--weight-semibold);
+}

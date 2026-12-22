@@ -56,6 +56,16 @@ export const builtInPresets: ThemePreset[] = [
       surfaceColor: 'vivid',
     },
   },
+  {
+    id: 'studio',
+    name: 'Studio',
+    settings: {
+      interfaceTheme: 'studio',
+      colorMode: 'light',
+      accent: 'system',
+      surfaceColor: 'neutral',
+    },
+  },
 ]
 
 /** The settings to store for a new preset: the whole current look, fonts included. */
@@ -91,6 +101,8 @@ const surfaces = {
   sepia: { frame: '#e9dfc8', content: '#f6eedb', ink: '#3b2f20' },
   workspaceLight: { frame: '#eef0f4', content: '#ffffff', ink: '#1f2a3a' },
   workspaceDark: { frame: '#0e1520', content: '#141d2c', ink: '#f8fafc' },
+  studioLight: { frame: '#f7f5f2', content: '#fbf9f6', ink: '#1c1917' },
+  studioDark: { frame: '#141312', content: '#1c1a18', ink: '#f5f3f0' },
 }
 const frameTint = { neutral: 0, tinted: 8, vivid: 17 }
 
@@ -105,9 +117,11 @@ export function presetPreview(appearance: Appearance, preset: ThemePreset, dark:
   const base =
     mode === 'sepia'
       ? surfaces.sepia
-      : look.interfaceTheme === 'workspace'
-        ? surfaces[isDark ? 'workspaceDark' : 'workspaceLight']
-        : surfaces[isDark ? 'dark' : 'light']
+      : look.interfaceTheme === 'studio'
+        ? surfaces[isDark ? 'studioDark' : 'studioLight']
+        : look.interfaceTheme === 'workspace'
+          ? surfaces[isDark ? 'workspaceDark' : 'workspaceLight']
+          : surfaces[isDark ? 'dark' : 'light']
   const accent = accentValue(
     look.accent,
     isDark,

@@ -473,21 +473,23 @@ export default function Settings({
       id: 'theme-presets',
       category: 'appearance',
       group: '',
-      search: 'Theme presets preset look save custom calm ocean sunset paper midnight',
+      search: 'Theme presets preset look save custom calm ocean sunset paper midnight studio',
       content: <ThemePresets value={value} onChange={onChange} />,
     },
     {
       id: 'interface-theme',
       category: 'appearance',
       group: '',
-      search: 'Theme interface style native macOS workspace indigo bordered',
+      search: 'Theme interface style native macOS workspace studio indigo warm stone bordered',
       content: (
         <Row
           label="Theme"
           description={
             value.interfaceTheme === 'native'
               ? 'Follows macOS materials and menus'
-              : 'Opaque framed panels with indigo accents'
+              : value.interfaceTheme === 'studio'
+                ? 'Warm stone framed panels with crisp hairlines'
+                : 'Opaque framed panels with indigo accents'
           }
         >
           <span className="segmented" role="radiogroup" aria-label="Theme">
@@ -1533,6 +1535,7 @@ export default function Settings({
                 <Dialog.Title className="settings-title">{title}</Dialog.Title>
               </div>
               <div className="settings-content" ref={content}>
+                <div key={search ? 'search' : category} className="panel-reveal">
                 {category === 'shortcuts' && !search && (
                   <>
                     <label className="field-shell shortcuts-search">
@@ -1593,6 +1596,7 @@ export default function Settings({
                     <p>No results for “{query.trim()}”</p>
                   </div>
                 )}
+                </div>
               </div>
             </div>
           </Dialog.Content>

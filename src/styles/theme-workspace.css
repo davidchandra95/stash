@@ -7,6 +7,9 @@
 
 :root[data-ui='workspace'] {
   --font-ui: Inter, 'Inter Variable', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  font-feature-settings: 'cv01', 'ss03', 'cv05';
+  --weight-medium: 510;
+  --weight-semibold: 590;
   --radius-sm: 6px;
   --radius-xl: 8px;
   --accent-soft: color-mix(in srgb, var(--accent) 11%, var(--bg-content));

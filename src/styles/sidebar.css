@@ -90,10 +90,12 @@
   min-width: 0;
 }
 .side-quick-add-shortcut {
+  border: 0;
   background: none;
+  box-shadow: none;
   padding: 0;
   color: var(--text-3);
-  font-weight: 400;
+  font-weight: var(--weight-normal);
 }
 .sidebar-domain-view.is-projects {
   animation: sidebar-domain-in-right var(--normal) var(--ease);
@@ -1222,8 +1224,10 @@ button.side-disclosure:hover {
   gap: var(--space-2);
   min-width: 0;
   color: var(--text-3);
-  font-size: var(--text-xs);
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
 }
 .side-section-toggle .ui-icon {
   width: 10px;

@@ -83,8 +83,10 @@
 .palette-heading {
   padding: 4px 8px 3px;
   color: var(--text-3);
-  font-size: var(--text-xs);
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
 }
 .palette-row {
   display: flex;
@@ -122,7 +124,7 @@
 .palette-match {
   background: none;
   color: var(--accent-text);
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
 }
 .palette-context {
   flex: none;
@@ -137,7 +139,9 @@
   background: var(--fill-1);
 }
 .palette-row[aria-selected='true'] kbd {
+  border-color: transparent;
   background: rgba(255, 255, 255, 0.2);
+  box-shadow: none;
   color: inherit;
 }
 .palette-empty {

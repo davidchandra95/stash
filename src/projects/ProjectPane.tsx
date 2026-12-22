@@ -11,6 +11,7 @@ import {
 import * as Dropdown from '@radix-ui/react-dropdown-menu'
 import * as Context from '@radix-ui/react-context-menu'
 import AppTooltip from '../components/AppTooltip'
+import TabChips from '../components/TabChips'
 import { motion, useAnimatedItems } from '../motion'
 import { TaskRowsMotion, useTaskToggle } from './useTaskToggle'
 import { trackApp, useApp, useBlocked } from '../app/context'
@@ -172,7 +173,7 @@ export default trackApp(function ProjectPane() {
 
   const actions = (
     <div className="project-actions">
-      <div className="segmented" role="group" aria-label="Task layout">
+      <TabChips role="group" aria-label="Task layout" activeKey={app.projectLayout}>
         <button
           aria-pressed={app.projectLayout === 'list'}
           onClick={() => app.setProjectLayout('list')}
@@ -185,7 +186,7 @@ export default trackApp(function ProjectPane() {
         >
           Board
         </button>
-      </div>
+      </TabChips>
       <CalendarSplitToggle />
       {project && <ProjectMenu project={project} />}
     </div>
@@ -265,7 +266,7 @@ export default trackApp(function ProjectPane() {
             />
           )}
           {app.projectLayout === 'board' ? (
-            <div className="task-scroll board-scroll">
+            <div key={`board-wrap-${projectId ?? 'inbox'}`} className="task-scroll board-scroll panel-reveal">
               <NewTask key={`new-${projectId ?? 'inbox'}`} projectId={projectId} disabled={blocked} />
               <TaskBoard key={`board-${projectId ?? 'inbox'}`} tasks={own} disabled={blocked} />
             </div>
@@ -904,7 +905,7 @@ function TaskList({
 
   return (
     <TaskRowsMotion.Provider value={beforeChange}>
-      <div className={`task-scroll${centered ? ' is-centered' : ''}`} ref={scrollRef}>
+      <div className={`task-scroll${centered ? ' is-centered' : ''} panel-reveal`} ref={scrollRef}>
         <div className="task-scroll-inner">
         {showUnscheduleZone && (
           <div

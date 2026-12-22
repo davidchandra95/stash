@@ -131,3 +131,44 @@ test('desktop suppresses native block paint between selections and during copy f
   })
   expect(await nativePaint()).toBe('rgb(255, 0, 255)')
 })
+
+test('double-clicking a word with slight pointer jitter selects the whole word', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.locator('.note-row[data-note-id="writing-lab"]').click()
+  const wordBox = await page.locator('.tiptap').evaluate(async () => {
+    const url = performance
+      .getEntriesByType('resource')
+      .find((entry) => new URL(entry.name).pathname === '/src/editor/session.ts')!.name
+    const { getEditor } = await import(/* @vite-ignore */ url)
+    const editor = getEditor('writing-lab', {})
+    editor.commands.setContent('<p>This is a fintech domain?” and more text here.</p>')
+    editor.view.focus()
+    const textNode = editor.view.dom.querySelector('p')!.firstChild!
+    const idx = textNode.textContent!.indexOf('domain')
+    const word = document.createRange()
+    word.setStart(textNode, idx)
+    word.setEnd(textNode, idx + 6)
+    const rect = word.getBoundingClientRect()
+    const mid = document.createRange()
+    mid.setStart(textNode, idx + 3)
+    mid.setEnd(textNode, idx + 3)
+    const midRect = mid.getBoundingClientRect()
+    return { x: midRect.left, y: rect.top + rect.height / 2, wordLeft: rect.left }
+  })
+
+  await page.mouse.move(wordBox.x, wordBox.y)
+  await page.mouse.down({ clickCount: 1 })
+  await page.mouse.up({ clickCount: 1 })
+  await page.waitForTimeout(40)
+  await page.mouse.down({ clickCount: 2 })
+  await page.waitForTimeout(30)
+  await page.mouse.move(wordBox.x - 2, wordBox.y)
+  await page.waitForTimeout(20)
+  await page.mouse.up({ clickCount: 2 })
+
+  await expect(page.locator('.selection-highlight')).toHaveText('domain')
+  await expect(page.locator('.tiptap')).toHaveAttribute('data-selection-layer', 'true')
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toBe('domain')
+})

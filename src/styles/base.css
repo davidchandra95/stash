@@ -151,6 +151,30 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes panel-fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.panel-reveal {
+  animation: panel-fade-in-up var(--motion-panel, 220ms) var(--ease-out-strong, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.kpi-unit {
+  margin-left: 3px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 0.72em;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
