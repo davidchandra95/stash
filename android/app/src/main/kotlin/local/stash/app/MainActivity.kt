@@ -9,6 +9,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent { StashTheme { StashApp() } }
+        setContent { StashTheme { StashApp(application as StashApplication) } }
+    }
+    override fun onPause() {
+        super.onPause()
+        (application as StashApplication).save()
     }
 }

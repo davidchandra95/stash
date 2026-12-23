@@ -1,10 +1,13 @@
-package local.stash.editortest
+package local.stash.editor
 
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.text.Editable
@@ -34,7 +37,7 @@ import local.stash.document.press
 import local.stash.document.setAttributes
 
 /**
- * Candidate A. The keyboard edits the text of a plain [EditText]. Each finished edit is repeated on the
+ * The keyboard edits the text of a plain [EditText]. Each finished edit is repeated on the
  * note, and whatever the note then looks like is put back as the smallest change. Ordinary typing changes
  * nothing back, so the keyboard never loses the word it is composing.
  */
@@ -52,17 +55,20 @@ class NoteEditText(context: Context, val host: NoteView, container: Node, var ba
     private var pending: Pending? = null
     /** Held still while a word is composed, so that undo takes the word back as one. */
     private var composingSince: Long? = null
+    private val clip = Rect()
+    private val fill = Paint()
 
     init {
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
             InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
-        // Test text should not end up in the keyboard's dictionary.
-        imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI
         background = null
         setPadding(0, 0, 0, 0)
         includeFontPadding = false
         textSize = if (header == null) 17f else 15.5f
-        setTextColor(INK)
+        setTextColor(host.look.ink)
+        setHintTextColor(host.look.secondary)
+        typeface = host.look.font(400, false, false)
         isSaveEnabled = false
         gravity = android.view.Gravity.TOP
         breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE
@@ -181,11 +187,11 @@ class NoteEditText(context: Context, val host: NoteView, container: Node, var ba
     private fun spans(block: Block): List<Placed> = buildList {
         val last = block === projection.blocks.last()
         val flags = if (last) Spanned.SPAN_INCLUSIVE_INCLUSIVE else Spanned.SPAN_INCLUSIVE_EXCLUSIVE
-        add(Placed(BlockSpan(block.style, resources.displayMetrics.density), block.start, block.end + if (last) 0 else 1, flags))
+        add(Placed(BlockSpan(block.style, host.look), block.start, block.end + if (last) 0 else 1, flags))
         if (block.node.isTable) add(Placed(TableSpan(host.tableHeight(block)), block.start, block.end))
         else if (!block.isText) add(Placed(LeafSpan(block.node.type.name), block.start, block.end))
         for (run in block.runs) {
-            if (run.marks.isNotEmpty()) add(Placed(MarkSpan(run.marks), block.start + run.from, block.start + run.to))
+            if (run.marks.isNotEmpty()) add(Placed(MarkSpan(run.marks, host.look), block.start + run.from, block.start + run.to))
             if (run.leaf != null) add(Placed(LeafSpan(run.leaf.string("fallbackTitle") ?: run.leaf.type.name), block.start + run.from, block.start + run.to))
         }
     }
@@ -212,6 +218,35 @@ class NoteEditText(context: Context, val host: NoteView, container: Node, var ba
             if (last.span !in shown) text.setSpan(last.span, last.from, last.to, last.flags)
         }
     }
+    override fun onDraw(canvas: Canvas) {
+        drawBackgrounds(canvas)
+        super.onDraw(canvas)
+    }
+    private fun drawBackgrounds(canvas: Canvas) {
+        val layout = layout ?: return
+        val text = text
+        if (!canvas.getClipBounds(clip)) return
+        val from = layout.getLineStart(layout.getLineForVertical(clip.top))
+        val to = layout.getLineEnd(layout.getLineForVertical(clip.bottom))
+        for (span in text.getSpans(from, to, MarkSpan::class.java)) {
+            fill.color = span.background ?: continue
+            val start = maxOf(text.getSpanStart(span), from)
+            val end = minOf(text.getSpanEnd(span), to)
+            for (line in layout.getLineForOffset(start)..layout.getLineForOffset(end)) {
+                val lineStart = layout.getLineStart(line)
+                val lineEnd = layout.getLineEnd(line)
+                val first = maxOf(start, lineStart)
+                if (first >= minOf(end, lineEnd)) continue
+                val left = layout.getPrimaryHorizontal(first)
+                val right = if (end < lineEnd) layout.getPrimaryHorizontal(end) else layout.getLineRight(line)
+                val block = text.getSpans(first, first, BlockSpan::class.java).lastOrNull { text.getSpanStart(it) <= first }
+                val top = layout.getLineTop(line) + if (block != null && lineStart <= text.getSpanStart(block)) block.before else 0
+                val bottom = layout.getLineBottom(line) - if (block != null && lineEnd >= text.getSpanEnd(block)) block.after else 0
+                canvas.drawRect(minOf(left, right), top.toFloat(), maxOf(left, right), bottom.toFloat(), fill)
+            }
+        }
+    }
+
     /** Makes room for tables that changed their height. */
     fun fitTables() {
         val text = text

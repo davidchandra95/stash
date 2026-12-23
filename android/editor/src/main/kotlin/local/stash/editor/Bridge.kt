@@ -1,4 +1,4 @@
-package local.stash.editortest
+package local.stash.editor
 
 import local.stash.document.EditorKey
 import local.stash.document.NoteEditor
@@ -19,7 +19,7 @@ fun now() = System.nanoTime() / 1_000_000
 
 /**
  * Repeats on the note what the keyboard did to the text. The note's own rules decide the result, and
- * the view then shows that. Both candidates use this.
+ * the view then shows that.
  */
 fun NoteEditor.apply(edit: NativeEdit, shown: Projection, base: Int, time: Long) {
     val from = base + shown.doc(edit.from)

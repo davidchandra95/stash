@@ -1,6 +1,6 @@
 /*
- * Phase 2 of the Android plan: throwaway code that compares two text views for the editor.
- * Remove this module once the choice is recorded.
+ * Phase 2 of the Android plan: throwaway code that compared two text views for the editor.
+ * Its checks run on the editor of the app. Remove it once speed and voice were tested on a phone.
  */
 plugins {
     alias(libs.plugins.android.application)
@@ -38,7 +38,7 @@ kotlin {
 }
 
 dependencies {
-    implementation(project(":document"))
+    implementation(project(":editor"))
     implementation(libs.compose.foundation)
     implementation(libs.activity.compose)
 }

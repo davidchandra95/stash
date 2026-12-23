@@ -1,4 +1,4 @@
-package local.stash.editortest
+package local.stash.editor
 
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -53,7 +53,7 @@ data class BlockStyle(
     val bold: Boolean get() = level > 0 || quoted || header
 }
 
-class Block(val node: Node, val style: BlockStyle, val docStart: Int, val markerPos: Int) {
+class Block(val node: Node, var style: BlockStyle, val docStart: Int, val markerPos: Int) {
     var start = 0
     val isText get() = node.isTextblock
     val length get() = if (isText) node.content.size else 1
@@ -106,6 +106,8 @@ class Projection(val container: Node, private val header: Boolean? = null) {
                 }
             }
             add(child, pos, context)
+            // Items sit close together, but not what comes after the list.
+            blocks.last().let { if (it.style.level == 0) it.style = it.style.copy(after = 12) }
             pos += child.nodeSize
         }
         var start = 0

@@ -1,6 +1,6 @@
 # Native Android app: implementation plan
 
-Status: decisions below approved 23 December 2026. Phase 1 is finished. Phase 2 chose `EditText`; its speed and voice checks on a phone must be done before Phase 4. Phase 3 has started. Work happens on the `feat/native-android` branch.
+Status: decisions below approved 23 December 2026. Phase 1 is finished. Phase 2 chose `EditText`; its speed and voice checks on a phone are still open. Phase 3 passed its gate on an emulator. Phase 4 has started without them. Work happens on the `feat/native-android` branch.
 
 Companion to the [native macOS plan](NATIVE_MACOS_IMPLEMENTATION_PLAN.md). That plan kept Android on Tauri and React. This one replaces that decision.
 
@@ -38,6 +38,7 @@ crates/stash-jni      New: JNI entry points, Android token storage, TLS setup
 android/
   document            Pure Kotlin: document tree, schema, steps, undo
   model               Pure Kotlin: tasks, repeats, calendar layout, smart input
+  storage             Kotlin: opens the library, save queue, conflicts
   editor              Text view, input, tables, images
   app                 Compose: screens, navigation, reminders, settings
 fixtures/             Shared JSON test cases (from the macOS branch)
@@ -194,6 +195,24 @@ Still to do: speed and voice on a phone. The connected phone was a Pixel, so Sam
 
 **Gate:** every note in a private library copy loads and saves with the same JSON when unedited, apart from key order. Killing the app during a save loses no acknowledged edit.
 
+**Result (23 December 2026): gate passed on an Android 15 emulator and on the Mac. Nothing was tried on a phone.** The Kotlin tests run the real Rust storage on the Mac through the same JNI layer.
+
+| Check | Result |
+|---|---|
+| Private library copy (`android/test-library-copy.sh`, on the Mac) | All 117 notes opened, none written. Words, checklists and tags match in all of them, except 2 texts with note or task links. 2 projects, 9 tasks and 2 habits unchanged. The 8 notes in linked folders are left alone. |
+| Killed while saving | 12 times on the Mac, and 8 times on the emulator per run (`android/test-device.sh`). No confirmed save was lost. |
+| Failed saves and conflicts | A refused save shows "Not saved" and works after "Try again". "Keep mine" and "Keep both" were used in the app; "Keep the other" is only covered by the tests. |
+| Tokens | Encrypted, only read back for their own device. Same names and format as the current app, but a token written by that app was not tried. |
+| Secure connections | 3 good certificates accepted; expired, self-signed and wrong-host ones refused. |
+| Smaller release build | Opens the library and resolves a conflict. Building it offline needs `-x :app:produceReleaseComposeMapping -x :app:mergeReleaseComposeMapping` until `compose-group-mapping` 2.4.0 has been downloaded. |
+
+Good to know:
+
+- An unedited note is never written. Once a note is edited, 94 of the 117 also get attributes with default values that newer versions of the format added (such as `numbered` on headings).
+- Android refused every tested server with a Let's Encrypt certificate, because it may not fetch their list of withdrawn certificates over plain HTTP. `network_security.xml` allows that for `lencr.org` only. Other authorities that offer the list only over HTTP would need the same. The current app also turns plain HTTP off in release builds, so it may have the same problem; that was not checked.
+
+Left for Phase 4: saving when leaving a note (there is no note page yet; saving on pause is in place but was not tested with typing), and sync itself. If saving the copy fails after "Keep both", the choice is shown again after the retry, and choosing "Keep both" again makes a second copy.
+
 ### Phase 4: Usable notes app
 
 - Home, Notes, notebooks, search, note page, trash, Quick Access and status.
@@ -201,6 +220,25 @@ Still to do: speed and voice on a phone. The connected phone was a Pixel, so Sam
 - Appearance settings, sync sign-in, manual and automatic sync, conflict copies.
 
 **Gate:** you can use it daily for ordinary notes, as a separate sync device.
+
+**So far (23 December 2026):** started without the phone test (your decision). Speed and voice on a phone are still untested, so a problem there could still change the editor. Everything below was tried on the Android 15 emulator with made-up notes.
+
+Done:
+
+- Home, Notes (covers or list, sorting, filters by pin, open to-dos, status and tag), notebooks inside notebooks, search, Quick Access, status, Trash with Undo and Restore.
+- The note page: title, text, tables, checkboxes, and a bar for headings, lists, quotes, bold, italic, underline, strikethrough, highlight, undo and redo. The editor now lives in `android/editor`; `editor-test` uses the same code.
+- Typing is saved at once, and again when leaving the note or the app. Text typed right before the app was killed was still there. Reading a note never saves it. An empty new note is not kept.
+- A conflict in an open note keeps both versions and then shows the other one.
+- Light and dark, turning the phone, and the smaller release build.
+- Not tried yet: large system text, tablets, and the tag filter in the app.
+- After the move the editor still matches 448 of 449 recorded notes, and 6,000 random edits in 40 notes had no difference.
+
+Left:
+
+- Sync: sign-in, manual and automatic. `stash-ffi` already has the calls; the Android side and its screens are missing.
+- Images (shown as a name for now), adding and opening links, a table menu, find in a note, duplicate, copy link and permanent deletion.
+- Appearance settings. The app follows the system for now.
+- Animations between pages. After Android ends the app in the background, it opens on Home instead of the last note.
 
 ### Phase 5: Tasks, projects, calendar and habits
 

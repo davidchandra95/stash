@@ -1,4 +1,4 @@
-package local.stash.editortest
+package local.stash.editor
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -25,7 +25,7 @@ import local.stash.document.isTable
 
 /** The text of a note with its tables placed over it. It grows with the note and sits in a scroll view. */
 @SuppressLint("ViewConstructor")
-class NoteView(context: Context, val editor: NoteEditor) : ViewGroup(context) {
+class NoteView(context: Context, val editor: NoteEditor, val look: NoteLook = NoteLook(context)) : ViewGroup(context) {
     var onUpdate: (() -> Unit)? = null
     private var isEditing = false
     private val tables = ArrayList<TableHolder>()
@@ -173,7 +173,7 @@ class TableGrid(context: Context, private val host: NoteView) : ViewGroup(contex
     private var map: TableMap? = null
     private var positions = emptyList<Int>()
     private var rowTops = IntArray(0)
-    private val paint = Paint().apply { color = LINE; strokeWidth = density }
+    private val paint = Paint().apply { color = host.look.line; strokeWidth = density }
     lateinit var node: Node
         private set
     val cells = ArrayList<NoteEditText>()

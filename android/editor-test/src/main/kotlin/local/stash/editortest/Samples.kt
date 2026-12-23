@@ -1,5 +1,6 @@
 package local.stash.editortest
 
+import local.stash.editor.*
 import kotlin.random.Random
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray

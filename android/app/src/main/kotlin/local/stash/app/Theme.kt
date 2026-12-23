@@ -20,23 +20,42 @@ data class StashColors(
     val background: Color,
     val ink: Color,
     val secondary: Color,
+    val fill: Color,
     val pressed: Color,
     val line: Color,
+    /** Menus and dialogs, over the page. */
+    val raised: Color,
+    val accent: Color,
+    val danger: Color,
+    val highlight: Color,
+    val isDark: Boolean,
 )
 
 private val Light = StashColors(
     background = Color(0xFFFFFFFF),
     ink = Color(0xFF0C0C0D),
     secondary = Color(0xFF5C5C61),
+    fill = Color(0xFFF3F3F4),
     pressed = Color(0xFFE7E7EA),
     line = Color(0xFFE5E5E8),
+    raised = Color(0xFFFFFFFF),
+    accent = Color(0xFF1B4DFF),
+    danger = Color(0xFFC32414),
+    highlight = Color(0xFFFFE27A),
+    isDark = false,
 )
 private val Dark = StashColors(
     background = Color(0xFF111112),
     ink = Color(0xFFF5F5F6),
     secondary = Color(0xFFA6A6AD),
+    fill = Color(0xFF1E1E21),
     pressed = Color(0xFF2F2F34),
     line = Color(0xFF2A2A2E),
+    raised = Color(0xFF1F1F22),
+    accent = Color(0xFF8EA6FF),
+    danger = Color(0xFFFF8F7D),
+    highlight = Color(0xFF6B5400),
+    isDark = true,
 )
 
 private fun figtree(weight: Int) =
@@ -45,7 +64,11 @@ private val Figtree = FontFamily(figtree(400), figtree(600), figtree(700), figtr
 
 object StashType {
     val title = TextStyle(fontFamily = Figtree, fontWeight = FontWeight(750), fontSize = 28.sp, letterSpacing = (-0.03).em)
+    val hero = TextStyle(fontFamily = Figtree, fontWeight = FontWeight(750), fontSize = 34.sp, lineHeight = 36.sp, letterSpacing = (-0.035).em)
+    val section = TextStyle(fontFamily = Figtree, fontWeight = FontWeight(700), fontSize = 19.sp, lineHeight = 22.sp, letterSpacing = (-0.012).em)
     val body = TextStyle(fontFamily = Figtree, fontWeight = FontWeight(400), fontSize = 16.sp)
+    val button = TextStyle(fontFamily = Figtree, fontWeight = FontWeight(600), fontSize = 16.sp)
+    val small = TextStyle(fontFamily = Figtree, fontWeight = FontWeight(400), fontSize = 14.sp)
     val label = TextStyle(fontFamily = Figtree, fontWeight = FontWeight(600), fontSize = 13.sp)
 }
 

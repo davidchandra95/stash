@@ -20,6 +20,8 @@ class NoteEditor(doc: Node) {
         state = finish(state.transaction()).last().state()
     }
 
+    /** Finds something out about the note, such as whether the selection is bold. */
+    fun <T> ask(question: Transaction.() -> T): T = state.transaction().question()
     val canUndo: Boolean get() = history.canUndo
     val canRedo: Boolean get() = history.canRedo
     fun closeUndoGroup() = history.close()

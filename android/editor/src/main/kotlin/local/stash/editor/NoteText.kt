@@ -1,4 +1,4 @@
-package local.stash.editortest
+package local.stash.editor
 
 import android.text.Editable
 import android.text.SpanWatcher

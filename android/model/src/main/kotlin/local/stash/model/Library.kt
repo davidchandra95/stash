@@ -44,6 +44,10 @@ class Library(state: LibraryState = LibraryState()) {
 
     fun add(notebook: Notebook) = change(state.copy(notebooks = state.notebooks + notebook), LibraryChange.Notebooks)
 
+    fun updateNotebook(id: String, edit: (Notebook) -> Notebook) {
+        state.notebooks.changed({ it.id == id }, edit)?.let { change(state.copy(notebooks = it), LibraryChange.Notebooks) }
+    }
+
     // Notes
 
     fun addNote(title: String = "", notebookId: String?, now: Instant): Note {
