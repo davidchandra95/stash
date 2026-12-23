@@ -142,6 +142,7 @@ final class StorageTests {
     try await reopened { library, _ in
       #expect(Set(library.tasks.map(\.id)) == ["trip", "planned"])
       #expect(library.task("trip")?.due == day && library.task("planned")?.due == Day("2026-12-30") && library.task("planned")?.time == nil)
+      #expect(library.task("planned")?.moment == Date(milliseconds: noon) && library.task("trip")?.workStart == nil, "Reminders count from the work time")
       for id in ["trip", "planned"] { library.updateTask(id) { $0.title += "!" } }
       library.updateProject("p") { $0.name = "Job" }
     }
@@ -162,6 +163,11 @@ final class StorageTests {
     #expect(tasks["trip"]?.schedule == .allDay(start: "2026-12-23", end: "2026-12-27") && tasks["trip"]?.reminders == [0, 30])
     #expect(tasks["planned"]?.schedule == .range(start: noon, end: noon + 3_600_000, timeZone: "Asia/Tokyo"))
     #expect(tasks["planned"]?.dueDate == "2026-12-26" && after.projects.first?.color == Tint.coral.hex)
+    try await reopened { library, storage in
+      library.updateTask("planned") { $0.schedule = Schedule(Day("2026-12-27"), Clock("15:30")) }
+      #expect(await storage.save())
+      #expect(library.task("planned")?.workStart == nil, "A new time takes the place of the old work time")
+    }
   }
 
   @Test func keepsSavingAroundARefusedRecord() async throws {

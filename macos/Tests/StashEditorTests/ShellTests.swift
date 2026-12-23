@@ -525,7 +525,7 @@ struct ShellTests {
   /// The middle of a minute's place on a day.
   private func point(_ day: Int, minute: Double) -> CGPoint {
     let area = app.calendar.drag.hoursArea
-    return CGPoint(x: area.minX + (CGFloat(day) + 0.5) * area.width / 7, y: area.minY + CGFloat(minute) / 60 * app.calendar.hourHeight)
+    return CGPoint(x: area.minX + (CGFloat(day) + 0.5) * area.width / 7, y: area.minY + CGFloat(minute) / 60 * CGFloat(app.calendar.options.hourHeight))
   }
   @Test func plansOnTheCalendar() async throws {
     let monday = app.today.startOfWeek(1)
@@ -879,10 +879,27 @@ struct ShellTests {
     var sync = SyncState()
     (sync.isConnected, sync.server, sync.minutes) = (true, "https://stash.example.com", 5)
     (sync.lastSync, sync.pending, sync.warnings) = (Date().addingTimeInterval(-300), 3, ["Garden plans: Both note versions were kept."])
+    let day = app.today
+    for (id, title, due, time, project) in [
+      ("r1", "Send the quote", day.adding(days: -1)!, Clock("15:30"), nil), ("r2", "Return the borrowed drill", day.adding(days: -3)!, nil, nil),
+      ("r3", "Close the shutters", day, Clock("23:59"), nil),
+    ] as [(String, String, Day, Clock?, String?)] {
+      var task = TaskItem(id: id, title: title)
+      (task.schedule, task.projectID) = (Schedule(due, time), project)
+      app.library.add(task)
+    }
+    await app.reminders.refresh()
     let popover = SyncPopover(storage: storage, sync: {}, showSettings: {})
     try await draw("sync-popover-off", popover, NSSize(width: 300, height: 170))
     for dark in [false, true] {
       let suffix = dark ? "-dark" : ""
+      for page in SettingsPage.allCases where page != .sync {
+        app.showSettings(page)
+        try await draw("settings-\(page.rawValue)\(suffix)", dark: dark, MainWindow(app: app), NSSize(width: 1240, height: 800))
+      }
+      try await draw("reminders\(suffix)", dark: dark, ReminderList(app: app) { _ in }, NSSize(width: 400, height: 480))
+      let picker = ReminderPicker(task: app.library.task("r3")!) { _ in }.environment(app.reminders)
+      try await draw("reminder-picker\(suffix)", dark: dark, picker, NSSize(width: 290, height: 420))
       app.showSettings(.sync)
       try await draw("settings-off\(suffix)", dark: dark, MainWindow(app: app), NSSize(width: 1240, height: 800))
       try await draw("settings-on\(suffix)", dark: dark, MainWindow(app: app), NSSize(width: 1240, height: 800), sync)
@@ -940,6 +957,165 @@ struct ShellTests {
       #expect(app.library.note(ids[0])?.text == "Changed" && app.library.note(ids[1])?.text == "Body of Second")
       #expect(app.library.note(ids[0])?.title == "First")
     }
+  }
+
+  // MARK: Settings and reminders
+
+  @Test func followsSettings() async throws {
+    let look = Look.current
+    defer { look.follow(Preferences()) }
+    app.open("garden")
+    try await settle()
+    let before = try #require(app.note)
+    before.view.setSelectedRange(NSRange(location: 0, length: 0))
+    try await type("- ")
+    #expect(before.view.editor.state.listKind == .bullet)
+    #expect(before.isTyping, "The toolbar steps back")
+    let doc = before.doc
+
+    app.showSettings(.writing)
+    try await settle(0.2)
+    (app.preferences.textSize, app.preferences.noteFont, app.preferences.writingWidth) = (.large, .serif, .wide)
+    (app.preferences.accent, app.preferences.usesMarkdownShortcuts, app.preferences.checksSpelling) = (.teal, false, false)
+    try await settle(0.2)
+    let note = try #require(app.note)
+    #expect(note !== before && note.doc == doc && note.canUndo && note.view.window === window, "The note keeps its text and undo steps")
+    let font = try #require(note.view.typingAttributes[.font] as? NSFont)
+    #expect(font.pointSize == 19 && font.fontName.contains("NewYork"), "\(font)")
+    #expect(!note.view.isContinuousSpellCheckingEnabled)
+    #expect(note.view.insertionPointColor === look.accent)
+    #expect(note.view.textContainerInset.width == ((note.view.bounds.width - 820) / 2).rounded(.down) || note.view.bounds.width < 900)
+
+    app.dismissOverlay()
+    try await settle()
+    #expect(window.firstResponder === note.view, "The cursor goes back to the note")
+    note.view.undo(nil)
+    #expect(note.doc != doc)
+    note.view.setSelectedRange(NSRange(location: 0, length: 0))
+    try await type("- ")
+    #expect(note.view.string.hasPrefix("- "), "Without shortcuts it is only text")
+  }
+
+  @Test func keepsATypewriterLineInTheMiddle() async throws {
+    defer { Look.current.follow(Preferences()) }
+    app.preferences.isTypewriter = true
+    app.open("harbour")
+    try await settle(0.2)
+    let note = try #require(app.note), clip = note.scroll.contentView
+    note.view.setSelectedRange(NSRange(location: (note.view.string as NSString).length, length: 0))
+    try await type("The end")
+    let line = note.view.convert(try #require(note.view.cursorLine), to: clip)
+    #expect(abs(line.midY - clip.bounds.midY) < 2, "\(line) \(clip.bounds)")
+  }
+
+  @Test func givesNewThingsWhatIsUsual() async throws {
+    app.preferences.noteNotebookID = "personal"
+    app.preferences.noteStatus = .active
+    app.preferences.newTasks.priority = .medium
+    app.preferences.newTasks.length = 90
+    app.newNote(titled: "Ideas")
+    let note = try #require(app.library.note(app.noteID!))
+    #expect(note.notebookIDs == ["personal"] && note.status == .active)
+    app.quickComposer.text = "Call 3pm"
+    let task = app.quickComposer.draft.task()
+    #expect(task.priority == .medium && task.endTime == Clock("16:30"), "Also in a box that was made before")
+    let slot = app.composer(.init(schedule: (app.today, Clock("23:00"))))
+    #expect(slot.draft.endTime == Clock("00:30") && slot.isUntouched)
+    app.preferences.noteNotebookID = "deleted"
+    app.show(.home)
+    app.newNote(titled: "Loose")
+    #expect(app.library.note(app.noteID!)?.notebookIDs == [])
+
+    app.calendar.options.firstWeekday = 0
+    #expect(app.preferences.calendar.firstWeekday == 0, "The calendar's own options are the same ones")
+    app.preferences.calendar.hourHeight = 72
+    #expect(app.calendar.options.hourHeight == 72)
+  }
+
+  @Test func findsSettings() async throws {
+    app.showSettings(.appearance)
+    try await settle(0.4)
+    let root = try #require(window.contentView), field = try field("Search settings")
+    let center = field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil)
+    #expect(root.hitTest(root.superview!.convert(center, from: nil)) === field, "A click gets to the field")
+    window.makeFirstResponder(field)
+    func pixels() -> Data {
+      let image = root.bitmapImageRepForCachingDisplay(in: root.bounds)!
+      root.cacheDisplay(in: root.bounds, to: image)
+      return image.representation(using: .png, properties: [:])!
+    }
+    field.insertText("reminder", replacementRange: field.selectedRange())
+    try await settle(0.3)
+    let found = pixels()
+    if let folder = ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] { try found.write(to: URL(filePath: folder).appending(path: "settings-search.png")) }
+    field.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+    try await settle(0.3)
+    #expect(field.string.isEmpty && app.overlay == .settings && pixels() != found, "Escape first clears the search")
+    field.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+    #expect(app.overlay == nil)
+
+    let list = SettingsList(app: app), all = SettingsPage.allCases.flatMap { list.settings($0) }
+    #expect(Set(all.map(\.id)).count == all.count, "Results of a search have to differ")
+  }
+
+  /// Stands in for macOS.
+  private final class FakeNotifier: Notifier {
+    var onOpen: ((String) -> Void)?
+    var onSnooze: () -> Void = {}
+    var current = ReminderCenter.Status.notAsked
+    var held: [PendingReminder] = []
+    var added = 0
+    func status() async -> ReminderCenter.Status { current }
+    var refusal: Error?
+    func ask() async throws {
+      if let refusal { throw refusal }
+      current = .allowed
+    }
+    func pending() async -> [PendingReminder] { held }
+    func add(_ reminder: PendingReminder) async throws {
+      held.removeAll { $0.id == reminder.id }
+      held.append(reminder)
+      added += 1
+    }
+    func remove(_ ids: [String]) { held.removeAll { ids.contains($0.id) } }
+  }
+  @Test func remindsOfTasks() async throws {
+    let notifier = FakeNotifier(), app = AppModel(library: Library(), notifier: notifier)
+    let window = try await Self.window(app)
+    let now = Date(), soon = now.addingTimeInterval(7200), past = now.addingTimeInterval(-7200)
+    func task(_ id: String, _ date: Date) -> TaskItem {
+      var task = TaskItem(id: id, title: id)
+      let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+      task.schedule = Schedule(Day(date), Clock(hour: parts.hour!, minute: parts.minute!))
+      return task
+    }
+    app.library.add(task("soon", soon))
+    app.library.add(task("past", past))
+    app.startReminders()
+    try await settle(0.2)
+    #expect(app.reminders.status == .notAsked && notifier.held.isEmpty, "Nothing is asked or scheduled by itself")
+    #expect(app.reminders.recent.map(\.reminder.taskID) == ["past"])
+    notifier.refusal = CocoaError(.featureUnsupported)
+    await app.reminders.turnOn()
+    #expect(app.reminders.problem != nil && app.reminders.status == .notAsked, "A refusal to even ask is shown")
+    notifier.refusal = nil
+    await app.reminders.turnOn()
+    #expect(notifier.held.map(\.taskID) == ["soon"] && app.reminders.problem == nil)
+
+    app.library.updateTask("soon") { $0.reminders = [0, 30] }
+    try await settle(0.8)
+    #expect(notifier.held.count == 2 && notifier.added == 2, "Changes are taken on after a moment, and only what is new is added")
+    await app.reminders.snooze(app.reminders.recent[0].reminder, minutes: 10)
+    #expect(app.reminders.snoozed.map(\.taskID) == ["past"] && notifier.held.count == 3)
+    app.preferences.reminders.timed = nil
+    app.toggle(app.library.task("soon")!)
+    try await settle(0.8)
+    #expect(notifier.held.isEmpty && app.reminders.recent.isEmpty && app.reminders.snoozed.isEmpty)
+
+    app.present(.quickAdd)
+    notifier.onOpen?("past")
+    #expect(app.overlay == nil && app.area == .tasks && app.selectedTaskID == "past", "Clicking a notification shows its task")
+    window.close()
   }
 
   // MARK: Speed

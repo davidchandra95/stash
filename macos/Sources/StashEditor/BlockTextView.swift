@@ -37,7 +37,7 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
     isRichText = true
     allowsUndo = false
     usesFontPanel = false
-    isContinuousSpellCheckingEnabled = true
+    isContinuousSpellCheckingEnabled = Look.current.checksSpelling
     // The note's own shortcuts handle these, so the system must not change them first.
     isAutomaticQuoteSubstitutionEnabled = false
     isAutomaticDashSubstitutionEnabled = false
@@ -300,6 +300,18 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
       return fragment.layoutFragmentFrame.minY + (line?.typographicBounds.minY ?? 0)
     }
     return line(caret) == line(edge)
+  }
+  /// The line with the cursor, or with the end of the selection.
+  var cursorLine: NSRect? {
+    guard let layout = textLayoutManager,
+      let caret = layout.location(layout.documentRange.location, offsetBy: NSMaxRange(selectedRange())),
+      let fragment = layout.textLayoutFragment(for: caret)
+    else { return nil }
+    let offset = layout.offset(from: fragment.rangeInElement.location, to: caret)
+    let line = fragment.textLineFragments.first { NSLocationInRange(offset, $0.characterRange) } ?? fragment.textLineFragments.last
+    let frame = fragment.layoutFragmentFrame, origin = textContainerOrigin
+    guard let bounds = line?.typographicBounds else { return frame.offsetBy(dx: origin.x, dy: origin.y) }
+    return bounds.offsetBy(dx: frame.minX + origin.x, dy: frame.minY + origin.y)
   }
   public override func doCommand(by selector: Selector) {
     if editor.state.selection.kind == .cells, NSStringFromSelector(selector).hasPrefix("delete") {

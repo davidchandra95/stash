@@ -279,6 +279,13 @@ public final class Library {
     if (task.due, task.time) != (old.due, old.time) { task.dayOrder = nil }
     replace(index, with: task)
   }
+  /// What the storage worked out. It is saved already.
+  public func adopt(task id: String, _ change: (inout TaskItem) -> Void) {
+    guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+    var task = tasks[index]
+    change(&task)
+    if task != tasks[index] { tasks[index] = task }
+  }
   private func replace(_ index: Int, with task: TaskItem) {
     var old = tasks[index]
     guard task != old else { return }

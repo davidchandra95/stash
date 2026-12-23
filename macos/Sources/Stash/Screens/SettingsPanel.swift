@@ -1,12 +1,18 @@
+import StashModel
 import StashStorage
 import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-  case sync, shortcuts
+  case appearance, writing, defaults, notifications, calendar, sync, shortcuts
   var id: Self { self }
   var title: String { rawValue.capitalized }
   var symbol: String {
     switch self {
+    case .appearance: "paintpalette"
+    case .writing: "textformat"
+    case .defaults: "doc.text"
+    case .notifications: "bell"
+    case .calendar: "calendar"
     case .sync: "arrow.triangle.2.circlepath"
     case .shortcuts: "keyboard"
     }
@@ -15,61 +21,90 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
 struct SettingsPanel: View {
   let app: AppModel
+  @State private var query = ""
+
+  private var list: SettingsList { SettingsList(app: app) }
+  private var words: [Substring] { query.split(whereSeparator: \.isWhitespace) }
+  private var found: [Setting] {
+    SettingsPage.allCases.flatMap { page in
+      list.settings(page).filter { setting in words.allSatisfy { "\(page.title) \(setting.title) \(setting.details)".localizedStandardContains($0) } }
+    }
+  }
   var body: some View {
     HStack(spacing: 0) {
-      VStack(spacing: 2) {
-        ForEach(SettingsPage.allCases) { page in
-          let isOn = app.settingsPage == page
-          Button { app.settingsPage = page } label: {
-            Hoverable { isHovered in
-              HStack(spacing: 10) {
-                Image(systemName: page.symbol).font(.system(size: 14, weight: .medium)).frame(width: 18)
-                Text(page.title).font(.system(size: 15, weight: .medium))
-                Spacer(minLength: 0)
-              }
-              .foregroundStyle(isOn ? Color.paper : .ink)
-              .padding(.horizontal, 10).frame(height: 36)
-              .background(isOn ? Color.ink : isHovered ? .raisedHover : .clear, in: .rect(cornerRadius: 9))
-              .contentShape(.rect(cornerRadius: 9))
-            }
-          }
-          .buttonStyle(.plain).focusable(false)
-          .accessibilityAddTraits(isOn ? .isSelected : [])
-        }
-        Spacer(minLength: 0)
-      }
-      .padding(.horizontal, 12).padding(.vertical, 16)
-      .frame(width: 200)
-      .background(Color.raisedFill)
+      sidebar
       VStack(spacing: 0) {
         HStack {
-          Text(app.settingsPage.title).font(.system(size: 22, weight: .bold)).accessibilityAddTraits(.isHeader)
+          Text(words.isEmpty ? app.settingsPage.title : "Results").font(.system(size: 22, weight: .bold)).accessibilityAddTraits(.isHeader)
           Spacer()
           IconButton(title: "Close", symbol: "xmark") { app.dismissOverlay() }.keyboardShortcut(.cancelAction)
         }
         .padding(.leading, 28).padding(.trailing, 18).padding(.top, 16).padding(.bottom, 6)
         ScrollView {
-          Group {
-            switch app.settingsPage {
-            case .sync:
-              if let storage = app.storage {
-                SyncSettings(app: app, storage: storage)
-              } else {
-                Text("This is the sample. It isn’t saved, so there is nothing to sync.").settingsNote()
-              }
-            case .shortcuts: ShortcutList()
+          VStack(alignment: .leading, spacing: 0) {
+            if words.isEmpty {
+              page
+            } else {
+              ForEach(found) { $0 }
+              if found.isEmpty { Text("No settings match.").settingsNote() }
             }
           }
           .padding(.horizontal, 28).padding(.bottom, 28)
           .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .id(words.isEmpty ? app.settingsPage.rawValue : "")
       }
     }
     .foregroundStyle(Color.ink)
-    .frame(maxWidth: 800)
+    .frame(maxWidth: 880)
     .floating(radius: 20)
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Settings")
+    .task { await app.reminders.refresh() }
+  }
+  @ViewBuilder private var page: some View {
+    if app.settingsPage == .sync, let storage = app.storage {
+      SyncSettings(app: app, storage: storage)
+    } else if app.settingsPage == .sync {
+      Text("This is the sample. It isn’t saved, so there is nothing to sync.").settingsNote()
+    } else {
+      ForEach(list.settings(app.settingsPage)) { $0 }
+    }
+  }
+  private var sidebar: some View {
+    VStack(spacing: 2) {
+      InputField(text: $query, placeholder: "Search settings", onKey: { key, _ in
+        guard key == .escape else { return false }
+        if query.isEmpty { app.dismissOverlay() } else { query = "" }
+        return true
+      })
+      .padding(.horizontal, 10).frame(height: 36)
+      .background(Color.raised, in: .rect(cornerRadius: 9))
+      .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.raisedLine))
+      .padding(.bottom, 10)
+      ForEach(SettingsPage.allCases) { page in
+        let isOn = app.settingsPage == page && words.isEmpty
+        Button { (app.settingsPage, query) = (page, "") } label: {
+          Hoverable { isHovered in
+            HStack(spacing: 10) {
+              Image(systemName: page.symbol).font(.system(size: 14, weight: .medium)).frame(width: 18)
+              Text(page.title).font(.system(size: 15, weight: .medium))
+              Spacer(minLength: 0)
+            }
+            .foregroundStyle(isOn ? Color.paper : .ink)
+            .padding(.horizontal, 10).frame(height: 36)
+            .background(isOn ? Color.ink : isHovered ? .raisedHover : .clear, in: .rect(cornerRadius: 9))
+            .contentShape(.rect(cornerRadius: 9))
+          }
+        }
+        .buttonStyle(.plain).focusable(false)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(.horizontal, 12).padding(.vertical, 16)
+    .frame(width: 212)
+    .background(Color.raisedFill)
   }
 }
 
@@ -92,7 +127,7 @@ struct SettingRow<Control: View>: View {
   }
 }
 extension View {
-  fileprivate func settingsNote() -> some View {
+  func settingsNote() -> some View {
     font(.system(size: 14)).lineSpacing(3).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
   }
 }
@@ -334,30 +369,6 @@ private struct SignInForm: View {
         problem = error.localizedDescription
       }
       isBusy = false
-    }
-  }
-}
-
-// MARK: Shortcuts
-
-private struct ShortcutList: View {
-  private static let all: [(String, String)] = [
-    ("Search everything", "⌘K"), ("Go to an area, from left to right", "⌘1 to ⌘6"), ("New note", "⌘N"), ("New task", "⇧⌘N"),
-    ("Edit the task under the pointer", "⌘E"), ("Back", "⌘["), ("Close tab", "⌘W"), ("Show or hide the note list", "⌘\\"),
-    ("Bold, italic, underline", "⌘B, ⌘I, ⌘U"), ("Undo, redo", "⌘Z, ⇧⌘Z"), ("Settings", "⌘,"), ("Close or cancel", "Esc"),
-  ]
-  var body: some View {
-    VStack(spacing: 0) {
-      ForEach(Self.all, id: \.0) { title, keys in
-        HStack {
-          Text(title).font(.system(size: 15))
-          Spacer()
-          Text(keys).font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk)
-            .padding(.horizontal, 8).frame(height: 24).background(Color.raisedFill, in: .rect(cornerRadius: 6))
-        }
-        .frame(height: 40)
-        .accessibilityElement(children: .combine)
-      }
     }
   }
 }

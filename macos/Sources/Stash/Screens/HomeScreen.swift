@@ -103,7 +103,7 @@ private struct AskBox: View {
   private var choices: [Choice] {
     let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !query.isEmpty else { return [] }
-    var draft = TaskDraft(today: app.today)
+    var draft = TaskDraft(priority: app.preferences.newTasks.priority, length: app.preferences.newTasks.length, today: app.today)
     draft.setText(query)
     let task = Choice(id: "task", title: draft.title, detail: "Add task, \(draft.when ?? "Inbox")", symbol: "checkmark.circle") {
       app.add(draft.task())

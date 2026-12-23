@@ -135,7 +135,7 @@ Build disposable code that answers the hardest questions first:
 - Window with the top bar of the approved prototype (`documents/stash-2/index.html`, no sidebar): Home, Notes with the notebook strip, note tabs and list, Tasks, quick add, search, menus and shortcuts. Built on made-up content; lists are SwiftUI and need measuring against a real library.
 - Create, rename, move, pin, Quick Access, trash, restore, search and command palette.
 - Port the save queue, revision conflicts, visible save errors, save-before-quit, crash recovery and window restoration.
-- Appearance settings, reading the existing preferences format.
+- Appearance settings, reading the existing preferences format. Done, with writing, defaults, notifications and calendar. Only what the native app has is shown; everything else in the stored settings is left as it was.
 - Sync sign-in, manual sync, status and conflict copies. Done, also syncing by itself every 5 minutes. Tested only against a local server (`macos/test-sync.sh`).
 
 **Gate:** forced quits, full-disk errors, revision conflicts and offline sync lose no acknowledged edit. You can then use the app daily for ordinary notes as a separate sync device.
@@ -156,7 +156,7 @@ Build disposable code that answers the hardest questions first:
 - Move repeat, schedule, filter, reminder and smart-input rules into Rust with shared fixtures.
 - Task lists, details, checklists, board, timeline and filters.
 - Week calendar with drag, resize, all-day items, time zones and daylight-saving cases.
-- Habits, activity, reminders and the menu bar companion.
+- Habits, activity, reminders and the menu bar companion. Reminders are done in Swift ([TASK_REMINDERS.md](TASK_REMINDERS.md)); the menu bar companion is not.
 
 **Gate:** shared rule fixtures match TypeScript, and both apps read and write the same task records.
 

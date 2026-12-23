@@ -19,25 +19,27 @@ public enum Theme {
   public static let secondary = NSColor.adaptive(0x5c5c61, 0xa6a6ad)
   public static let fill = NSColor.adaptive(0xf3f3f4, 0x1d1d20)
   public static let line = NSColor.adaptive(0xe5e5e8, 0x2a2a2e)
-  public static let accent = NSColor.adaptive(0x1b4dff, 0x8ea6ff)
+  public static var accent: NSColor { Look.current.accent }
   public static let highlight = NSColor.adaptive(0xffe27a, 0x6b5400)
-  public static let selection = NSColor.adaptive(0xc9d5ff, 0x36458c)
+  public static var selection: NSColor { Look.current.selection }
   public static let done = NSColor.adaptive(0x3d57d6, 0x7b90f2)
 
-  static let size: CGFloat = 17
+  static var size: CGFloat { Look.current.size }
   /// Text in tables.
-  static let cellSize: CGFloat = 15.5
-  static let lineHeight: CGFloat = 1.65
+  static var cellSize: CGFloat { size - 1.5 }
+  static var lineHeight: CGFloat { Look.current.lineHeight }
   static let blockSpacing: CGFloat = 12
   /// Width of one list level, including its marker.
   static let listIndent: CGFloat = 30
-  public static let writingWidth: CGFloat = 660
+  static var writingWidth: CGFloat { Look.current.writingWidth }
 
   static func font(size: CGFloat, weight: NSFont.Weight, italic: Bool = false, code: Bool = false) -> NSFont {
-    let font =
+    var font =
       code
       ? NSFont.monospacedSystemFont(ofSize: size, weight: weight)
       : NSFont.systemFont(ofSize: size, weight: weight)
+    let design = Look.current.design
+    if !code, design != .default, let other = font.fontDescriptor.withDesign(design) { font = NSFont(descriptor: other, size: size) ?? font }
     guard italic else { return font }
     return NSFont(descriptor: font.fontDescriptor.withSymbolicTraits(.italic), size: size) ?? font
   }

@@ -50,13 +50,25 @@ final class OpenNote: Identifiable {
   @ObservationIgnored var onEdit: (() -> Void)?
   @ObservationIgnored private var settling: Task<Void, Never>?
   @ObservationIgnored private var settledDoc: Node
+  /// True while typing, and for a moment after. The toolbar steps back meanwhile.
+  private(set) var isTyping = false
+  @ObservationIgnored private var typedDoc: Node
+  @ObservationIgnored private var typing: Task<Void, Never>?
   static let pause = Duration.milliseconds(600)
 
-  init(id: String, title: String, doc: Node) throws {
+  convenience init(id: String, title: String, doc: Node) throws { self.init(id: id, title: title, try NoteEditor(doc)) }
+  /// The same note in the look that was chosen since. It keeps its undo steps.
+  convenience init(again old: OpenNote) {
+    self.init(id: old.id, title: old.title, old.view.editor)
+    takePlace(of: old)
+    refresh()
+  }
+  private init(id: String, title: String, _ editor: NoteEditor) {
     self.id = id
     self.title = title
-    view = NoteTextView(try NoteEditor(doc))
-    settledDoc = view.editor.state.doc
+    view = NoteTextView(editor)
+    settledDoc = editor.state.doc
+    typedDoc = editor.state.doc
     scroll.hasVerticalScroller = true
     scroll.backgroundColor = Theme.background
     scroll.automaticallyAdjustsContentInsets = false
@@ -135,7 +147,7 @@ final class OpenNote: Identifiable {
   func takePlace(of old: OpenNote) {
     let responder = old.view.window?.firstResponder as? NSView
     takesFocus = responder?.isDescendant(of: old.view) == true
-    view.editor.placeCursor(near: old.view.editor.state.selection.head)
+    if view.editor !== old.view.editor { view.editor.placeCursor(near: old.view.editor.state.selection.head) }
     let place = old.scroll.contentView.bounds.origin
     // The text has its height once it is laid out in the window.
     DispatchQueue.main.async { [scroll, view] in
@@ -186,5 +198,17 @@ final class OpenNote: Identifiable {
     if canUndo != view.editor.canUndo { canUndo = view.editor.canUndo }
     if canRedo != view.editor.canRedo { canRedo = view.editor.canRedo }
     if doc !== settledDoc { changed() }
+    if doc !== typedDoc {
+      typedDoc = doc
+      typed()
+    }
+  }
+  private func typed() {
+    if !isTyping { isTyping = true }
+    typing?.cancel()
+    typing = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(1.2))
+      if !Task.isCancelled { self?.isTyping = false }
+    }
   }
 }

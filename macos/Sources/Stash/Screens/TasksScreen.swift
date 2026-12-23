@@ -24,7 +24,7 @@ struct TasksScreen: View {
                 } label: {
                   HStack(spacing: 6) {
                     Text(list.label)
-                    if count > 0 { Text("\(count)").monospacedDigit().opacity(0.65) }
+                    if count > 0, app.preferences.showsCounts { Text("\(count)").monospacedDigit().opacity(0.65) }
                   }
                 }
                 .buttonStyle(PillStyle(isOn: app.taskList == list))
@@ -131,6 +131,7 @@ struct TaskPanel: View {
   @State private var newStep = ""
   @State private var showsDate = false
   @State private var showsTags = false
+  @State private var showsReminders = false
 
   private func bind<Value>(_ key: WritableKeyPath<TaskItem, Value>) -> Binding<Value> {
     Binding(get: { (app.library.task(task.id) ?? task)[keyPath: key] }) { value in
@@ -172,6 +173,15 @@ struct TaskPanel: View {
             .popover(isPresented: $showsDate, arrowEdge: .leading) {
               SchedulePicker(task.schedule) { schedule in app.library.updateTask(task.id) { $0.schedule = schedule } }
             }
+        }
+        if task.moment != nil {
+          row("Reminders") {
+            Button(Reminders.summary(task.reminderMinutes(app.preferences.reminders), isTimed: task.isTimed)) { showsReminders = true }
+              .buttonStyle(PillStyle())
+              .popover(isPresented: $showsReminders, arrowEdge: .leading) {
+                ReminderPicker(task: task) { reminders in app.library.updateTask(task.id) { $0.reminders = reminders } }
+              }
+          }
         }
         row("Status") {
           Menu {
@@ -229,7 +239,7 @@ struct TaskPanel: View {
   }
   private func row(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
     HStack {
-      Text(title).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).frame(width: 68, alignment: .leading)
+      Text(title).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).frame(width: 78, alignment: .leading)
       content()
       Spacer(minLength: 0)
     }

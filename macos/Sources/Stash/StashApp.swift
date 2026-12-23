@@ -34,11 +34,11 @@ final class StartModel {
   private(set) var state: State
   private let folder: URL
 
-  init(isSample: Bool = false, folder: URL = StartModel.folder) {
+  init(isSample: Bool = false, folder: URL = StartModel.folder, notifier: Notifier? = nil) {
     self.folder = folder
-    app = isSample ? .sample() : AppModel(library: Library())
+    app = isSample ? .sample() : AppModel(library: Library(), notifier: notifier)
     state = isSample ? .ready : .opening
-    if !isSample { open() }
+    if isSample { app.startReminders() } else { open() }
   }
   func open() {
     state = .opening
@@ -59,7 +59,10 @@ final class StartModel {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-  let start = StartModel(isSample: CommandLine.arguments.contains("-sample"))
+  let start = {
+    let isSample = CommandLine.arguments.contains("-sample")
+    return StartModel(isSample: isSample, notifier: isSample ? nil : SystemNotifier.make())
+  }()
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     Task {

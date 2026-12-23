@@ -5,6 +5,7 @@ import SwiftUI
 struct MainWindow: View {
   let app: AppModel
   @State private var notebookName = ""
+  @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
   var body: some View {
     VStack(spacing: 0) {
@@ -69,6 +70,9 @@ struct MainWindow: View {
     .animation(.easeOut(duration: 0.12), value: app.overlay)
     .animation(.easeOut(duration: 0.15), value: app.toast?.id)
     .animation(.easeOut(duration: 0.15), value: app.storage?.problem)
+    .transaction { if !app.preferences.hasMotion || reducesMotion { $0.animation = nil } }
+    .environment(\.showsCounts, app.preferences.showsCounts)
+    .environment(app.reminders)
     .foregroundStyle(Color.ink)
     .background(Color.paper)
     .tint(.accent)
@@ -176,6 +180,7 @@ private struct TopBar: View {
       .fixedSize()
       HStack(spacing: 6) {
         IconButton(title: "Search (⌘K)", symbol: "magnifyingglass") { app.present(.search) }
+        BellButton(app: app)
         if let storage = app.storage { SyncButton(app: app, storage: storage) }
         IconButton(title: "Settings (⌘,)", symbol: "gearshape") { app.showSettings() }
         Menu {

@@ -156,6 +156,15 @@ public final class Storage {
     repeat { do { try await queue.flush() } catch { break } } while queue.status == .saving
     return problem == nil
   }
+  /// What was chosen in Settings.
+  public var preferences: Preferences {
+    get { Preferences(stored.appearance) }
+    set {
+      guard newValue != preferences else { return }
+      stored.appearance = newValue.written(over: stored.appearance.isNull ? Self.firstAppearance : stored.appearance)
+      changed(.notebooks)
+    }
+  }
   /// Tries again what could not be saved.
   @discardableResult
   public func retry() async -> Bool {
@@ -266,7 +275,7 @@ public final class Storage {
     try await self.attempt([.notebooks], "Notebooks") {
       let (input, appearance) = (attempt.input as! Input, stored.appearance)
       let saved: Saved = try await file.call("save_preferences", {
-        // The settings belong to the current app and go back as they were read.
+        // With all the settings that only the current app has.
         var object = try JSONValue(data: JSONEncoder().encode(input)).object!
         object["appearance"] = appearance.isNull ? Self.firstAppearance : appearance
         return try JSONValue.object(object).data()
@@ -276,9 +285,9 @@ public final class Storage {
       for notebook in input.notebooks { stored.notebooks[notebook.id] = notebook }
     }
   }
-  /// The settings a library has to have, with the defaults of the current app.
+  /// The settings a library has to have.
   nonisolated static let firstAppearance = JSONValue.object([
-    "noteFont": .string("system"), "codeFont": .string("sf-mono"), "size": .int(15), "width": .int(80),
+    "noteFont": .string("system"), "codeFont": .string("sf-mono"), "size": .int(17), "width": .int(80),
   ])
 
   private func saveProjects(_ attempt: Attempt) async throws {
@@ -302,7 +311,10 @@ public final class Storage {
     func send(_ input: Input) async throws {
       let saved: ProjectsRecord = try await file.call("save_projects", input)
       for record in saved.projects { stored.projects[record.id] = record }
-      for record in saved.tasks { stored.tasks[record.id] = record }
+      for record in saved.tasks {
+        stored.tasks[record.id] = record
+        library.adopt(task: record.id) { $0.workStart = record.workStart }
+      }
     }
     let input = attempt.input as! Input
     guard !input.projects.isEmpty || !input.tasks.isEmpty else { return }

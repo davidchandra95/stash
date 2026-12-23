@@ -1,0 +1,97 @@
+import Foundation
+import StashDocument
+import StashModel
+
+/// Most settings are kept under the names and values of the current app, so a library means the same to both.
+/// The rest is this app's own.
+extension Preferences {
+  private static let own = "native"
+
+  init(_ json: JSONValue) {
+    self.init()
+    mode = json["colorMode"]?.string.flatMap { $0 == "sepia" ? .light : Mode(rawValue: $0) } ?? mode
+    accent = json["accent"]?.string.flatMap(Self.accent) ?? accent
+    isCompact = json["density"]?.string == "compact"
+    showsCounts = json["sidebarCounts"]?.bool ?? showsCounts
+    hasMotion = json["animationsEnabled"]?.bool ?? hasMotion
+
+    switch json["noteFont"]?.string {
+    case "georgia", "palatino": noteFont = .serif
+    case "sf-mono", "menlo", "monaco", "courier": noteFont = .mono
+    default: break
+    }
+    if let size = json["size"]?.int { textSize = size < 16 ? .small : size > 17 ? .large : .medium }
+    if let width = json["width"]?.int { writingWidth = width < 75 ? .narrow : width > 90 ? .wide : .normal }
+    if let spacing = json["lineSpacing"]?.double { lineSpacing = spacing < 1.55 ? .tight : spacing > 1.75 ? .airy : .normal }
+    checksSpelling = json["spellcheck"]?.bool ?? checksSpelling
+    alwaysShowsToolbar = json["showFormattingToolbar"]?.bool ?? alwaysShowsToolbar
+    isTypewriter = json["typewriterScroll"]?.bool ?? isTypewriter
+
+    noteNotebookID = json["defaultNotebookId"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+    noteStatus = json["defaultNoteStatus"]?.string.flatMap(NoteStatus.init)
+    newTasks.priority = json["defaultTaskPriority"]?.int.flatMap(Priority.init) ?? .none
+    if json["defaultTaskDateMode"]?.string == "range" { newTasks.length = json["defaultTaskDuration"]?.int ?? 60 }
+    // Null is no reminder, and nothing at all is the default.
+    if let timed = json["defaultTaskTimedReminder"] { reminders.timed = timed.int }
+    if let allDay = json["defaultTaskAllDayReminder"] { reminders.allDay = allDay.int }
+
+    let own = json[Self.own]
+    startsWithLastNote = own?["startsWithLastNote"]?.bool ?? startsWithLastNote
+    lastNoteID = own?["lastNoteId"]?.string
+    usesMarkdownShortcuts = own?["markdownShortcuts"]?.bool ?? usesMarkdownShortcuts
+    remindersSeen = own?["remindersSeen"]?.int.map { Date(milliseconds: Int64($0)) }
+    if let day = own?["firstWeekday"]?.int, day == 0 || day == 1 { calendar.firstWeekday = day }
+    if let height = own?["hourHeight"]?.int, (30...120).contains(height) { calendar.hourHeight = height }
+    calendar.showsDone = own?["showsDoneInCalendar"]?.bool ?? calendar.showsDone
+  }
+  private static func accent(_ name: String) -> Accent? {
+    switch name {
+    case "blue": .blue
+    case "purple", "indigo": .violet
+    case "teal", "green": .teal
+    case "orange", "red": .coral
+    case "pink": .pink
+    default: nil
+    }
+  }
+
+  /// Changes only what is different from what is there, so a value this app can't show stays as it is.
+  func written(over json: JSONValue) -> JSONValue {
+    let old = Preferences(json)
+    var all = json.object ?? [:], own = all[Self.own]?.object ?? [:]
+    func set<Value: Equatable>(_ key: String, _ value: KeyPath<Preferences, Value>, in object: inout [String: JSONValue], _ json: (Value) -> JSONValue) {
+      if self[keyPath: value] != old[keyPath: value] { object[key] = json(self[keyPath: value]) }
+    }
+    set("colorMode", \.mode, in: &all) { .string($0.rawValue) }
+    set("accent", \.accent, in: &all) { .string([.blue: "blue", .violet: "purple", .teal: "teal", .coral: "orange", .pink: "pink"][$0]!) }
+    set("density", \.isCompact, in: &all) { .string($0 ? "compact" : "default") }
+    set("sidebarCounts", \.showsCounts, in: &all) { .bool($0) }
+    set("animationsEnabled", \.hasMotion, in: &all) { .bool($0) }
+    set("noteFont", \.noteFont, in: &all) { .string([.sans: "system", .serif: "georgia", .mono: "sf-mono"][$0]!) }
+    set("size", \.textSize, in: &all) { .int([.small: 15, .medium: 17, .large: 19][$0]!) }
+    set("width", \.writingWidth, in: &all) { .int([.narrow: 70, .normal: 80, .wide: 100][$0]!) }
+    set("lineSpacing", \.lineSpacing, in: &all) { [.tight: .double(1.5), .normal: .double(1.6), .airy: .double(1.9)][$0]! }
+    set("spellcheck", \.checksSpelling, in: &all) { .bool($0) }
+    set("showFormattingToolbar", \.alwaysShowsToolbar, in: &all) { .bool($0) }
+    set("typewriterScroll", \.isTypewriter, in: &all) { .bool($0) }
+    set("defaultNotebookId", \.noteNotebookID, in: &all) { .string($0 ?? "") }
+    set("defaultNoteStatus", \.noteStatus, in: &all) { .string($0?.rawValue ?? "") }
+    set("defaultTaskPriority", \.newTasks.priority, in: &all) { .int($0.rawValue) }
+    if newTasks.length != old.newTasks.length {
+      all["defaultTaskDateMode"] = .string(newTasks.length == nil ? "date" : "range")
+      if let length = newTasks.length { all["defaultTaskDuration"] = .int(length) }
+    }
+    set("defaultTaskTimedReminder", \.reminders.timed, in: &all) { $0.map { .int($0) } ?? .null }
+    set("defaultTaskAllDayReminder", \.reminders.allDay, in: &all) { $0.map { .int($0) } ?? .null }
+
+    set("startsWithLastNote", \.startsWithLastNote, in: &own) { .bool($0) }
+    set("lastNoteId", \.lastNoteID, in: &own) { $0.map { .string($0) } ?? .null }
+    set("markdownShortcuts", \.usesMarkdownShortcuts, in: &own) { .bool($0) }
+    set("remindersSeen", \.remindersSeen, in: &own) { $0.map { .int(Int($0.milliseconds)) } ?? .null }
+    set("firstWeekday", \.calendar.firstWeekday, in: &own) { .int($0) }
+    set("hourHeight", \.calendar.hourHeight, in: &own) { .int($0) }
+    set("showsDoneInCalendar", \.calendar.showsDone, in: &own) { .bool($0) }
+    if !own.isEmpty { all[Self.own] = .object(own) }
+    return .object(all)
+  }
+}

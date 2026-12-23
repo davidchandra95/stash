@@ -242,16 +242,16 @@ struct NoteRow: View {
   let app: AppModel
   let note: Note
   var body: some View {
-    let notebook = app.library.notebook(of: note)
+    let notebook = app.library.notebook(of: note), isCompact = app.preferences.isCompact
     Button { app.openOrRestore(note) } label: {
       HStack(spacing: 14) {
-        Thumbnail(tint: notebook?.tint ?? .grey, seed: note.id, size: 44)
+        Thumbnail(tint: notebook?.tint ?? .grey, seed: note.id, size: isCompact ? 28 : 44)
         VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 6) {
             Text(note.displayTitle).font(.system(size: 16, weight: .semibold)).lineLimit(1)
             if note.isPinned { Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(Color.secondaryInk).accessibilityLabel("Pinned") }
           }
-          Text(note.text.isEmpty ? "No text yet" : note.text).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).lineLimit(1)
+          if !isCompact { Text(note.text.isEmpty ? "No text yet" : note.text).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).lineLimit(1) }
         }
         Spacer(minLength: 12)
         if let status = note.status { Badge(title: status.label, tint: status.tint) }
@@ -260,7 +260,7 @@ struct NoteRow: View {
           .frame(width: 88, alignment: .trailing)
       }
       .padding(.horizontal, 10)
-      .frame(height: 64)
+      .frame(height: isCompact ? 40 : 64)
     }
     .buttonStyle(RowButtonStyle(radius: 12))
     .padding(.horizontal, -10)

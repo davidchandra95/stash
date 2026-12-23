@@ -80,12 +80,12 @@ final class AppModel {
   /// The habit in the form.
   private(set) var editedHabit: Habit?
 
-  var settingsPage = SettingsPage.sync
+  var settingsPage = SettingsPage.appearance
 
   private(set) var overlay: Overlay?
   /// Counts openings, so that opening again never brings back a panel that is still fading out.
   private(set) var overlayNumber = 0
-  let quickComposer: Composer
+  @ObservationIgnored private(set) lazy var quickComposer = composer()
   private(set) var toast: Toast?
   /// Changes at midnight, so lists move on while the app stays open.
   private(set) var today = Day.today
@@ -98,11 +98,41 @@ final class AppModel {
   @ObservationIgnored private var dayChanges: AnyCancellable?
   private static let log = Logger(subsystem: "local.upnote2.native", category: "app")
 
-  init(library: Library) {
-    self.library = library
-    quickComposer = Composer(library)
+  /// What was chosen in Settings. Changing it here saves it and applies it.
+  var preferences = Preferences() {
+    didSet {
+      guard preferences != oldValue else { return }
+      storage?.preferences = preferences
+      apply(preferences, since: oldValue)
+    }
+  }
+  @ObservationIgnored private let notifier: Notifier?
+  @ObservationIgnored private(set) lazy var reminders = ReminderCenter(library, notifier) { [weak self] in self?.preferences.reminders ?? .init() }
+
+  /// Without a notifier, reminders are listed but don't notify.
+  init(library: Library, notifier: Notifier? = nil) {
+    (self.library, self.notifier) = (library, notifier)
     dayChanges = NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)
       .sink { [weak self] _ in MainActor.assumeIsolated { self?.today = .today } }
+    calendar.onOptions = { [weak self] in self?.preferences.calendar = $0 }
+  }
+  private func apply(_ new: Preferences, since old: Preferences) {
+    if new.mode != old.mode { NSApp?.appearance = new.mode.appearance }
+    if calendar.options != new.calendar { calendar.options = new.calendar }
+    if new.newTasks != old.newTasks { quickComposer.refresh() }
+    guard !new.looks(like: old) else { return }
+    Look.current.follow(new)
+    for (id, open) in openNotes {
+      open.settle()
+      let new = OpenNote(again: open)
+      connect(new)
+      if let view = focusBeforeOverlay as? NSView, view.isDescendant(of: open.view) { focusBeforeOverlay = new.view }
+      openNotes[id] = new
+    }
+  }
+  /// A new task being typed, with what Settings says about new tasks.
+  func composer(_ defaults: Composer.Defaults = .init()) -> Composer {
+    Composer(library, defaults) { [weak self] in self?.preferences.newTasks ?? .init() }
   }
 
   // MARK: Storage
@@ -112,7 +142,20 @@ final class AppModel {
     let storage = try await Storage.open(folder, in: library)
     storage.draft = { [weak self] in self?.openNotes[$0]?.draft }
     storage.onSynced = { [weak self] in self?.takeSyncedChanges() }
+    preferences = storage.preferences
     self.storage = storage
+    if preferences.startsWithLastNote, let id = preferences.lastNoteID { self.open(id) }
+    startReminders()
+  }
+  func startReminders() {
+    reminders.start { [weak self] in self?.openReminder($0) }
+  }
+  /// Shows the task of a reminder that was clicked.
+  func openReminder(_ taskID: String) {
+    NSApp?.activate()
+    window?.makeKeyAndOrderFront(nil)
+    dismissOverlay()
+    if let task = library.task(taskID) { reveal(task) } else { say("That task was deleted") }
   }
   /// Saves everything, including what was typed just now. False when something could not be saved.
   @discardableResult
@@ -216,12 +259,16 @@ final class AppModel {
     }
     noteID = id
     selectedTaskID = nil
+    preferences.lastNoteID = id
   }
   private func editor(_ id: String, _ title: String, _ content: Node) throws -> OpenNote {
     let open = try OpenNote(id: id, title: title, doc: content)
-    open.onSettle = { [weak self] in self?.save($0) }
-    open.onEdit = { [weak self] in self?.storage?.typed(in: id) }
+    connect(open)
     return open
+  }
+  private func connect(_ open: OpenNote) {
+    open.onSettle = { [weak self] in self?.save($0) }
+    open.onEdit = { [weak self, id = open.id] in self?.storage?.typed(in: id) }
   }
   func leaveNote() {
     loading?.cancel()
@@ -281,8 +328,9 @@ final class AppModel {
     let notebook: String? =
       if let noteID { library.note(noteID)?.notebookIDs.first }
       else if area == .notes, case .notebook(let id) = scope { id }
-      else { nil }
+      else { library.notebook(preferences.noteNotebookID)?.id }
     let note = library.addNote(titled: title, in: notebook)
+    if let status = preferences.noteStatus { library.updateNote(note.id) { $0.status = status } }
     open(note.id, inNewTab: noteID != nil)
     if title.isEmpty { self.note?.focusesTitle = true }
   }

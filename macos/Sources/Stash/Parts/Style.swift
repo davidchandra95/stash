@@ -18,7 +18,8 @@ extension Color {
   static let raisedLine = Color(nsColor: .adaptive(0xdcdce0, 0x3a3a40))
   /// The chosen one of some tabs.
   static let thumb = Color(nsColor: .adaptive(0xffffff, 0x404046))
-  static let accent = Color(nsColor: Theme.accent)
+  /// Read while drawing a view, so that it follows the setting.
+  static var accent: Color { Color(nsColor: Theme.accent) }
   static let late = Color(nsColor: .adaptive(0xc32414, 0xff8f7d))
 
   init(hex: UInt32) {
@@ -274,6 +275,11 @@ struct Flow: Layout {
   }
 }
 
+extension EnvironmentValues {
+  /// Whether headings and tabs say how much is in them.
+  @Entry var showsCounts = true
+}
+
 struct PageTitle: View {
   let title: String
   init(_ title: String) { self.title = title }
@@ -284,10 +290,11 @@ struct PageTitle: View {
 struct SectionHeading: View {
   let title: String
   var count: Int?
+  @Environment(\.showsCounts) private var showsCounts
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 9) {
       Text(title).font(.system(size: 19, weight: .bold))
-      if let count { Text("\(count)").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit() }
+      if showsCounts, let count { Text("\(count)").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit() }
     }
     .accessibilityElement(children: .combine)
     .accessibilityAddTraits(.isHeader)

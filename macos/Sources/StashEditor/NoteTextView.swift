@@ -11,7 +11,8 @@ public final class NoteTextView: BlockTextView {
 
   public let titleField = TitleField()
   private var topInset: CGFloat = 0
-  private let bottomInset: CGFloat = 220
+  /// Room below the last line: to click in, and for it to get to the middle of a typewriter.
+  private var bottomInset: CGFloat { Look.current.isTypewriter ? 600 : 220 }
   private static let log = Logger(subsystem: "local.upnote2.native", category: "editor")
 
   override var root: NoteTextView { self }
@@ -22,6 +23,7 @@ public final class NoteTextView: BlockTextView {
   private let imageFrame = ImageFrame()
 
   public init(_ editor: NoteEditor) {
+    editor.usesShortcuts = Look.current.usesShortcuts
     super.init(editor, Projection(editor.state.doc))
     isVerticallyResizable = true
     autoresizingMask = [.width]
@@ -41,9 +43,16 @@ public final class NoteTextView: BlockTextView {
     let changed = projection.container !== editor.state.doc
     if changed { show(editor.state.doc) }
     showSelection()
-    if changed { active.scrollRangeToVisible(active.selectedRange()) }
+    if changed { showCursor() }
   }
 
+  private func showCursor() {
+    let view = active
+    view.scrollRangeToVisible(view.selectedRange())
+    guard Look.current.isTypewriter, window?.firstResponder === view, let clip = enclosingScrollView?.contentView, let line = view.cursorLine else { return }
+    let y = convert(line, from: view).midY - clip.bounds.height / 2
+    scroll(NSPoint(x: clip.bounds.minX, y: max(0, y.rounded())))
+  }
   /// Changes the selection without showing it yet.
   func select(_ selection: Selection) {
     guard selection != editor.state.selection else { return }

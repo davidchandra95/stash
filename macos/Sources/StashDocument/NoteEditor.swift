@@ -4,6 +4,8 @@ import Foundation
 public final class NoteEditor {
   public private(set) var state: EditorState
   private var history = History()
+  /// Whether typing Markdown formats the note.
+  public var usesShortcuts = true
   /// The shortcut just applied. Backspace right after it brings the typed characters back.
   private var lastShortcut: (edit: Transaction, from: Int, to: Int, text: String)?
   /// Called after each change with the edits that were applied, in order.
@@ -70,6 +72,7 @@ public final class NoteEditor {
     return try perform(at: time) { try $0.press(key) }
   }
   private func applyShortcut(_ text: String, _ from: Int, _ to: Int, at time: Date) throws -> Bool {
+    guard usesShortcuts else { return false }
     let edit = state.transaction
     do {
       guard try edit.applyShortcut(from, to, typing: text) else { return false }

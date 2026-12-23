@@ -16,7 +16,7 @@ struct NoteWorkspace: View {
           SideList(app: app).frame(width: 280)
           Divider().overlay(Color.line)
         }
-        NoteScreen(note: note)
+        NoteScreen(note: note, keepsToolbar: app.preferences.alwaysShowsToolbar)
       }
     }
   }

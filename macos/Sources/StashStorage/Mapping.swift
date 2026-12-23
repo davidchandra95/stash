@@ -71,6 +71,7 @@ extension TaskItem {
     isStarted = record.status == "doing"
     completed = record.status == "done" ? Date(milliseconds: record.completedAt ?? record.created) : nil
     schedule = record.shown.schedule
+    (reminders, workStart) = (record.reminders, record.workStart)
   }
 }
 extension TaskRecord {
@@ -84,6 +85,7 @@ extension TaskRecord {
     if steps != stored?.checklist ?? [] { checklist = steps }
     status = task.isDone ? "done" : task.isStarted ? "doing" : "todo"
     sort = task.sort ?? sort
+    reminders = task.reminders
     deletedAt = nil
     // A date without room for its rule keeps the rule until one of them is changed.
     if stored?.shown.schedule != task.schedule { set(task.schedule) }
@@ -112,6 +114,14 @@ extension TaskRecord {
       let first = Date(milliseconds: start), last = Date(milliseconds: end)
       if isShort { return (StashModel.Schedule(Day(first), Clock(first), to: Clock(last), repeats: rule), true) }
       return (StashModel.Schedule(Day(Date(milliseconds: end - 1)), repeats: rule), false)
+    }
+  }
+  /// When work on it starts, where `shown` leaves that out.
+  var workStart: Date? {
+    guard !shown.fits else { return nil }
+    switch schedule {
+    case .point(let start, _), .range(let start, _, _): return Date(milliseconds: start)
+    default: return nil
     }
   }
   private var hasLinkedSchedule: Bool { schedule != nil && (dueLinked || dueDate == nil) }

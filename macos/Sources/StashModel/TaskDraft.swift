@@ -18,11 +18,15 @@ public struct TaskDraft: Equatable {
   public private(set) var repeats: TaskRepeat?
   public private(set) var priority = Priority.none
   public private(set) var tags: [String] = []
+  /// Nil is the usual ones.
+  public var reminders: [Int]?
 
   public let today: Day
   /// Used when the text names no date or priority.
   private var defaultDue: Day?
   private var defaultPriority: Priority
+  /// In minutes, for a time that was typed without an end.
+  private var defaultLength: Int?
   /// Set in a menu. Words typed later win over them.
   private var pickedDue: Day?
   private var pickedTime: Clock?
@@ -33,8 +37,8 @@ public struct TaskDraft: Equatable {
   /// Words that should stay plain text.
   private var dismissed: [(range: NSRange, text: String)] = []
 
-  public init(due: Day? = nil, priority: Priority = .none, projectID: String? = nil, today: Day = .today) {
-    (defaultDue, defaultPriority, self.projectID, self.today) = (due, priority, projectID, today)
+  public init(due: Day? = nil, priority: Priority = .none, length: Int? = nil, projectID: String? = nil, today: Day = .today) {
+    (defaultDue, defaultPriority, defaultLength, self.projectID, self.today) = (due, priority, length, projectID, today)
     read()
   }
   /// To change a task. What its title says stays plain text, whatever it looks like.
@@ -43,7 +47,7 @@ public struct TaskDraft: Equatable {
     (text, details, projectID) = (task.title.replacingOccurrences(of: "\n", with: " "), task.details, task.projectID)
     (pickedDue, pickedTime, pickedEnd) = (task.due, task.time, task.endTime)
     pickedRepeat = task.repeats
-    (pickedPriority, pickedTags) = (task.priority, task.tags)
+    (pickedPriority, pickedTags, reminders) = (task.priority, task.tags, task.reminders)
     read()
     // Dismissing one date can reveal another.
     for _ in 0..<50 {
@@ -54,6 +58,7 @@ public struct TaskDraft: Equatable {
   public static func == (a: TaskDraft, b: TaskDraft) -> Bool {
     a.text == b.text && a.details == b.details && a.projectID == b.projectID && a.words == b.words && a.due == b.due
       && a.time == b.time && a.endTime == b.endTime && a.repeats == b.repeats && a.priority == b.priority && a.tags == b.tags
+      && a.reminders == b.reminders
   }
 
   public var title: String { SmartInput.title(text, without: words.map(\.range)) }
@@ -113,7 +118,7 @@ public struct TaskDraft: Equatable {
     task.details = details.trimmingCharacters(in: .whitespacesAndNewlines)
     task.projectID = projectID
     task.schedule = schedule
-    (task.priority, task.tags) = (priority, tags)
+    (task.priority, task.tags, task.reminders) = (priority, tags, reminders)
   }
 
   private mutating func remove(_ kinds: [Kind]) {
@@ -142,7 +147,7 @@ public struct TaskDraft: Equatable {
 
     due = date?.value ?? pickedDue ?? defaultDue ?? (clock == nil ? nil : today)
     time = clock?.value.start ?? (due == nil ? nil : pickedTime)
-    endTime = clock == nil ? (time == nil ? nil : pickedEnd) : clock!.value.end
+    endTime = clock.map { $0.value.end ?? $0.value.start.adding(minutes: defaultLength) } ?? (time == nil ? nil : pickedEnd)
     repeats = due == nil ? nil : pickedRepeat
     priority = level?.value ?? pickedPriority ?? defaultPriority
     tags = (pickedTags + foundTags.map(\.value)).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }

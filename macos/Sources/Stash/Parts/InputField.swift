@@ -33,6 +33,7 @@ struct InputField: NSViewRepresentable {
   func updateNSView(_ scroll: LineScroll, context: Context) {
     let view = scroll.line
     view.owner = self
+    (view.insertionPointColor, view.selectedTextAttributes) = (Theme.accent, [.backgroundColor: Theme.selection])
     // Text that is still being composed belongs to the input method.
     if view.string != text, !view.hasMarkedText() { view.replaceAll(text) }
     if let position = cursor.wrappedValue {

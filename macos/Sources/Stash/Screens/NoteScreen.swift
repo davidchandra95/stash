@@ -5,11 +5,19 @@ import SwiftUI
 /// The page of a note with its floating toolbar.
 struct NoteScreen: View {
   let note: OpenNote
+  /// Otherwise it fades while typing.
+  var keepsToolbar = false
+  @State private var isAtToolbar = false
 
   var body: some View {
     NoteScrollView(note: note)
       .id(ObjectIdentifier(note))
-      .overlay(alignment: .bottom) { Dock(note: note).padding(.bottom, 22) }
+      .overlay(alignment: .bottom) {
+        Dock(note: note).padding(.bottom, 22)
+          .opacity(note.isTyping && !keepsToolbar && !isAtToolbar ? 0.14 : 1)
+          .animation(.easeOut(duration: 0.3), value: note.isTyping)
+          .onHover { isAtToolbar = $0 }
+      }
       .overlay(alignment: .top) {
         if let error = note.error {
           HStack(spacing: 12) {

@@ -50,3 +50,9 @@ The system keeps what is pending, so Stash stores no delivery state. Identifiers
 Only the soonest 64 reminders are pending at once, the macOS limit, minus current snoozes. Later ones are scheduled as Stash runs, so someone with more than 64 upcoming reminders who doesn't open the app will miss the later ones. Chosen offsets sync with their task, and each device schedules its own notifications, so a synced task reminds on every device where notifications are allowed. Snoozes and the Recent reminders dot stay on the device. A conflict copy has reminders off, so a conflict can't remind twice. Editing a display zone moves date-only reminders the next time the app syncs.
 
 macOS requires a real `.app` bundle. `tauri dev` runs a bare binary, where the notification center would crash the process, so it reports Not available.
+
+### Native macOS app
+
+`macos/Sources/StashModel/Reminders.swift` holds the same rules and identifiers, and `macos/Sources/Stash/ReminderCenter.swift` matches macOS to them. The bell in the top bar replaces the list of recent reminders and also shows what is still to come today. Settings are under Settings › Notifications.
+
+macOS refuses notifications from an app in a temporary folder such as `/private/tmp`, without asking. The app then says so and stays Off. The native app has its own app ID, so it needs its own permission, and it reminds separately from the current app: with both signed in to the same account and allowed, each task reminds twice on that Mac.

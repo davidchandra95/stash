@@ -36,7 +36,7 @@ struct TaskRow: View {
       Button { app.selectTask(task.id) } label: {
         Text(task.title).font(.system(size: 15, weight: .medium)).strikethrough(task.isDone).lineLimit(1)
           .foregroundStyle(task.isDone ? Color.secondaryInk : .ink)
-          .frame(minWidth: 60, maxWidth: .infinity, minHeight: 48, alignment: .leading)
+          .frame(minWidth: 60, maxWidth: .infinity, minHeight: app.preferences.isCompact ? 38 : 48, alignment: .leading)
           .contentShape(.rect)
       }
       .buttonStyle(.plain)
