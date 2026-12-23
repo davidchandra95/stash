@@ -44,8 +44,8 @@ private struct NoteBar: View {
   var body: some View {
     let notebook = app.library.notebook(of: note)
     HStack(spacing: 6) {
-      IconButton(title: app.previousNote.map { "Back to “\($0.displayTitle)” (⌘[)" } ?? "Back (⌘[)", symbol: "chevron.left") { app.goBack() }
-      IconButton(title: app.showsNoteList ? "Hide note list (⌘\\)" : "Show note list (⌘\\)", symbol: "sidebar.left", isOn: app.showsNoteList) {
+      IconButton(title: app.previousNote.map { "Back to “\($0.displayTitle)” (⌘[)" } ?? "Back (⌘[)", symbol: "arrow-left") { app.goBack() }
+      IconButton(title: app.showsNoteList ? "Hide note list (⌘\\)" : "Show note list (⌘\\)", symbol: "panel-left", isOn: app.showsNoteList) {
         app.showsNoteList.toggle()
       }
       Menu { NotebookItems(app: app, note: note) } label: {
@@ -66,10 +66,10 @@ private struct NoteBar: View {
       IconButton(title: note.isPinned ? "Unpin" : "Pin", symbol: note.isPinned ? "pin.fill" : "pin") {
         app.library.updateNote(note.id) { $0.isPinned.toggle() }
       }
-      IconButton(title: "About this note (⌥⌘I)", symbol: "info.circle", isOn: app.notePane == .info) { app.toggle(.info) }
-      IconButton(title: "Focus mode (⌘.)", symbol: "arrow.up.left.and.arrow.down.right") { app.isFocusMode = true }
+      IconButton(title: "About this note (⌥⌘I)", symbol: "info", isOn: app.notePane == .info) { app.toggle(.info) }
+      IconButton(title: "Focus mode (⌘.)", symbol: "maximize-2") { app.isFocusMode = true }
       Menu { NoteItems(app: app, note: note, isOpen: true) } label: {
-        Image(systemName: "ellipsis").font(.system(size: 15, weight: .medium)).frame(width: 36, height: 36).contentShape(.rect)
+        Icon("ellipsis").frame(width: 36, height: 36).contentShape(.rect)
       }
       .quietMenu().accessibilityLabel("More")
     }
@@ -89,7 +89,10 @@ private struct TabRow: View {
           Hoverable { isHovered in
             HStack(spacing: 4) {
               Button { app.open(id) } label: {
-                Text(title).font(.system(size: 13, weight: isOn ? .semibold : .medium)).lineLimit(1)
+                HStack(spacing: 8) {
+                  Thumbnail(tint: app.library.note(id).map(app.tint) ?? .grey, seed: id, size: 18)
+                  Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                }
                   .foregroundStyle(isOn ? Color.ink : .secondaryInk)
                   .frame(maxWidth: 180, maxHeight: .infinity, alignment: .leading)
                   .contentShape(.rect)
@@ -97,16 +100,16 @@ private struct TabRow: View {
               .buttonStyle(.plain)
               .accessibilityAddTraits(isOn ? .isSelected : [])
               Button { app.closeTab(id) } label: {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.secondaryInk)
+                Icon("x", size: 13, stroke: 2.5).foregroundStyle(Color.secondaryInk)
                   .frame(width: 20, height: 20).contentShape(.rect)
               }
               .buttonStyle(.plain)
               .opacity(isOn || isHovered ? 1 : 0)
               .accessibilityLabel("Close \(title)")
             }
-            .padding(.leading, 12).padding(.trailing, 5)
-            .frame(height: 32)
-            .background(isOn ? Color.strongFill : isHovered ? .fill : .clear, in: .rect(cornerRadius: 9))
+            .padding(.leading, 8).padding(.trailing, 5)
+            .frame(height: 34)
+            .background(isOn ? Color.strongFill : isHovered ? .strongFill : .fill, in: .rect(cornerRadius: 10))
           }
           .fixedSize()
         }
@@ -151,7 +154,7 @@ private struct SideList: View {
       HStack {
         Text(app.title(of: scope)).font(.system(size: 17, weight: .bold)).lineLimit(1)
         Spacer()
-        IconButton(title: "New note (⌘N)", symbol: "square.and.pencil") { app.newNote() }
+        IconButton(title: "New note (⌘N)", symbol: "plus") { app.newNote() }
       }
       .padding(.leading, 22).padding(.trailing, 10)
       .frame(height: 52)

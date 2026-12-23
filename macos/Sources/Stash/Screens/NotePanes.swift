@@ -45,7 +45,7 @@ struct InfoPane: View {
         section("Tasks") {
           ForEach(tasks) { task in
             PaneRow(action: { app.reveal(task) }) {
-              Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle").foregroundStyle(Color.secondaryInk)
+              Icon(task.isDone ? "circle-check" : "circle").foregroundStyle(Color.secondaryInk)
               Text(task.title).font(.system(size: 15)).lineLimit(1)
             }
           }
@@ -183,8 +183,8 @@ struct BesidePane: View {
           Text(entry.displayTitle).font(.system(size: 15, weight: .semibold)).lineLimit(1)
         }
         Spacer(minLength: 0)
-        IconButton(title: "Open on its own", symbol: "arrow.up.left.and.arrow.down.right") { app.open(note.id) }
-        IconButton(title: "Close", symbol: "xmark") { app.notePane = nil }
+        IconButton(title: "Open on its own", symbol: "maximize-2") { app.open(note.id) }
+        IconButton(title: "Close", symbol: "x") { app.notePane = nil }
       }
       .padding(.leading, 18).padding(.trailing, 10)
       .frame(height: 48)
@@ -209,7 +209,7 @@ private struct PaneFrame<Content: View>: View {
       HStack {
         Text(title).font(.system(size: 17, weight: .bold)).accessibilityAddTraits(.isHeader)
         Spacer()
-        IconButton(title: "Close", symbol: "xmark", action: close)
+        IconButton(title: "Close", symbol: "x", action: close)
       }
       .padding(.leading, 18).padding(.trailing, 10)
       .frame(height: 52)

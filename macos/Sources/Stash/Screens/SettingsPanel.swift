@@ -8,12 +8,12 @@ enum SettingsPage: String, CaseIterable, Identifiable {
   var title: String { rawValue.capitalized }
   var symbol: String {
     switch self {
-    case .appearance: "paintpalette"
-    case .writing: "textformat"
-    case .defaults: "doc.text"
+    case .appearance: "palette"
+    case .writing: "type"
+    case .defaults: "file-text"
     case .notifications: "bell"
-    case .calendar: "calendar"
-    case .sync: "arrow.triangle.2.circlepath"
+    case .calendar: "calendar-days"
+    case .sync: "refresh-cw"
     case .shortcuts: "keyboard"
     }
   }
@@ -37,7 +37,7 @@ struct SettingsPanel: View {
         HStack {
           Text(words.isEmpty ? app.settingsPage.title : "Results").font(.system(size: 22, weight: .bold)).accessibilityAddTraits(.isHeader)
           Spacer()
-          IconButton(title: "Close", symbol: "xmark") { app.dismissOverlay() }.keyboardShortcut(.cancelAction)
+          IconButton(title: "Close", symbol: "x") { app.dismissOverlay() }.keyboardShortcut(.cancelAction)
         }
         .padding(.leading, 28).padding(.trailing, 18).padding(.top, 16).padding(.bottom, 6)
         ScrollView {
@@ -87,7 +87,7 @@ struct SettingsPanel: View {
         Button { (app.settingsPage, query) = (page, "") } label: {
           Hoverable { isHovered in
             HStack(spacing: 10) {
-              Image(systemName: page.symbol).font(.system(size: 14, weight: .medium)).frame(width: 18)
+              Icon(page.symbol, size: 17).frame(width: 18)
               Text(page.title).font(.system(size: 15, weight: .medium))
               Spacer(minLength: 0)
             }
@@ -169,13 +169,13 @@ private struct SyncMessages: View {
   let sync: SyncState
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      if let problem = sync.problem { message(problem, "exclamationmark.circle.fill", .late) }
-      ForEach(Array(sync.warnings.enumerated()), id: \.offset) { message($1, "exclamationmark.triangle.fill", Color(hex: 0xc77700)) }
+      if let problem = sync.problem { message(problem, "circle-alert", .late) }
+      ForEach(Array(sync.warnings.enumerated()), id: \.offset) { message($1, "triangle-alert", Color(hex: 0xc77700)) }
     }
   }
   private func message(_ text: String, _ symbol: String, _ color: Color) -> some View {
     HStack(alignment: .firstTextBaseline, spacing: 8) {
-      Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(color).accessibilityHidden(true)
+      Icon(symbol, size: 16).foregroundStyle(color).accessibilityHidden(true)
       Text(text).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
       Spacer(minLength: 0)
     }
@@ -189,8 +189,7 @@ struct SyncButton: View {
   @State private var isOpen = false
   var body: some View {
     let sync = storage.sync
-    IconButton(title: sync.summary(), symbol: "arrow.triangle.2.circlepath", isOn: isOpen) { isOpen.toggle() }
-      .symbolEffect(.rotate, options: .repeat(.continuous), isActive: sync.isRunning)
+    IconButton(title: sync.summary(), symbol: "refresh-cw", isOn: isOpen, isTurning: sync.isRunning) { isOpen.toggle() }
       .overlay(alignment: .topTrailing) {
         if sync.problem != nil { Circle().fill(Color.late).frame(width: 8, height: 8).padding(6).allowsHitTesting(false).accessibilityHidden(true) }
       }
@@ -220,12 +219,12 @@ struct SyncPopover: View {
         }
         row("Automatic") { AutomaticSwitch(storage: storage) }
         if state.problem != nil || !state.warnings.isEmpty { SyncMessages(sync: state).padding(.horizontal, 10).padding(.vertical, 6) }
-        item("Sync now", "arrow.triangle.2.circlepath", sync).disabled(state.isRunning).opacity(state.isRunning ? 0.4 : 1)
-        item("Sync settings", "gearshape", showSettings)
+        item("Sync now", "refresh-cw", sync).disabled(state.isRunning).opacity(state.isRunning ? 0.4 : 1)
+        item("Sync settings", "settings-2", showSettings)
       } else {
         Text("Keep your notes, tasks and habits the same on your devices, with a server of your own.").settingsNote()
           .padding(.horizontal, 10).padding(.bottom, 10)
-        item("Set up sync", "arrow.triangle.2.circlepath", showSettings)
+        item("Set up sync", "refresh-cw", showSettings)
       }
     }
     .foregroundStyle(Color.ink)
@@ -245,7 +244,7 @@ struct SyncPopover: View {
   private func item(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
     Button(action: action) {
       HStack(spacing: 10) {
-        Image(systemName: symbol).font(.system(size: 14, weight: .medium)).frame(width: 18)
+        Icon(symbol, size: 17).frame(width: 18)
         Text(title).font(.system(size: 15))
         Spacer(minLength: 0)
       }
@@ -348,7 +347,7 @@ private struct SignInForm: View {
         .textFieldStyle(.plain).font(.system(size: 15)).focused($focus, equals: field).disabled(isBusy)
         .padding(.horizontal, 10).frame(height: 38)
         .background(Color.raisedFill, in: .rect(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(focus == field ? Color.accent : .clear, lineWidth: 1.5))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(focus == field ? Color.ink : .clear, lineWidth: 2))
         .contentShape(.rect).onTapGesture { focus = field }
     }
     .frame(maxWidth: 470)

@@ -50,9 +50,9 @@ private struct Dock: View {
       }
       Rectangle().fill(.white.opacity(0.2)).frame(width: 1, height: 20).padding(.horizontal, 5)
       DockMenu(title: "Insert", symbol: "plus") { InsertItems(note: note) }
-      if note.isInTable { DockMenu(title: "Table", symbol: "tablecells") { TableItems(note: note) } }
-      DockButton(title: "Undo", symbol: "arrow.uturn.backward") { note.view.undo(nil) }.disabled(!note.canUndo)
-      DockButton(title: "Redo", symbol: "arrow.uturn.forward") { note.view.redo(nil) }.disabled(!note.canRedo)
+      if note.isInTable { DockMenu(title: "Table", symbol: "table") { TableItems(note: note) } }
+      DockButton(title: "Undo", symbol: "undo-2") { note.view.undo(nil) }.disabled(!note.canUndo)
+      DockButton(title: "Redo", symbol: "redo-2") { note.view.redo(nil) }.disabled(!note.canRedo)
     }
     .padding(5)
     .background(Color(nsColor: .adaptive(0x0c0c0d, 0x2d2d31)), in: .capsule)
@@ -72,8 +72,7 @@ private struct DockMenu<Items: View>: View {
     Menu {
       items
     } label: {
-      Image(systemName: symbol)
-        .font(.system(size: 15, weight: .semibold))
+      Icon(symbol)
         .foregroundStyle(.white)
         .frame(width: 40, height: 36)
         .background(.white.opacity(isHovered ? 0.15 : 0), in: .capsule)
@@ -93,10 +92,10 @@ private struct DockMenu<Items: View>: View {
 struct InsertItems: View {
   let note: OpenNote
   var body: some View {
-    Button("Table", systemImage: "tablecells") { note.insertTable() }
-    Button("Image…", systemImage: "photo") { note.chooseImages() }
-    Button("Divider", systemImage: "minus") { note.insertDivider() }
-    Button("Link to a Note…", systemImage: "link") { note.startLink() }
+    Button("Table", icon: "table") { note.insertTable() }
+    Button("Image…", icon: "image") { note.chooseImages() }
+    Button("Divider", icon: "minus") { note.insertDivider() }
+    Button("Link to a Note…", icon: "link") { note.startLink() }
   }
 }
 
@@ -128,8 +127,7 @@ private struct DockButton: View {
 
   var body: some View {
     Button(action: action) {
-      Image(systemName: symbol)
-        .font(.system(size: 15, weight: .semibold))
+      Icon(symbol)
         .foregroundStyle(isOn ? .black : .white.opacity(isEnabled ? 1 : 0.35))
         .frame(width: 40, height: 36)
         .background(isOn ? .white : .white.opacity(isHovered && isEnabled ? 0.15 : 0), in: .capsule)

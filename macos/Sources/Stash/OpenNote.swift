@@ -19,11 +19,11 @@ enum BlockFormat: String, CaseIterable, Identifiable {
   }
   var symbol: String {
     switch self {
-    case .heading: "textformat.size.larger"
-    case .bullet: "list.bullet"
-    case .number: "list.number"
-    case .task: "checklist"
-    case .quote: "text.quote"
+    case .heading: "heading-2"
+    case .bullet: "list"
+    case .number: "list-ordered"
+    case .task: "list-checks"
+    case .quote: "quote"
     }
   }
 }

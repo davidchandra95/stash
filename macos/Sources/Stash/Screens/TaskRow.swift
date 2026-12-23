@@ -7,7 +7,7 @@ struct TaskRow: View {
   let task: TaskItem
   var showsDate = false
   var showsProject = true
-  /// In a narrow column a row leaves out the steps, tags and most buttons.
+  /// In a narrow column a row leaves out the subtasks, tags and most buttons.
   var isCompact = false
   /// Set where tasks can be put in order.
   var drag: TaskDrag?
@@ -106,7 +106,7 @@ struct TaskRow: View {
       Button { app.editTask(task.id) } label: { RowSymbol("pencil") }
         .buttonStyle(.plain).help("Edit task (⌘E)").accessibilityLabel("Edit task")
       if !isCompact {
-        Button { choice = .dateButton } label: { RowSymbol("calendar") }
+        Button { choice = .dateButton } label: { RowSymbol("calendar-days") }
           .buttonStyle(.plain).help("Set date").accessibilityLabel("Set date")
           .popover(isPresented: isChoosing(.dateButton), arrowEdge: .bottom) { schedule }
         Menu { PriorityItems { app.setPriority($0, of: task.id) } } label: { RowSymbol("flag") }
@@ -119,13 +119,13 @@ struct TaskRow: View {
     HStack(spacing: 0) {
       if !isCompact, !task.steps.isEmpty {
         Text("\(task.steps.count(where: \.isDone))/\(task.steps.count)").foregroundStyle(Color.secondaryInk).padding(.horizontal, 6)
-          .accessibilityLabel("\(task.steps.count(where: \.isDone)) of \(task.steps.count) steps done")
+          .accessibilityLabel("\(task.steps.count(where: \.isDone)) of \(task.steps.count) subtasks done")
       }
       if when != nil || task.repeats != nil {
         Button { choice = .date } label: {
           Property {
             HStack(spacing: 5) {
-              if task.repeats != nil { Image(systemName: "repeat").font(.system(size: 11, weight: .semibold)) }
+              if task.repeats != nil { Icon("repeat", size: 14) }
               if let when { Text(when).lineLimit(1) }
             }
             .foregroundStyle(task.isOverdue(app.today) ? Color.late : .secondaryInk)
@@ -168,7 +168,7 @@ private struct RowSymbol: View {
   init(_ name: String) { self.name = name }
   var body: some View {
     Hoverable { isHovered in
-      Image(systemName: name).font(.system(size: 14, weight: .medium))
+      Icon(name, size: 17)
         .foregroundStyle(isHovered ? Color.ink : .secondaryInk)
         .frame(width: 30, height: 30)
         .background(isHovered ? Color.strongFill : .clear, in: .rect(cornerRadius: 8))
@@ -192,7 +192,7 @@ struct ProjectChoices: View {
   let library: Library
   let choose: (String?) -> Void
   var body: some View {
-    Button("Inbox", systemImage: "tray") { choose(nil) }
+    Button("Inbox", icon: "inbox") { choose(nil) }
     Divider()
     ForEach(library.projects) { project in Button(project.name) { choose(project.id) } }
   }
@@ -205,7 +205,7 @@ private struct TaskEditor: View {
 
   var body: some View {
     ComposerBox(
-      composer: composer, library: app.library, placeholder: "Task name", action: ("Save", "checkmark"),
+      composer: composer, library: app.library, placeholder: "Task name", action: ("Save", "check"),
       submit: { if !composer.draft.isEmpty { app.finishEdit() } }, cancel: cancel
     )
     .background { ComposerFrame() }

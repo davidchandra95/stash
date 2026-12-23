@@ -46,15 +46,15 @@ struct FindBar: View {
   var body: some View {
     VStack(alignment: .trailing, spacing: 0) {
       HStack(spacing: 2) {
-        IconButton(title: finder.replaces ? "Hide replace" : "Replace (⌥⌘F)", symbol: finder.replaces ? "chevron.down" : "chevron.right") {
+        IconButton(title: finder.replaces ? "Hide replace" : "Replace (⌥⌘F)", symbol: finder.replaces ? "chevron-down" : "chevron-right") {
           finder.replaces.toggle()
         }
         field($finder.query, "Find in note", takesFocus: true, cursor: $cursor) { finder.move(NSEvent.modifierFlags.contains(.shift) ? -1 : 1) }
         Text(finder.status).font(.system(size: 13)).monospacedDigit().foregroundStyle(Color.secondaryInk).frame(width: 74, alignment: .trailing)
           .padding(.trailing, 4)
-        IconButton(title: "Previous match (⇧⌘G)", symbol: "chevron.up") { finder.move(-1) }.disabled(finder.count == 0)
-        IconButton(title: "Next match (⌘G)", symbol: "chevron.down") { finder.move(1) }.disabled(finder.count == 0)
-        IconButton(title: "Close find (Esc)", symbol: "xmark") { note.endFind() }
+        IconButton(title: "Previous match (⇧⌘G)", symbol: "chevron-up") { finder.move(-1) }.disabled(finder.count == 0)
+        IconButton(title: "Next match (⌘G)", symbol: "chevron-down") { finder.move(1) }.disabled(finder.count == 0)
+        IconButton(title: "Close find (Esc)", symbol: "x") { note.endFind() }
       }
       if finder.replaces {
         HStack(spacing: 6) {

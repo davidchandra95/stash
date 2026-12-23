@@ -105,17 +105,17 @@ private struct AskBox: View {
     guard !query.isEmpty else { return [] }
     var draft = TaskDraft(priority: app.preferences.newTasks.priority, length: app.preferences.newTasks.length, today: app.today)
     draft.setText(query)
-    let task = Choice(id: "task", title: draft.title, detail: "Add task, \(draft.when ?? "Inbox")", symbol: "checkmark.circle") {
+    let task = Choice(id: "task", title: draft.title, detail: "Add task, \(draft.when ?? "Inbox")", symbol: "circle-check") {
       app.add(draft.task())
     }
-    let note = Choice(id: "note", title: query, detail: "Write a note", symbol: "square.and.pencil") {
+    let note = Choice(id: "note", title: query, detail: "Write a note", symbol: "notebook-pen") {
       app.newNote(titled: query)
     }
     // Words like "tomorrow" or "p1" mean it is a task.
     let isTask = draft.words.contains { $0.kind != .tag }
     return (isTask ? [task, note] : [note, task])
       + app.library.search(query, limit: 4).notes.map { found in
-        Choice(id: found.id, title: found.displayTitle, detail: "Open note", symbol: "doc.text") { app.open(found.id) }
+        Choice(id: found.id, title: found.displayTitle, detail: "Open note", symbol: "file-text") { app.open(found.id) }
       }
   }
 
@@ -135,22 +135,20 @@ private struct AskBox: View {
         return true
       }
       Button { run(choices) } label: {
-        Image(systemName: "arrow.right")
-          .font(.system(size: 16, weight: .bold))
+        Icon("arrow-right")
           .foregroundStyle(Color.paper)
           .frame(width: 46, height: 46)
           .background(Color.ink, in: .rect(cornerRadius: 13))
       }
       .buttonStyle(.plain)
-      .disabled(choices.isEmpty)
       .help("Continue")
       .accessibilityLabel("Continue")
     }
     .padding(.leading, 20)
     .padding(.trailing, 8)
     .frame(height: 62)
-    .background(Color.fill, in: .rect(cornerRadius: 18))
-    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(isFocused ? Color.ink : .clear, lineWidth: 1.5))
+    .background(isFocused ? Color.raised : .fill, in: .rect(cornerRadius: 18))
+    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(isFocused ? Color.ink : .clear, lineWidth: 2))
     .overlay(alignment: .top) {
       if isFocused, !choices.isEmpty { list(choices).offset(y: 70) }
     }
@@ -161,7 +159,7 @@ private struct AskBox: View {
       ForEach(Array(choices.enumerated()), id: \.element.id) { index, choice in
         Button { run(choices, index) } label: {
           HStack(spacing: 12) {
-            Image(systemName: choice.symbol).foregroundStyle(Color.secondaryInk).frame(width: 20)
+            Icon(choice.symbol).foregroundStyle(Color.secondaryInk).frame(width: 20)
             Text(choice.title).fontWeight(.medium).lineLimit(1)
             Spacer()
             Text(choice.detail).foregroundStyle(Color.secondaryInk).fixedSize()
@@ -199,7 +197,7 @@ private struct QuickAccess: View {
                 Text(note.displayTitle)
               }
             }
-            .buttonStyle(PillStyle())
+            .buttonStyle(PillStyle(leading: 6))
             .focusable(false)
           }
         }

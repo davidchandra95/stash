@@ -31,7 +31,7 @@ struct ActivityView: View {
   private func number(_ value: String, _ label: String, isLit: Bool = false) -> some View {
     VStack(alignment: .leading, spacing: 2) {
       HStack(spacing: 7) {
-        if isLit { Image(systemName: "flame.fill").font(.system(size: 21)).foregroundStyle(Tint.coral.waves[0]) }
+        if isLit { Icon("flame").foregroundStyle(Tint.coral.waves[0]) }
         Text(value).font(.system(size: 28, weight: .heavy)).tracking(-0.6).monospacedDigit().lineLimit(1)
       }
       Text(label).font(.system(size: 14)).foregroundStyle(Color.secondaryInk)
@@ -152,7 +152,7 @@ private struct ActivityMap: View {
       let square = CGRect(x: Self.labels + CGFloat(index / 7) * step, y: Self.months + CGFloat(index % 7) * step, width: step - Self.gap, height: step - Self.gap)
       context.fill(Path(roundedRect: square, cornerRadius: step * 0.22), with: .color(Self.color(level)))
       if let pointed, grid.first.days(until: pointed) == index {
-        context.stroke(Path(roundedRect: square.insetBy(dx: -1, dy: -1), cornerRadius: step * 0.26), with: .color(.ink), lineWidth: 1.5)
+        context.stroke(Path(roundedRect: square.insetBy(dx: -1, dy: -1), cornerRadius: step * 0.26), with: .color(.ink), lineWidth: 2)
       }
     }
   }

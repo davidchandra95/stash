@@ -974,6 +974,19 @@ Use the shared color tokens.
   the sides and put the calendar draft actions next to the fields. Keep the task input, chips
   and submit action in view.
 
+## Native macOS app
+
+The Swift app in `macos/` follows its own design, `documents/stash-2/index.html`, not the sections above.
+Where the app was changed on purpose after that prototype, the app is right.
+
+- **Icons** are the prototype's Lucide shapes, drawn by `Icon` from `Resources/icons.json`: 18 pt with a
+  stroke of 2 in 24ths, 15 in pills, 14 in chips. Add new shapes there; don't use SF Symbols.
+- **Outlines** of a focused field are 2 pt in ink. A width between whole points breaks up at the corners on
+  1x screens. Thin capsules are drawn as two filled shapes, not a stroke.
+- **Task details** show one row per property: icon, grey label, value, with a grey "None" when it is empty.
+  The whole row opens its editor.
+- **Opening the add field** must not move the text in it, so it has no icon in front.
+
 ## Review checklist
 
 - Check 1280×800 and 900×650 in light and dark, in each theme, with two or more accent colors,

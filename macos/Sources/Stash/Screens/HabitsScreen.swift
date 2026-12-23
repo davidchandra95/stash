@@ -41,7 +41,7 @@ struct HabitsScreen: View {
     @Bindable var app = app
     Tabs("View", selection: $app.showsActivity, [false: "Habits", true: "Activity"])
     if !app.showsActivity {
-      Button { app.newHabit() } label: { Label("New habit", systemImage: "plus") }
+      Button { app.newHabit() } label: { Label("New habit", icon: "plus") }
         .buttonStyle(BlockButtonStyle()).focusable(false).fixedSize()
     }
   }
@@ -98,7 +98,7 @@ private struct HabitList: View {
     Button { app.showsArchivedHabits.toggle() } label: {
       HStack(spacing: 8) {
         SectionHeading(title: "Archived", count: habits.count)
-        Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).rotationEffect(.degrees(app.showsArchivedHabits ? 0 : -90))
+        Icon("chevron-down", size: 15).rotationEffect(.degrees(app.showsArchivedHabits ? 0 : -90))
       }
       .frame(height: 40).contentShape(.rect)
     }
@@ -208,7 +208,7 @@ struct StreakLabel: View {
   var body: some View {
     if stats.current > 0 {
       HStack(spacing: 5) {
-        Image(systemName: "flame.fill").font(.system(size: 12)).foregroundStyle(Tint.coral.waves[0])
+        Icon("flame", size: 15).foregroundStyle(Tint.coral.waves[0])
         Text(HabitStats.label(stats.current, stats.unit)).font(.system(size: 14, weight: .semibold)).monospacedDigit()
       }
       .fixedSize()
@@ -250,15 +250,15 @@ struct HabitDay: View {
             Text("\(day.day)").font(.system(size: 13, weight: checkIn.isDone || isToday ? .bold : .medium)).monospacedDigit()
               .foregroundStyle(checkIn.isDone ? habit.tint.coverInk : canChange && isDue ? Color.ink : .secondaryInk.opacity(canChange ? 1 : 0.55))
           } else if checkIn.isDone || isLit {
-            Image(systemName: "checkmark").font(.system(size: 12, weight: .heavy)).foregroundStyle(checkIn.isDone ? habit.tint.coverInk : .secondaryInk)
+            Icon("check", size: 15, stroke: 3).foregroundStyle(checkIn.isDone ? habit.tint.coverInk : .secondaryInk)
           } else if canChange && !isDue {
             Circle().fill(Color.secondaryInk.opacity(0.45)).frame(width: 5, height: 5)
           }
         }
         .frame(width: 30, height: 30)
-        .overlay { if isSelected { Circle().strokeBorder(Color.ink, lineWidth: 1.5).padding(-3) } }
+        .overlay { if isSelected { Circle().strokeBorder(Color.ink, lineWidth: 2).padding(-4) } }
         .overlay(alignment: .bottomTrailing) {
-          if checkIn.hasNote { Circle().fill(Color.ink).frame(width: 8, height: 8).overlay(Circle().strokeBorder(Color.paper, lineWidth: 1.5)) }
+          if checkIn.hasNote { Circle().fill(Color.ink).frame(width: 8, height: 8).overlay(Circle().strokeBorder(Color.paper, lineWidth: 1)) }
         }
         .frame(maxWidth: .infinity, minHeight: 38)
         .contentShape(.rect)
@@ -321,9 +321,9 @@ private struct HabitPanel: View {
               .disabled(habit.start > app.today).opacity(habit.start > app.today ? 0.4 : 1)
           }
           Spacer()
-          if !habit.isArchived { IconButton(title: "Archive habit", symbol: "archivebox") { app.setArchived(true, habit) } }
+          if !habit.isArchived { IconButton(title: "Archive habit", symbol: "archive") { app.setArchived(true, habit) } }
           IconButton(title: "Delete habit", symbol: "trash") { app.deleteHabit(habit) }
-          IconButton(title: "Close", symbol: "xmark") { app.selectHabit(nil) }
+          IconButton(title: "Close", symbol: "x") { app.selectHabit(nil) }
         }
         SettlingField("Name", text: habit.name) { name in
           let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Habit.maxName))
@@ -420,8 +420,8 @@ private struct HabitMonth: View {
         Spacer()
         Text(summary(days)).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit().padding(.trailing, 4)
         let isLast = month >= app.today.firstOfMonth
-        arrow("Previous month", "chevron.left", -1)
-        arrow("Next month", "chevron.right", 1).disabled(isLast).opacity(isLast ? 0.3 : 1)
+        arrow("Previous month", "chevron-left", -1)
+        arrow("Next month", "chevron-right", 1).disabled(isLast).opacity(isLast ? 0.3 : 1)
       }
       .frame(height: 32)
       HStack(spacing: 0) {
@@ -456,7 +456,7 @@ private struct HabitMonth: View {
   private func arrow(_ title: String, _ symbol: String, _ months: Int) -> some View {
     Button { month = month.adding(months: months) ?? month } label: {
       Hoverable { isHovered in
-        Image(systemName: symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(Color.ink)
+        Icon(symbol, size: 16).foregroundStyle(Color.ink)
           .frame(width: 30, height: 30).background(isHovered ? Color.fill : .clear, in: .circle).contentShape(.circle)
       }
     }
