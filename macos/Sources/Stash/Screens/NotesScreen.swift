@@ -17,18 +17,21 @@ struct NotesScreen: View {
           PageTitle("Notes")
           Spacer()
           if case .notebook(let id) = app.scope, let notebook = app.library.notebook(id) {
-            Menu { NotebookActions(app: app, notebook: notebook) } label: {
+            Dropdown(width: 274) { NotebookActions(app: app, notebook: notebook).choices } label: {
               Icon("ellipsis").frame(width: 36, height: 36).contentShape(.rect)
             }
-            .quietMenu().help("More for “\(notebook.name)”").accessibilityLabel("More for \(notebook.name)")
+            .fixedSize().help("More for “\(notebook.name)”").accessibilityLabel("More for \(notebook.name)")
           }
-          Menu {
-            Picker("Sort", selection: $app.noteSort) { ForEach(NoteSort.allCases) { Text($0.label).tag($0) } }
-              .pickerStyle(.inline).labelsHidden()
+          Dropdown {
+            NoteSort.allCases.map { sort in
+              MenuChoice(sort.label, sort == .edited ? "clock" : sort == .title ? "type" : "pin", selected: sort == app.noteSort) {
+                app.noteSort = sort
+              }
+            }
           } label: {
             MenuPill(title: app.noteSort.label, symbol: "arrow-up-down")
           }
-          .quietMenu()
+          .fixedSize()
           .accessibilityLabel("Sort by \(app.noteSort.label)")
           Tabs("Layout", selection: $app.showsCovers, [
             .init(value: true, title: "Covers", symbol: "layout-grid"), .init(value: false, title: "List", symbol: "list"),
@@ -184,22 +187,21 @@ private struct NoteFilters: View {
     HStack(spacing: 8) {
       Button { app.noteFilter.isPinned.toggle() } label: { PillLabel("Pinned", "pin") }.buttonStyle(PillStyle(isOn: app.noteFilter.isPinned))
       Button { app.noteFilter.hasOpenTasks.toggle() } label: { PillLabel("Open to-dos", "list-checks") }.buttonStyle(PillStyle(isOn: app.noteFilter.hasOpenTasks))
-      Menu {
-        Button("Any status") { app.noteFilter.status = nil }
-        Divider()
-        ForEach(NoteStatus.allCases) { status in Button(status.label) { app.noteFilter.status = status } }
+      Dropdown {
+        MenuChoice.statuses(app.noteFilter.status, none: "Any status") { app.noteFilter.status = $0 }
       } label: {
         MenuPill(title: app.noteFilter.status?.label ?? "Status", symbol: "circle", isOn: app.noteFilter.status != nil)
       }
-      .quietMenu()
-      Menu {
-        Button("Any tag") { app.noteFilter.tag = nil }
-        Divider()
-        ForEach(app.library.noteTags, id: \.self) { tag in Button("#\(tag)") { app.noteFilter.tag = tag } }
+      .fixedSize()
+      Dropdown(width: 224) {
+        [MenuChoice("Any tag", "hash", selected: app.noteFilter.tag == nil) { app.noteFilter.tag = nil }] +
+          app.library.noteTags.map { tag in
+            MenuChoice(tag, "hash", selected: app.noteFilter.tag == tag) { app.noteFilter.tag = tag }
+          }
       } label: {
         MenuPill(title: app.noteFilter.tag ?? "Tags", symbol: "hash", isOn: app.noteFilter.tag != nil)
       }
-      .quietMenu()
+      .fixedSize()
       if app.noteFilter.isActive {
         Button("Clear") { app.noteFilter = NoteFilter() }.buttonStyle(.plain).font(.system(size: 14, weight: .medium))
           .foregroundStyle(Color.secondaryInk).padding(.leading, 4)
@@ -311,83 +313,77 @@ struct NoteItems: View {
   enum Place { case list, open, window }
   /// Where the menu is: in a list, or in the note itself.
   var place = Place.list
-  var body: some View {
-    if note.isTrashed {
-      Button("Restore") { app.restoreNote(note.id) }
-    } else {
-      if place == .list {
-        Button("Open") { app.open(note.id) }
-        Button("Open in New Tab") { app.open(note.id, inNewTab: true) }
-        if app.noteID != nil, app.noteID != note.id { Button("Open Beside") { app.openBeside(note.id) } }
+  var body: some View { NativeChoices(items: choices) }
+
+  var statuses: [MenuChoice] {
+    MenuChoice.statuses(note.status, none: "None") { status in app.library.updateNote(note.id) { $0.status = status } }
+  }
+  var notebooks: [MenuChoice] {
+    MenuChoice.notebooks(app.library, note.notebookIDs.first, none: "No notebook") { app.move(note.id, to: $0) }
+  }
+
+  var choices: [MenuChoice] {
+    if note.isTrashed { return [MenuChoice("Restore", "undo-2") { app.restoreNote(note.id) }] }
+    var items: [MenuChoice] = []
+    if place == .list {
+      items.append(MenuChoice("Open", "book-open") { app.open(note.id) })
+      items.append(MenuChoice("Open in New Tab", "plus") { app.open(note.id, inNewTab: true) })
+      if app.noteID != nil, app.noteID != note.id {
+        items.append(MenuChoice("Open Beside", "columns-2") { app.openBeside(note.id) })
       }
-      if place == .window {
-        Button("Open in Main Window") { app.openInMainWindow(note.id) }
-      } else {
-        Button("Open in New Window") { app.openInWindow(note.id) }
-      }
-      Divider()
-      Button(note.isPinned ? "Unpin" : "Pin") { app.library.updateNote(note.id) { $0.isPinned.toggle() } }
-      Button(note.isQuickAccess ? "Remove from Quick Access" : "Add to Quick Access") {
-        app.library.updateNote(note.id) { $0.isQuickAccess.toggle() }
-      }
-      Menu("Status") { StatusItems(app: app, note: note) }
-      Menu("Move to") { NotebookItems(app: app, note: note) }
-      Divider()
-      if place != .list { Button("Find in Note…") { app.openNote(note.id)?.find() } }
-      if place == .open {
-        if app.storage != nil { Button("Version History") { app.notePane = .history } }
-        Menu("Open a Note Beside") {
-          ForEach(app.library.recentNotes.filter { $0.id != note.id }.prefix(12)) { other in
-            Button(other.displayTitle) { app.openBeside(other.id) }
-          }
-        }
-      }
-      Button("Copy Link") { app.copyLink(to: note.id) }
-      Button("Duplicate") { app.duplicate(note.id) }
-      Menu("Export as") {
-        Button("Markdown…") { app.export(note.id, asHTML: false) }
-        Button("HTML…") { app.export(note.id, asHTML: true) }
-      }
-      Divider()
-      Button("Move to Trash", role: .destructive) { app.trashNote(note.id) }
     }
+    if place == .window {
+      items.append(MenuChoice("Open in Main Window", "app-window") { app.openInMainWindow(note.id) })
+    } else {
+      items.append(MenuChoice("Open in New Window", "app-window") { app.openInWindow(note.id) })
+    }
+    items += [
+      .divider,
+      MenuChoice(note.isPinned ? "Unpin" : "Pin", "pin") { app.library.updateNote(note.id) { $0.isPinned.toggle() } },
+      MenuChoice(note.isQuickAccess ? "Remove from Quick Access" : "Add to Quick Access", "star") {
+        app.library.updateNote(note.id) { $0.isQuickAccess.toggle() }
+      },
+      .group("Status", "circle-play") { statuses },
+      .group("Move to", "notebook") { notebooks },
+      .divider,
+    ]
+    if place != .list { items.append(MenuChoice("Find in Note…", "search") { app.openNote(note.id)?.find() }) }
+    if place == .open {
+      if app.storage != nil { items.append(MenuChoice("Version History", "clock") { app.notePane = .history }) }
+      items.append(.group("Open a Note Beside", "columns-2") {
+        app.library.recentNotes.filter { $0.id != note.id }.prefix(12).map { other in
+          MenuChoice(other.displayTitle, "file-text") { app.openBeside(other.id) }
+        }
+      })
+    }
+    return items + [
+      MenuChoice("Copy Link", "link") { app.copyLink(to: note.id) },
+      MenuChoice("Duplicate", "copy") { app.duplicate(note.id) },
+      .group("Export as", "download") {
+        [
+          MenuChoice("Markdown…", "file-text") { app.export(note.id, asHTML: false) },
+          MenuChoice("HTML…", "code") { app.export(note.id, asHTML: true) },
+        ]
+      },
+      .divider,
+      MenuChoice("Move to Trash", "trash", destructive: true) { app.trashNote(note.id) },
+    ]
   }
 }
-/// What can be done with a notebook.
+
 struct NotebookActions: View {
   let app: AppModel
   let notebook: Notebook
-  var body: some View {
-    Button("New Note Here") { app.newNote(in: notebook.id) }
-    Button("New Notebook in “\(notebook.name)”…") { app.newNotebook(in: notebook.id) }
-    Divider()
-    Button("Rename or Recolor…") { app.editNotebook(notebook.id) }
-    Button("Export…") { app.export(notebook: notebook) }
-    Divider()
-    Button("Delete…", role: .destructive) { app.askToDeleteNotebook(notebook.id) }
-  }
-}
-struct StatusItems: View {
-  let app: AppModel
-  let note: Note
-  var body: some View {
-    Picker("Status", selection: Binding(get: { note.status }, set: { status in app.library.updateNote(note.id) { $0.status = status } })) {
-      Text("None").tag(NoteStatus?.none)
-      ForEach(NoteStatus.allCases) { Text($0.label).tag(NoteStatus?.some($0)) }
-    }
-    .pickerStyle(.inline).labelsHidden()
-  }
-}
-struct NotebookItems: View {
-  let app: AppModel
-  let note: Note
-  var body: some View {
-    Picker("Notebook", selection: Binding(get: { note.notebookIDs.first }, set: { app.move(note.id, to: $0) })) {
-      Text("No notebook").tag(String?.none)
-      ForEach(app.library.notebooksInOrder, id: \.notebook.id) { entry in
-        Text(String(repeating: "    ", count: entry.depth) + entry.notebook.name).tag(String?.some(entry.notebook.id))
-      }
-    }
-    .pickerStyle(.inline).labelsHidden()
+  var body: some View { NativeChoices(items: choices) }
+  var choices: [MenuChoice] {
+    [
+      MenuChoice("New Note Here", "notebook-pen") { app.newNote(in: notebook.id) },
+      MenuChoice("New Notebook in “\(notebook.name)”…", "notebook") { app.newNotebook(in: notebook.id) },
+      .divider,
+      MenuChoice("Rename or Recolor…", "pencil") { app.editNotebook(notebook.id) },
+      MenuChoice("Export…", "download") { app.export(notebook: notebook) },
+      .divider,
+      MenuChoice("Delete…", "trash", destructive: true) { app.askToDeleteNotebook(notebook.id) },
+    ]
   }
 }

@@ -85,19 +85,20 @@ struct ReminderList: View {
       }
       .buttonStyle(RowButtonStyle(radius: 9, isRaised: true)).focusable(false)
       if isPast, app.reminders.status == .allowed {
-        Menu {
-          ForEach(ReminderCenter.snoozes, id: \.key) { minutes, title in
-            Button("For \(title)") { Task { await app.reminders.snooze(reminder, minutes: minutes) } }
+        Dropdown(width: 230) {
+          var items = ReminderCenter.snoozes.map { minutes, title in
+            MenuChoice("For \(title)", "clock") { Task { await app.reminders.snooze(reminder, minutes: minutes) } }
           }
           if let snooze {
-            Divider()
-            Button("Cancel Snooze") { Task { await app.reminders.cancel(snooze) } }
+            items.append(.divider)
+            items.append(MenuChoice("Cancel Snooze", "bell-off") { Task { await app.reminders.cancel(snooze) } })
           }
+          return items
         } label: {
           Text("Snooze").font(.system(size: 13, weight: .medium)).padding(.horizontal, 10).frame(height: 26)
             .background(Color.raisedFill, in: .capsule).contentShape(.capsule)
         }
-        .quietMenu().padding(.trailing, 6).accessibilityLabel("Snooze “\(reminder.title)”")
+        .fixedSize().padding(.trailing, 6).accessibilityLabel("Snooze “\(reminder.title)”")
       }
     }
   }

@@ -15,6 +15,11 @@ public struct NoteVersion: Decodable, Identifiable, Equatable, Sendable {
 extension Storage {
   // MARK: Links
 
+  /// Includes linked Markdown files. This lookup doesn't load note bodies into the library.
+  public func taskMentions(_ id: String) async throws -> [String] {
+    try await file.call("task_mentions", ["id": id])
+  }
+
   /// The notes that link to this one, last edited first, and how many could not be read.
   public func backlinks(to id: String) async throws -> (notes: [String], unreadable: Int) {
     let candidates: [String] = try await file.call("backlinks", ["id": id])

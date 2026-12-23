@@ -311,12 +311,12 @@ struct ComposerChips: View {
       .popover(isPresented: $showsMenu, arrowEdge: .bottom) { menu }
 
       ChipFrame {
-        Menu {
-          ProjectChoices(library: library) { composer.setProject($0) }
+        Dropdown(width: 248) {
+          MenuChoice.projects(library, draft.projectID) { composer.setProject($0) }
         } label: {
           Chip(title: project?.name ?? "Inbox", symbol: project == nil ? "inbox" : "dot", color: project?.tint.waves[0])
         }
-        .quietMenu()
+        .fixedSize()
         .accessibilityLabel("Project, \(project?.name ?? "Inbox")")
       }
       ChipFrame(clear: draft.due == nil ? nil : ("Remove date", { composer.setSchedule(Schedule()) })) {
@@ -334,10 +334,10 @@ struct ComposerChips: View {
 
       if draft.priority != .none {
         ChipFrame(clear: ("Remove priority", { composer.setPriority(.none) })) {
-          Menu { PriorityItems { composer.setPriority($0) } } label: {
+          Dropdown { MenuChoice.priorities(draft.priority) { composer.setPriority($0) } } label: {
             Chip(title: draft.priority.label, symbol: "flag.fill", color: draft.priority.color, isClearable: true)
           }
-          .quietMenu()
+          .fixedSize()
           .accessibilityLabel("Priority, \(draft.priority.label)")
         }
       }
@@ -448,13 +448,6 @@ struct ComposerBox: View {
     }
     .buttonStyle(.plain).focusable(false).disabled(isEmpty)
     .help("\(action.title) (Return)").accessibilityLabel(action.title)
-  }
-}
-
-struct PriorityItems: View {
-  let choose: (Priority) -> Void
-  var body: some View {
-    ForEach(Priority.allCases.reversed()) { priority in Button(priority.label) { choose(priority) } }
   }
 }
 

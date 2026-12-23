@@ -88,15 +88,18 @@ struct FrequencyPicker: View {
   @State private var days: Set<Int> = [1, 2, 3, 4, 5]
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Menu {
-        Button("Every day") { frequency = .daily }
-        Button("On some days") { frequency = .weekdays(days) }
-        Divider()
-        ForEach(1...7, id: \.self) { times in Button(HabitFrequency.weekly(times).label) { frequency = .weekly(times) } }
+      Dropdown {
+        [
+          MenuChoice("Every day", "repeat", selected: frequency == .daily) { frequency = .daily },
+          MenuChoice("On some days", "calendar-days", selected: isOnSomeDays) { frequency = .weekdays(days) },
+          .divider,
+        ] + (1...7).map { times in
+          MenuChoice(HabitFrequency.weekly(times).label, "calendar-days", selected: frequency == .weekly(times)) { frequency = .weekly(times) }
+        }
       } label: {
         MenuPill(title: isOnSomeDays ? "On some days" : frequency.label, isRaised: isRaised)
       }
-      .quietMenu()
+      .fixedSize()
       .accessibilityLabel("Repeat, \(frequency.label)")
       if case .weekdays(let chosen) = frequency {
         WeekdayPicker(days: chosen) {

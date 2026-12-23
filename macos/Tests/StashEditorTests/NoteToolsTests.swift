@@ -249,6 +249,26 @@ struct NoteToolsTests {
     app.follow(.note("nowhere"), from: "from", inNewTab: false)
     #expect(app.toast?.message == "That note was deleted")
   }
+  @Test func pastesACopiedTaskLinkAndFollowsIt() async throws {
+    let note = try await open("paste-task", "Plans", document(p("See ")))
+    let task = try #require(app.library.task("task-1"))
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    app.copyTaskLink(task.id, to: board)
+    #expect(board.string(forType: .string) == "stash://task/task-1")
+    #expect(Node.task(inLink: "stash://task/../x") == nil)
+    note.view.editor.select(5)
+    note.view.pasteText(from: board, linked: true)
+    let reference = try #require(note.doc.firstChild?.lastChild)
+    #expect(reference.type.name == "taskReference" && reference.label() == task.title)
+    #expect(try await app.notesMentioning(task).contains(note.id))
+    note.view.open(reference, inNewTab: false)
+    #expect(app.area == .tasks && app.selectedTaskID == task.id)
+    app.library.updateTask(task.id) { $0.title = "Renamed task" }
+    let renamed = try #require(app.library.task(task.id))
+    #expect(try await app.notesMentioning(renamed).contains(note.id))
+  }
+
   @Test func pastesACopiedLink() async throws {
     let note = try await open("paste", "Paste", document(p("x")))
     let board = NSPasteboard.general, before = board.string(forType: .string)

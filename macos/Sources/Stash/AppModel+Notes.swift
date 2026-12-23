@@ -13,6 +13,7 @@ extension AppModel {
 
   func connectLinks(_ open: OpenNote) {
     let id = open.id
+    open.view.taskTitle = { [weak self] in self?.library.task($0)?.title }
     open.view.noteTitle = { [weak self] in self?.library.note($0)?.displayTitle }
     open.view.onOpen = { [weak self] link, inNewTab in self?.follow(link, from: id, inNewTab: inNewTab) }
     open.view.onFocus = { [weak self] in if let self, focusedNoteID != id, noteWindows[id] == nil { focusedNoteID = id } }
@@ -49,6 +50,10 @@ extension AppModel {
         open(id, inNewTab: inNewTab, followedFrom: source == noteID && !inNewTab ? source : nil)
       }
     }
+  }
+  func copyTaskLink(_ id: String, to board: NSPasteboard = .general) {
+    board.clearContents()
+    say(board.setString(Node.link(toTask: id), forType: .string) ? "Link copied. Paste it in a note." : "Couldn’t copy task link")
   }
   func copyLink(to id: String) {
     NSPasteboard.general.clearContents()

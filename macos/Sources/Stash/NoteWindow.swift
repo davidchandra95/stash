@@ -51,10 +51,10 @@ private struct NoteWindowView: View {
         HStack(spacing: 0) {
           Spacer(minLength: 0)
           if let note {
-            Menu { NoteItems(app: app, note: note, place: .window) } label: {
+            Dropdown(width: 264) { NoteItems(app: app, note: note, place: .window).choices } label: {
               Icon("ellipsis").frame(width: 36, height: 36).contentShape(.rect)
             }
-            .quietMenu().accessibilityLabel("More")
+            .fixedSize().accessibilityLabel("More")
           }
         }
         .frame(width: 84)

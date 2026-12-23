@@ -1,4 +1,3 @@
-import os
 import StashDocument
 import StashModel
 import SwiftUI
@@ -10,7 +9,8 @@ struct TaskPanel: View {
   let task: TaskItem
   @State private var newStep = ""
   @State private var choice: Choice?
-  @State private var mentions: [String] = []
+  @State private var mentions: [String]?
+  @State private var mentionsFailed = false
 
   private enum Choice { case date, repeats, reminders, tags }
 
@@ -22,23 +22,43 @@ struct TaskPanel: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
-        HStack(spacing: 2) {
-          Button { app.toggle(task) } label: { Label(task.isDone ? "Mark not done" : "Mark done", icon: "check") }.buttonStyle(BlockButtonStyle())
-          Spacer()
+        HStack(spacing: 6) {
+          Button { app.toggle(task) } label: {
+            Label(task.isDone ? "Reopen" : "Mark done", icon: task.isDone ? "undo-2" : "check")
+          }
+          .buttonStyle(BlockButtonStyle())
+          Spacer(minLength: 0)
+          IconButton(title: "Copy task link", symbol: "link") { app.copyTaskLink(task.id) }
           IconButton(title: "Delete task", symbol: "trash") { app.deleteTask(task.id) }
-          IconButton(title: "Close", symbol: "x") { app.selectedTaskID = nil }
+          IconButton(title: "Close task details", symbol: "x") { app.selectedTaskID = nil }
         }
         TextField("Title", text: bind(\.title), axis: .vertical)
-          .textFieldStyle(.plain).font(.system(size: 22, weight: .bold)).tracking(-0.4).padding(.top, 16)
-        TextField("Description", text: bind(\.details), prompt: Text("Description").foregroundStyle(Color.secondaryInk), axis: .vertical)
-          .textFieldStyle(.plain).font(.system(size: 15)).lineSpacing(2).lineLimit(1...12).padding(.top, 8).padding(.bottom, 14)
+          .textFieldStyle(.plain).font(.system(size: 22, weight: .bold)).tracking(-0.4)
+          .padding(.top, 16)
+        TaskDescription(text: bind(\.details))
+          .overlay(alignment: .topLeading) {
+            if task.details.isEmpty {
+              Text("Add a description").font(.system(size: 15)).foregroundStyle(Color.secondaryInk)
+                .allowsHitTesting(false).accessibilityHidden(true)
+            }
+          }
+          .padding(.top, 4).padding(.bottom, 18)
         properties
         steps.padding(.top, 26)
-        if !mentions.isEmpty { mentionList.padding(.top, 28) }
+        mentionList.padding(.top, 28)
       }
       .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 28)
     }
-    .task { mentions = await app.notesMentioning(task) }
+    .task(id: app.library.notes) {
+      do {
+        let ids = try await app.notesMentioning(task)
+        try Task.checkCancellation()
+        mentions = ids
+        mentionsFailed = false
+      } catch {
+        if !Task.isCancelled { mentionsFailed = true }
+      }
+    }
     .onExitCommand { app.selectedTaskID = nil }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Task details")
@@ -48,12 +68,12 @@ struct TaskPanel: View {
 
   @ViewBuilder private var properties: some View {
     let project = app.library.project(task.projectID)
-    Menu { ProjectChoices(library: app.library) { app.setProject($0, of: task.id) } } label: {
+    Dropdown(width: 248) { MenuChoice.projects(app.library, task.projectID) { app.setProject($0, of: task.id) } } label: {
       PropertyLine(title: "Project", symbol: "target", value: project?.name ?? "Inbox") {
         if let project { RoundedRectangle(cornerRadius: 3).fill(project.tint.waves[0]).frame(width: 10, height: 10) } else { Icon("inbox", size: 16) }
       }
     }
-    .lineMenu("Project, \(project?.name ?? "Inbox")")
+    .accessibilityLabel("Project, \(project?.name ?? "Inbox")")
     line("Date", "calendar-days", task.due == nil ? nil : task.when(app.today), color: task.isOverdue(app.today) ? .late : .ink, .date) {
       SchedulePicker(task.schedule, choose: setSchedule)
     }
@@ -68,18 +88,13 @@ struct TaskPanel: View {
       }
     }
     .help(task.moment == nil ? "Needs a date first" : "")
-    Menu { PriorityItems { app.setPriority($0, of: task.id) } } label: {
+    Dropdown { MenuChoice.priorities(task.priority) { app.setPriority($0, of: task.id) } } label: {
       PropertyLine(title: "Priority", symbol: "flag", value: task.priority == .none ? nil : task.priority.label, color: task.priority.color) {
         if task.priority != .none { Icon("flag.fill", size: 16) }
       }
     }
-    .lineMenu("Priority, \(task.priority.label)")
-    Menu {
-      ForEach(TaskStage.allCases) { stage in Button(stage.label) { app.move(task, to: stage) } }
-    } label: {
-      PropertyLine(title: "Status", symbol: "circle-play", value: task.stage.label) {}
-    }
-    .lineMenu("Status, \(task.stage.label)")
+    .accessibilityLabel("Priority, \(task.priority.label)")
+    TaskStatusRow(app: app, task: task)
     line("Tags", "hash", task.tags.isEmpty ? nil : task.tags.map { "#\($0)" }.joined(separator: " "), .tags) {
       TagPicker(library: app.library, tags: task.tags) { app.setTag($0, $1, of: task.id) }
     }
@@ -138,24 +153,110 @@ struct TaskPanel: View {
   private var mentionList: some View {
     VStack(alignment: .leading, spacing: 0) {
       SectionHeading(title: "Mentioned in").padding(.bottom, 6)
-      ForEach(mentions.compactMap(app.library.note)) { note in
-        let notebook = app.library.notebook(of: note)
-        Button { app.open(note.id) } label: {
-          HStack(spacing: 12) {
-            Thumbnail(tint: notebook?.tint ?? .grey, seed: note.id)
-            VStack(alignment: .leading, spacing: 2) {
-              Text(note.displayTitle).font(.system(size: 15, weight: .semibold))
-              Text(note.text.isEmpty ? "No text yet" : note.text).font(.system(size: 14)).foregroundStyle(Color.secondaryInk)
-            }
-            .lineLimit(1)
-            Spacer(minLength: 0)
-            if let notebook { Badge(title: notebook.name, tint: notebook.tint, maxWidth: 110) }
-          }
-          .padding(.horizontal, 10).frame(height: 60)
+      if mentionsFailed {
+        Text("Couldn’t load mentions.").foregroundStyle(Color.secondaryInk)
+      } else if let mentions {
+        if mentions.isEmpty {
+          Text("No notes yet.").font(.system(size: 14)).foregroundStyle(Color.secondaryInk)
         }
-        .buttonStyle(RowButtonStyle()).focusable(false)
+        ForEach(mentions.compactMap(app.library.note)) { note in
+          Button { app.open(note.id) } label: {
+            HStack(spacing: 10) {
+              Thumbnail(tint: app.tint(of: note), seed: note.id, size: 24)
+              Text(note.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
+              Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10).frame(height: 42)
+          }
+          .buttonStyle(RowButtonStyle()).help(note.displayTitle)
+          .padding(.horizontal, -10)
+        }
       }
-      .padding(.horizontal, -10)
+    }
+  }
+}
+
+extension TaskStage {
+  var next: TaskStage? {
+    switch self {
+    case .toDo: .doing
+    case .doing: .done
+    case .done: nil
+    }
+  }
+}
+
+private struct PropertyLabel: View {
+  let title: String
+  let symbol: String
+
+  var body: some View {
+    HStack(spacing: 0) {
+      Icon(symbol).frame(width: 30, alignment: .leading)
+      Text(title).font(.system(size: 15)).frame(width: 88, alignment: .leading)
+    }
+    .foregroundStyle(Color.secondaryInk)
+  }
+}
+
+private struct TaskStatusRow: View {
+  let app: AppModel
+  let task: TaskItem
+
+  private var title: String { task.stage.label }
+  private var color: Color {
+    switch task.stage {
+    case .toDo: Color(nsColor: .adaptive(0x636870, 0x52565f))
+    case .doing: Color(hex: 0x0877dc)
+    case .done: Self.green
+    }
+  }
+  private static let green = Color(hex: 0x158347)
+
+  var body: some View {
+    HStack(spacing: 0) {
+      Dropdown { MenuChoice.stages(task.stage) { app.move(task, to: $0) } } label: {
+        HStack(spacing: 0) {
+          PropertyLabel(title: "Status", symbol: "target")
+          Hoverable { hovered in
+            Text(title.uppercased()).font(.system(size: 12, weight: .semibold))
+              .foregroundStyle(.white).padding(.horizontal, 10).frame(height: 26)
+              .background(hovered ? color.opacity(0.86) : color)
+              .clipShape(.rect(topLeadingRadius: 6, bottomLeadingRadius: 6,
+                               bottomTrailingRadius: task.isDone ? 6 : 0, topTrailingRadius: task.isDone ? 6 : 0))
+          }
+        }
+        .frame(height: 44).contentShape(.rect)
+      }
+      .accessibilityLabel("Status, \(title)")
+      if let next = task.stage.next {
+        Button { app.move(task, to: next) } label: {
+          Hoverable { hovered in
+            Icon("chevron-right", size: 15, stroke: 3).foregroundStyle(.white)
+              .frame(width: 26, height: 26)
+              .background(hovered ? color.opacity(0.82) : color)
+              .overlay(alignment: .leading) { Rectangle().fill(.white.opacity(0.35)).frame(width: 1) }
+              .clipShape(.rect(bottomTrailingRadius: 6, topTrailingRadius: 6))
+              .contentShape(.rect)
+          }
+        }
+        .buttonStyle(.plain)
+        .help("Move to \(next.label)")
+        .accessibilityLabel("Move to \(next.label)")
+      }
+      Button { app.toggle(task) } label: {
+        Hoverable { hovered in
+          Icon("check", size: 16, stroke: 3)
+            .foregroundStyle(hovered || task.isDone ? Color.white : .secondaryInk)
+            .frame(width: 26, height: 26)
+            .background(hovered || task.isDone ? Self.green : Color.fill, in: .rect(cornerRadius: 6))
+            .contentShape(.rect)
+        }
+      }
+      .buttonStyle(.plain).padding(.leading, 5)
+      .help(task.isDone ? "Reopen task" : "Mark done")
+      .accessibilityLabel(task.isDone ? "Reopen task" : "Mark done")
+      Spacer(minLength: 0)
     }
   }
 }
@@ -171,8 +272,7 @@ private struct PropertyLine<Mark: View>: View {
   var body: some View {
     Hoverable { isHovered in
       HStack(spacing: 0) {
-        Icon(symbol).foregroundStyle(Color.secondaryInk).frame(width: 30, alignment: .leading)
-        Text(title).foregroundStyle(Color.secondaryInk).frame(width: 88, alignment: .leading)
+        PropertyLabel(title: title, symbol: symbol)
         HStack(spacing: 8) {
           mark
           Text(value ?? "None").monospacedDigit().lineLimit(2).multilineTextAlignment(.leading)
@@ -191,39 +291,65 @@ private struct PropertyLine<Mark: View>: View {
     .accessibilityElement(children: .combine)
   }
 }
-extension View {
-  /// A menu as wide as its line.
-  fileprivate func lineMenu(_ label: String) -> some View {
-    menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).focusable(false).accessibilityLabel(label)
+extension AppModel {
+  /// Open drafts take precedence over saved links, including a link just removed.
+  func notesMentioning(_ task: TaskItem) async throws -> [String] {
+    let saved = Set(try await storage?.taskMentions(task.id) ?? [])
+    return library.notes.filter { note in
+      guard !note.isTrashed else { return false }
+      if !note.isLinked, let content = openNote(note.id)?.draft?.content ?? note.content {
+        return content.mentionedTasks.contains(task.id)
+      }
+      return saved.contains(note.id)
+    }.sorted { $0.updated > $1.updated }.map(\.id)
   }
 }
 
-extension AppModel {
-  /// Notes with a link to the task, newest first.
-  func notesMentioning(_ task: TaskItem) async -> [String] {
-    var found: [String] = []
-    for note in library.recentNotes where !note.isLinked {
-      // Only a note that has the task's name can have been given a link to it, so the others stay unread.
-      if note.content == nil {
-        guard let storage, note.text.localizedStandardContains(task.title) else { continue }
-        do { try await storage.load(note.id) } catch {
-          Logger(subsystem: "local.upnote2.native", category: "app").error("Looking for a task in a note failed: \(String(describing: error), privacy: .private)")
-          continue
-        }
-        if Task.isCancelled { return [] }
-      }
-      if library.note(note.id)?.content?.mentions(task: task.id) == true { found.append(note.id) }
+/// A plain text view gives Return its usual newline behavior. The panel owns scrolling.
+struct TaskDescription: NSViewRepresentable {
+  @Binding var text: String
+
+  final class Coordinator: NSObject, NSTextViewDelegate {
+    var text: Binding<String>
+    init(_ text: Binding<String>) { self.text = text }
+    func textDidChange(_ notification: Notification) {
+      guard let view = notification.object as? NSTextView else { return }
+      text.wrappedValue = view.string
+      view.invalidateIntrinsicContentSize()
     }
-    return found
   }
-}
-extension Node {
-  fileprivate func mentions(task id: String) -> Bool {
-    var isFound = false
-    descendants { node, _, _, _ in
-      if node.type.name == "taskReference", node.attrs["taskId"]?.string == id { isFound = true }
-      return !isFound
-    }
-    return isFound
+
+  func makeCoordinator() -> Coordinator { Coordinator($text) }
+
+  func makeNSView(context: Context) -> NSTextView {
+    let view = NSTextView()
+    view.isRichText = false
+    view.drawsBackground = false
+    view.font = .systemFont(ofSize: 15)
+    view.textColor = NSColor(Color.ink)
+    view.textContainerInset = .zero
+    view.textContainer?.lineFragmentPadding = 0
+    view.textContainer?.widthTracksTextView = true
+    view.isHorizontallyResizable = false
+    view.isVerticallyResizable = true
+    view.allowsUndo = true
+    view.setAccessibilityLabel("Description")
+    view.delegate = context.coordinator
+    return view
+  }
+
+  func updateNSView(_ view: NSTextView, context: Context) {
+    context.coordinator.text = $text
+    if view.string != text { view.string = text }
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, nsView view: NSTextView, context: Context) -> CGSize? {
+    guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
+    let font = view.font ?? .systemFont(ofSize: 15)
+    // Include a final empty line when the insertion point follows Return.
+    let measured = (text + "\u{200B}" as NSString).boundingRect(
+      with: CGSize(width: width, height: .greatestFiniteMagnitude),
+      options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+    return CGSize(width: width, height: max(24, ceil(measured.height) + 4))
   }
 }

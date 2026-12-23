@@ -74,6 +74,118 @@ struct ShellTests {
 
   // MARK: Tasks
 
+  @Test func taskDescriptionAcceptsReturnAndGrows() async throws {
+    app.show(.tasks)
+    app.selectedTaskID = "task-1"
+    app.library.updateTask("task-1") { $0.details = "" }
+    try await settle()
+    func editor(in view: NSView) -> NSTextView? {
+      if let text = view as? NSTextView, text.accessibilityLabel() == "Description" { return text }
+      for child in view.subviews { if let match = editor(in: child) { return match } }
+      return nil
+    }
+    let view = try #require(editor(in: window.contentView!))
+    let initial = view.frame.height
+    #expect(window.makeFirstResponder(view))
+    try await type("Line one")
+    try await returnKey()
+    try await type("Line two")
+    try await settle()
+    #expect(app.library.task("task-1")?.details == "Line one\nLine two")
+    #expect(view.frame.height > initial)
+    #expect(window.firstResponder === view)
+    app.selectTask("task-2")
+    try await settle()
+    #expect(app.selectedTaskID == "task-2")
+    #expect(app.library.task("task-1")?.details == "Line one\nLine two")
+  }
+
+  @Test func advancesTaskStatusUntilDone() throws {
+    let task = TaskItem(title: "Check the dates")
+    app.library.add(task)
+    for expected in [TaskStage.doing, .done] {
+      let current = try #require(app.library.task(task.id))
+      let next = try #require(current.stage.next)
+      app.move(current, to: next)
+      #expect(app.library.task(task.id)?.stage == expected)
+    }
+    let done = try #require(app.library.task(task.id))
+    #expect(done.stage.next == nil)
+    app.toggle(done)
+    #expect(app.library.task(task.id)?.stage == .doing)
+    let reopened = try #require(app.library.task(task.id))
+    app.toggle(reopened)
+    #expect(app.library.task(task.id)?.isDone == true)
+    app.undoToast()
+    #expect(app.library.task(task.id)?.stage == .doing)
+  }
+
+  @Test func submenuBackKeepsTheParentOpen() {
+    var navigation = DropdownNavigation()
+    let root = [MenuChoice.group("Status", "circle") { MenuChoice.stages(.doing) { _ in } }]
+    let opened = navigation.navigate(root[0], at: 0)
+    #expect(opened)
+    let page = navigation.rows(root)
+    #expect(page.first?.title == "Back")
+    let navigatedOnLeaf = navigation.navigate(page[2], at: 2)
+    #expect(!navigatedOnLeaf)
+    let wentBack = navigation.navigate(page[0], at: 0)
+    #expect(wentBack)
+    #expect(navigation.rows(root).first?.title == "Status")
+  }
+
+  @Test func taskDropdownChoicesReflectSelection() {
+    var priority = Priority.medium
+    let priorities = MenuChoice.priorities(priority) { priority = $0 }
+    #expect(priorities.map(\.title) == ["High", "Medium", "Low", "None"])
+    #expect(priorities.filter(\.selected).map(\.title) == ["Medium"])
+    #expect(priorities.map(\.icon) == ["flag.fill", "flag.fill", "flag.fill", "flag"])
+    priorities[3].action()
+    #expect(priority == .none)
+    var stage = TaskStage.toDo
+    let stages = MenuChoice.stages(stage) { stage = $0 }
+    #expect(stages.map(\.title) == ["To do", "Doing", "Done"])
+    #expect(stages.map(\.icon) == ["circle", "circle-play", "circle-check"])
+    #expect(stages.filter(\.selected).map(\.title) == ["To do"])
+    stages[1].action()
+    #expect(stage == .doing)
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
+  func drawsTaskDropdowns() async throws {
+    let folder = URL(filePath: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"]!)
+    for dark in [false, true] {
+      let menuWindow = NSWindow(contentRect: .init(x: 0, y: 0, width: 440, height: 220), styleMask: .borderless, backing: .buffered, defer: false)
+      menuWindow.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      let menus = NSHostingView(rootView: HStack(spacing: 20) {
+        DropdownList(items: MenuChoice.priorities(.medium) { _ in }, width: DropdownList.defaultWidth) {}
+        DropdownList(items: MenuChoice.stages(.toDo) { _ in }, width: DropdownList.defaultWidth) {}
+      }.frame(width: 440, height: 220).background(Color.fill))
+      menuWindow.contentView = menus
+      try await settle()
+      let preview = menus.bitmapImageRepForCachingDisplay(in: menus.bounds)!
+      menus.cacheDisplay(in: menus.bounds, to: preview)
+      try preview.representation(using: .png, properties: [:])!.write(to: folder.appending(path: "menus-\(dark ? "dark" : "light").png"))
+      for size in [NSSize(width: 900, height: 650), NSSize(width: 1280, height: 800)] {
+        let sample = AppModel.sample()
+        sample.show(.tasks)
+        sample.selectedTaskID = "task-1"
+        sample.library.updateTask("task-1") {
+          $0.title = "Call the library"
+          $0.details = "Bring the old card.\nAsk about the new opening hours.\nCheck the return date."
+          $0.priority = .medium
+        }
+        let host = try await Self.window(sample, size, dark: dark)
+        let content = host.contentView!
+        try await settle()
+        let image = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
+        content.cacheDisplay(in: content.bounds, to: image)
+        let name = "task-menus-\(Int(size.width))-\(dark ? "dark" : "light").png"
+        try image.representation(using: .png, properties: [:])!.write(to: folder.appending(path: name))
+      }
+    }
+  }
+
   @Test func addsATaskFromAnywhere() async throws {
     app.open("garden")
     try await settle()

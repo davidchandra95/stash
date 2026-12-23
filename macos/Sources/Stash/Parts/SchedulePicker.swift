@@ -404,9 +404,9 @@ private struct RepeatPage: View {
         step("Less often", "minus", rule.interval > TaskRepeat.intervals.lowerBound) { change { $0.interval -= 1 } }
         Text("\(rule.interval)").font(.system(size: 14, weight: .semibold)).monospacedDigit().frame(minWidth: 20)
         step("More often", "plus", rule.interval < TaskRepeat.intervals.upperBound) { change { $0.interval += 1 } }
-        Menu {
-          ForEach(TaskRepeat.Unit.allCases, id: \.self) { unit in
-            Button(unit.rawValue.capitalized) {
+        Dropdown {
+          TaskRepeat.Unit.allCases.map { unit in
+            MenuChoice(unit.rawValue.capitalized, "repeat", selected: unit == rule.unit) {
               change {
                 ($0.unit, $0.monthDay) = (unit, nil)
                 $0.weekdays = unit == .week && !$0.afterCompletion ? [day.isoWeekday] : []
@@ -414,7 +414,7 @@ private struct RepeatPage: View {
             }
           }
         } label: { MenuPill(title: rule.unit.rawValue + (rule.interval == 1 ? "" : "s")) }
-        .quietMenu()
+        .fixedSize()
       }
       if rule.unit == .week, !rule.afterCompletion {
         WeekdayPicker(days: rule.weekdays) { days in change { $0.weekdays = days } }

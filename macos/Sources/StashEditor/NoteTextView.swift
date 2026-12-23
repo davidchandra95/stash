@@ -19,8 +19,12 @@ public final class NoteTextView: BlockTextView {
   public var onKey: ((Selector) -> Bool)?
   /// What a note is called now. Nil when there is no such note.
   public var noteTitle: ((String) -> String?)? { didSet { renameReferences() } }
+  public var taskTitle: ((String) -> String?)? { didSet { renameReferences() } }
   var referenceTitle: ReferenceTitle {
-    { [weak self] in $0.type.name == "noteReference" ? $0.referenceID.flatMap { self?.noteTitle?($0) } : nil }
+    { [weak self] node in
+      guard let id = node.referenceID else { return nil }
+      return node.type.name == "noteReference" ? self?.noteTitle?(id) : self?.taskTitle?(id)
+    }
   }
 
   private var opened: Set<Int> = []
@@ -268,6 +272,7 @@ public final class NoteTextView: BlockTextView {
   }
   func open(_ link: String) {
     if let id = Node.note(inLink: link) { onOpen?(.note(id), true) }
+    else if let id = Node.task(inLink: link) { onOpen?(.task(id), false) }
     else if let url = URL(string: link), ["http", "https", "mailto"].contains(url.scheme?.lowercased()) { onOpen?(.address(url), false) }
   }
   /// Replaces what was typed to find a note with a link to it.

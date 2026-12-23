@@ -10,10 +10,9 @@ public struct NoteExport {
   public var titles: ReferenceTitle = { _ in nil }
   public init() {}
 
-  private static let taskLink = "stash://task/"
   private func target(_ node: Node) -> String {
     let id = node.referenceID ?? ""
-    return node.type.name == "noteReference" ? noteLink(id) : Self.taskLink + id
+    return node.type.name == "noteReference" ? noteLink(id) : Node.link(toTask: id)
   }
   /// A link to a note leads to its file, any other one stays.
   private func address(_ link: String) -> String { Node.note(inLink: link).map(noteLink) ?? link }

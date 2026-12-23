@@ -132,10 +132,8 @@ struct TaskItems: View {
   let task: TaskItem
   var body: some View {
     Button(task.isDone ? "Mark Not Done" : "Mark Done") { app.toggle(task) }
-    Menu("Status") {
-      ForEach(TaskStage.allCases) { stage in Button(stage.label) { app.move(task, to: stage) } }
-    }
-    Menu("Priority") { PriorityItems { priority in app.library.updateTask(task.id) { $0.priority = priority } } }
+    Menu("Status") { NativeChoices(items: MenuChoice.stages(task.stage) { app.move(task, to: $0) }) }
+    Menu("Priority") { NativeChoices(items: MenuChoice.priorities(task.priority) { priority in app.library.updateTask(task.id) { $0.priority = priority } }) }
     Menu("Due") {
       Button("Today") { app.library.updateTask(task.id) { $0.due = app.today } }
       Button("Tomorrow") { app.library.updateTask(task.id) { $0.due = app.today.adding(days: 1) } }

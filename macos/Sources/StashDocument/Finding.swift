@@ -94,6 +94,13 @@ extension Node {
 
   static let noteLink = "upnote2://note/"
   public static func link(toNote id: String) -> String { noteLink + id }
+  private static let taskLink = "stash://task/"
+  public static func link(toTask id: String) -> String { taskLink + id }
+  public static func task(inLink link: String) -> String? {
+    guard link.hasPrefix(taskLink) else { return nil }
+    let id = String(link.dropFirst(taskLink.count))
+    return isNoteID(id) ? id : nil
+  }
   /// The note a link points to.
   public static func note(inLink link: String) -> String? {
     guard link.hasPrefix(noteLink) else { return nil }
@@ -108,6 +115,9 @@ extension Node {
     var found: [String] = []
     descendants { node, _, _, _ in
       if node.type.name == "taskReference", let id = node.referenceID, !found.contains(id) { found.append(id) }
+      for mark in node.marks where mark.type.name == "link" {
+        if let id = mark.attrs["href"]?.string.flatMap(Node.task(inLink:)), !found.contains(id) { found.append(id) }
+      }
       return true
     }
     return found
@@ -186,6 +196,16 @@ extension Transaction {
     let node = schema.nodes["noteReference"]!.create(["noteId": .string(id), "fallbackTitle": .string(title)], marks: marks)
     try replaceWith(from, closes ? end : to, Fragment(node))
     setSelection(.text(doc, from + 1))
+    return true
+  }
+  /// Paste a task as a reference, keeping the title for other devices and deleted tasks.
+  public func insertTaskLink(to id: String, title: String) throws -> Bool {
+    let start = selection.from, position = doc.resolve(start)
+    guard Node.isNoteID(id), position.parent.isTextblock, !position.parent.type.code else { return false }
+    let marks = position.parent.type.allowedMarks(storedMarks ?? position.marks()).filter { $0.type.name != "link" }
+    let node = schema.nodes["taskReference"]!.create(["taskId": .string(id), "fallbackTitle": .string(title)], marks: marks)
+    try replaceWith(start, selection.to, Fragment(node))
+    setSelection(.text(doc, start + 1))
     return true
   }
   /// Replaces what was found. The new text looks like the start of the old.

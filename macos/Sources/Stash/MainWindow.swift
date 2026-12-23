@@ -215,12 +215,14 @@ private struct TopBar: View {
         BellButton(app: app)
         if let storage = app.storage { SyncButton(app: app, storage: storage) }
         IconButton(title: "Settings (⌘,)", symbol: "settings-2") { app.showSettings() }
-        Menu {
-          Button("Note", icon: "notebook-pen") { app.newNote() }
-          Button("Task", icon: "circle-check") { app.present(.quickAdd) }
-          Button("Project…", icon: "target") { app.newProject() }
-          Button("Habit…", icon: "flame") { app.newHabit() }
-          Button("Notebook…", icon: "notebook") { app.newNotebook() }
+        Dropdown {
+          [
+            MenuChoice("Note", "notebook-pen") { app.newNote() },
+            MenuChoice("Task", "circle-check") { app.present(.quickAdd) },
+            MenuChoice("Project…", "target") { app.newProject() },
+            MenuChoice("Habit…", "flame") { app.newHabit() },
+            MenuChoice("Notebook…", "notebook") { app.newNotebook() },
+          ]
         } label: {
           HStack(spacing: 7) {
             Icon("plus")
@@ -233,7 +235,7 @@ private struct TopBar: View {
           .contentShape(.rect(cornerRadius: 10))
           .accessibilityElement(children: .ignore)
         }
-        .quietMenu()
+        .fixedSize()
         .accessibilityLabel("New")
       }
       .fixedSize()

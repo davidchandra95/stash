@@ -627,7 +627,7 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
     } else if board.string(forType: .string) == nil, let image = ImageFile(board) {
       insertImages([.success(image)])
     } else {
-      pasteText(linked: true)
+      pasteText(from: board, linked: true)
     }
     editor.closeUndoGroup()
   }
@@ -640,13 +640,15 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
     if lines.last?.isEmpty == true { lines.removeLast() }
     return lines.map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) }
   }
-  public override func pasteAsPlainText(_ sender: Any?) { pasteText(linked: false) }
-  private func pasteText(linked: Bool) {
-    guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
-    let note = Node.note(inLink: text.trimmingCharacters(in: .whitespacesAndNewlines))
+  public override func pasteAsPlainText(_ sender: Any?) { pasteText(from: .general, linked: false) }
+  func pasteText(from board: NSPasteboard, linked: Bool) {
+    guard let text = board.string(forType: .string), !text.isEmpty else { return }
+    let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let note = Node.note(inLink: link), task = Node.task(inLink: link)
     perform { edit in
-      if linked, note == nil, try edit.linkSelection(to: text) { return true }
+      if linked, note == nil, task == nil, try edit.linkSelection(to: text) { return true }
       if !edit.selection.isEmpty { _ = try edit.press(.backspace) }
+      if let task, let title = root.taskTitle?(task), try edit.insertTaskLink(to: task, title: title) { return true }
       if let note, let title = root.noteTitle?(note),
         try edit.insertNoteLink(to: note, title: title, replacing: edit.selection.from, edit.selection.from)
       {

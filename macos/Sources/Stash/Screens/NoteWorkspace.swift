@@ -48,18 +48,18 @@ private struct NoteBar: View {
       IconButton(title: app.showsNoteList ? "Hide note list (⌘\\)" : "Show note list (⌘\\)", symbol: "panel-left", isOn: app.showsNoteList) {
         app.showsNoteList.toggle()
       }
-      Menu { NotebookItems(app: app, note: note) } label: {
+      Dropdown(width: 248) { NoteItems(app: app, note: note).notebooks } label: {
         Badge(title: notebook?.name ?? "No notebook", tint: notebook?.tint ?? .grey)
       }
-      .quietMenu().help("Move to another notebook").padding(.leading, 6)
-      Menu { StatusItems(app: app, note: note) } label: {
+      .fixedSize().help("Move to another notebook").padding(.leading, 6)
+      Dropdown { NoteItems(app: app, note: note).statuses } label: {
         if let status = note.status {
           Badge(title: status.label, tint: status.tint)
         } else {
           Text("Set status").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk).frame(height: 25).contentShape(.rect)
         }
       }
-      .quietMenu()
+      .fixedSize()
       Spacer()
       Text("Edited \(note.updated.ago().lowercasedStart)").font(.system(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit()
         .lineLimit(1).padding(.trailing, 6)
@@ -68,10 +68,10 @@ private struct NoteBar: View {
       }
       IconButton(title: "About this note (⌥⌘I)", symbol: "info", isOn: app.notePane == .info) { app.toggle(.info) }
       IconButton(title: "Focus mode (⌘.)", symbol: "maximize-2") { app.isFocusMode = true }
-      Menu { NoteItems(app: app, note: note, place: .open) } label: {
+      Dropdown(width: 264) { NoteItems(app: app, note: note, place: .open).choices } label: {
         Icon("ellipsis").frame(width: 36, height: 36).contentShape(.rect)
       }
-      .quietMenu().accessibilityLabel("More")
+      .fixedSize().accessibilityLabel("More")
     }
     .padding(.horizontal, 14)
     .frame(height: 48)

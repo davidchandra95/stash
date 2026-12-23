@@ -49,8 +49,8 @@ private struct Dock: View {
         }
       }
       Rectangle().fill(.white.opacity(0.2)).frame(width: 1, height: 20).padding(.horizontal, 5)
-      DockMenu(title: "Insert", symbol: "plus") { InsertItems(note: note) }
-      if note.isInTable { DockMenu(title: "Table", symbol: "table") { TableItems(note: note) } }
+      DockMenu(title: "Insert", symbol: "plus") { InsertItems(note: note).choices }
+      if note.isInTable { DockMenu(title: "Table", symbol: "table") { TableItems(note: note).choices } }
       DockButton(title: "Undo", symbol: "undo-2") { note.view.undo(nil) }.disabled(!note.canUndo)
       DockButton(title: "Redo", symbol: "redo-2") { note.view.redo(nil) }.disabled(!note.canRedo)
     }
@@ -62,25 +62,20 @@ private struct Dock: View {
   }
 }
 
-private struct DockMenu<Items: View>: View {
+private struct DockMenu: View {
   let title: String
   let symbol: String
-  @ViewBuilder let items: Items
+  let items: () -> [MenuChoice]
   @State private var isHovered = false
 
   var body: some View {
-    Menu {
-      items
-    } label: {
+    Dropdown(width: 234, edge: .top, choices: items) {
       Icon(symbol)
         .foregroundStyle(.white)
         .frame(width: 40, height: 36)
         .background(.white.opacity(isHovered ? 0.15 : 0), in: .capsule)
         .contentShape(.capsule)
     }
-    .menuStyle(.button)
-    .buttonStyle(.plain)
-    .menuIndicator(.hidden)
     .fixedSize()
     .onHover { isHovered = $0 }
     .help(title)
@@ -91,29 +86,45 @@ private struct DockMenu<Items: View>: View {
 /// What can be added to a note. Shared by the toolbar and the menu bar.
 struct InsertItems: View {
   let note: OpenNote
-  var body: some View {
-    Button("Table", icon: "table") { note.insertTable() }
-    Button("Image…", icon: "image") { note.chooseImages() }
-    Button("Divider", icon: "minus") { note.insertDivider() }
-    Button("Link to a Note…", icon: "link") { note.startLink() }
+  var body: some View { NativeChoices(items: choices) }
+  var choices: [MenuChoice] {
+    [
+      MenuChoice("Table", "table") { note.insertTable() },
+      MenuChoice("Image…", "image") { note.chooseImages() },
+      MenuChoice("Divider", "minus") { note.insertDivider() },
+      MenuChoice("Link to a Note…", "link") { note.startLink() },
+    ]
   }
 }
 
 struct TableItems: View {
   let note: OpenNote
-  var body: some View {
-    ForEach(TableCommand.allCases) { command in
-      if command.startsGroup { Divider() }
-      Button(command.title) { note.run(command) }
-        .disabled(!command.isEnabled(note.view.editor.state))
-    }
-    Divider()
-    Menu("Cell color") {
-      Button("None") { note.setCellColor(nil) }
-      ForEach(CellColor.allCases) { color in
-        Button(color.title) { note.setCellColor(color) }
+  var body: some View { NativeChoices(items: choices) }
+  var choices: [MenuChoice] {
+    var items: [MenuChoice] = []
+    for command in TableCommand.allCases {
+      if command.startsGroup { items.append(.divider) }
+      let icon = switch command {
+      case .rowAbove: "arrow-up"
+      case .rowBelow: "arrow-down"
+      case .columnBefore: "arrow-left"
+      case .columnAfter: "arrow-right"
+      case .merge: "square"
+      case .split: "columns-2"
+      case .headerRow, .headerColumn, .headerCell: "table"
+      case .deleteRow, .deleteColumn, .deleteTable: "trash"
       }
+      items.append(MenuChoice(command.title, icon, enabled: command.isEnabled(note.view.editor.state)) { note.run(command) })
     }
+    items.append(.divider)
+    items.append(.group("Cell color", "palette") {
+      [MenuChoice("None", "minus") { note.setCellColor(nil) }] + CellColor.allCases.map { color in
+        MenuChoice(color.title, "square.fill", tint: Color(hex: UInt32(color.rawValue.dropFirst().prefix(6), radix: 16) ?? 0)) {
+          note.setCellColor(color)
+        }
+      }
+    })
+    return items
   }
 }
 

@@ -109,8 +109,8 @@ struct TaskRow: View {
         Button { choice = .dateButton } label: { RowSymbol("calendar-days") }
           .buttonStyle(.plain).help("Set date").accessibilityLabel("Set date")
           .popover(isPresented: isChoosing(.dateButton), arrowEdge: .bottom) { schedule }
-        Menu { PriorityItems { app.setPriority($0, of: task.id) } } label: { RowSymbol("flag") }
-          .quietMenu().help("Set priority").accessibilityLabel("Set priority")
+        Dropdown { MenuChoice.priorities(task.priority) { app.setPriority($0, of: task.id) } } label: { RowSymbol("flag") }
+          .fixedSize().help("Set priority").accessibilityLabel("Set priority")
       }
     }
     .focusable(false)
@@ -145,12 +145,12 @@ struct TaskRow: View {
         }
       }
       if showsProject, let project = app.library.project(task.projectID) {
-        Menu { ProjectChoices(library: app.library) { app.setProject($0, of: task.id) } } label: {
+        Dropdown(width: 248) { MenuChoice.projects(app.library, task.projectID) { app.setProject($0, of: task.id) } } label: {
           Hoverable { isHovered in
             Badge(title: project.name, tint: project.tint, maxWidth: isCompact ? 96 : 150).opacity(isHovered ? 0.75 : 1)
           }
         }
-        .quietMenu().padding(.leading, 6).help("Change project").accessibilityLabel("Project, \(project.name)")
+        .fixedSize().padding(.leading, 6).help("Change project").accessibilityLabel("Project, \(project.name)")
       }
     }
     .font(.system(size: 14))
@@ -185,16 +185,6 @@ private struct Property<Content: View>: View {
         .background(isHovered ? Color.strongFill : .clear, in: .rect(cornerRadius: 8))
         .contentShape(.rect)
     }
-  }
-}
-
-struct ProjectChoices: View {
-  let library: Library
-  let choose: (String?) -> Void
-  var body: some View {
-    Button("Inbox", icon: "inbox") { choose(nil) }
-    Divider()
-    ForEach(library.projects) { project in Button(project.name) { choose(project.id) } }
   }
 }
 

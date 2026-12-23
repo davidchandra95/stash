@@ -984,7 +984,15 @@ Where the app was changed on purpose after that prototype, the app is right.
 - **Outlines** of a focused field are 2 pt in ink. A width between whole points breaks up at the corners on
   1x screens. Thin capsules are drawn as two filled shapes, not a stroke.
 - **Task details** show one row per property: icon, grey label, value, with a grey "None" when it is empty.
-  The whole row opens its editor.
+  The header has Mark done on the left and Copy task link, Delete and Close on the right.
+  Close with X or Escape. Return adds a line to the description. The Status label and value
+  open the status menu. The arrow advances one stage and stops at Done. The adjacent check
+  turns green on hover and completes the task or reopens it when done. Below Subtasks,
+  keep Mentioned in visible even when empty. Each note uses a 24 pt thumbnail and its title.
+- **Dropdowns** use the shared SwiftUI `Dropdown` with a leading Lucide icon, a label and a
+  trailing accent checkmark for the selected value. Use a raised surface and 12 pt corners.
+  Use 32 pt rows and scroll long lists. Keep context menus
+  and the macOS menu bar native. Share their actions with the dropdown where possible.
 - **Opening the add field** must not move the text in it, so it has no icon in front.
 
 ## Review checklist

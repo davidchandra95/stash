@@ -29,6 +29,30 @@ final class NoteDetailsTests {
     return try Node(json: .object(["type": .string("doc"), "content": .array([.object(["type": .string("paragraph"), "content": .array(parts)])])]))
   }
 
+  @Test func findsSavedTaskMentionsWithoutLoadingNotes() async throws {
+    var id = ""
+    try await open { library, _ in
+      id = library.addNote(titled: "Plans", in: nil).id
+      let doc = try Node(json: JSONValue(data: Data("""
+        {"type":"doc","content":[{"type":"paragraph","content":[
+          {"type":"taskReference","attrs":{"taskId":"task-1","fallbackTitle":"Old name"}},
+          {"type":"text","text":"Other task","marks":[{"type":"link","attrs":{"href":"stash://task/task-10"}}]}
+        ]}]}
+        """.utf8)))
+      #expect(doc.mentionedTasks == ["task-1", "task-10"])
+      library.updateNote(id) { $0.content = doc }
+    }
+    try await open { library, storage in
+      let first = try await storage.taskMentions("task-1")
+      #expect(first == [id])
+      let second = try await storage.taskMentions("task-10")
+      #expect(second == [id])
+      let partial = try await storage.taskMentions("task")
+      #expect(partial.isEmpty)
+      #expect(library.note(id)?.content == nil)
+    }
+  }
+
   @Test func findsBacklinks() async throws {
     var target = "", saved = "", open = ""
     try await self.open { library, _ in

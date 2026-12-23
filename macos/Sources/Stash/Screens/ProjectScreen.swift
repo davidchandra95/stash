@@ -67,8 +67,8 @@ struct ProjectScreen: View {
   @ViewBuilder private func facts(_ tasks: [TaskItem]) -> some View {
     let summary = ProjectSummary(project, done: tasks.count(where: \.isDone), total: tasks.count, today: app.today)
     Button { app.closeProject() } label: { Label("Projects", icon: "arrow-left") }.buttonStyle(BlockButtonStyle()).focusable(false)
-    Menu { ProjectStatusItems(app: app, project: project) } label: { Badge(title: project.status.label, tint: project.status.tint) }
-      .quietMenu()
+    Dropdown { MenuChoice.projectStatuses(project.status) { status in app.library.updateProject(project.id) { $0.status = status } } } label: { Badge(title: project.status.label, tint: project.status.tint) }
+      .fixedSize()
       .accessibilityLabel("Status, \(project.status.label)")
     if let health = summary.health { Badge(title: health.label, tint: health.tint) }
     if let dates = project.dates(today: app.today) { Text(dates).padding(.leading, 4).fixedSize() }
@@ -279,12 +279,12 @@ struct ProjectForm: View {
         .textFieldStyle(.plain).font(.system(size: 15)).lineLimit(1...5).padding(.top, 8).padding(.bottom, 14)
       Divider().overlay(Color.line)
       row("Status") {
-        Menu {
-          ForEach(ProjectStatus.allCases) { status in Button(status.label) { project.status = status } }
+        Dropdown {
+          MenuChoice.projectStatuses(project.status) { project.status = $0 }
         } label: {
           MenuPill(title: project.status.label, isRaised: true)
         }
-        .quietMenu()
+        .fixedSize()
       }
       .padding(.top, 10)
       row("Dates") {
@@ -296,16 +296,12 @@ struct ProjectForm: View {
         Text("The end has to be on or after the start.").font(.system(size: 13)).foregroundStyle(Color.late).padding(.leading, 92)
       }
       row("Notebook") {
-        Menu {
-          Button("None") { project.notebookID = nil }
-          Divider()
-          ForEach(app.library.notebooksInOrder, id: \.notebook.id) { entry in
-            Button(String(repeating: "    ", count: entry.depth) + entry.notebook.name) { project.notebookID = entry.notebook.id }
-          }
+        Dropdown(width: 248) {
+          MenuChoice.notebooks(app.library, project.notebookID, none: "None") { project.notebookID = $0 }
         } label: {
           MenuPill(title: app.library.notebook(project.notebookID)?.name ?? "None", isRaised: true)
         }
-        .quietMenu()
+        .fixedSize()
       }
       row("Color") {
         TintPicker(tint: $project.tint)

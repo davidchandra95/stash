@@ -1,0 +1,252 @@
+import StashModel
+import SwiftUI
+
+/// Shared by in-window dropdowns and the corresponding native context menus.
+struct MenuChoice {
+  let title: String
+  let icon: String
+  var tint: Color = .ink
+  var selected = false
+  var enabled = true
+  var destructive = false
+  var children: (() -> [MenuChoice])?
+  var action: () -> Void = {}
+
+  init(_ title: String, _ icon: String, tint: Color = .ink, selected: Bool = false,
+       enabled: Bool = true, destructive: Bool = false, action: @escaping () -> Void) {
+    self.title = title
+    self.icon = icon
+    self.tint = tint
+    self.selected = selected
+    self.enabled = enabled
+    self.destructive = destructive
+    self.action = action
+  }
+
+  static func group(_ title: String, _ icon: String, children: @escaping () -> [MenuChoice]) -> Self {
+    var item = Self(title, icon) {}
+    item.children = children
+    return item
+  }
+  static var divider: Self { Self("", "", enabled: false) {} }
+  var isDivider: Bool { icon.isEmpty }
+}
+
+struct NativeChoices: View {
+  let items: [MenuChoice]
+  var body: some View {
+    ForEach(items.indices, id: \.self) { index in
+      let item = items[index]
+      if item.isDivider {
+        Divider()
+      } else if let children = item.children {
+        Menu { NativeChoices(items: children()) } label: { MenuLabel(title: item.title, icon: item.icon) }
+      } else if item.selected {
+        Toggle(isOn: Binding(get: { true }, set: { _ in item.action() })) { MenuLabel(title: item.title, icon: item.icon) }
+      } else {
+        Button(role: item.destructive ? .destructive : nil, action: item.action) { MenuLabel(title: item.title, icon: item.icon) }
+          .disabled(!item.enabled)
+      }
+    }
+  }
+}
+
+/// Build choices only while open. A project or notebook list can be long.
+struct Dropdown<Label: View>: View {
+  var width: CGFloat = DropdownList.defaultWidth
+  var edge: Edge = .bottom
+  let choices: () -> [MenuChoice]
+  @ViewBuilder let label: Label
+  @State private var open = false
+
+  var body: some View {
+    Button { open.toggle() } label: { label }
+      .buttonStyle(.plain)
+      .popover(isPresented: $open, arrowEdge: edge) {
+        DropdownList(items: choices(), width: width) { open = false }
+          .presentationBackground(Color.raised)
+          .presentationCornerRadius(12)
+      }
+  }
+}
+
+/// Submenus stay in the same popover. Only a leaf action dismisses it.
+struct DropdownNavigation {
+  private(set) var pages: [[MenuChoice]] = []
+
+  func rows(_ root: [MenuChoice]) -> [MenuChoice] {
+    guard let page = pages.last else { return root }
+    return [MenuChoice("Back", "chevron-left") {}, .divider] + page
+  }
+
+  mutating func goBack() { _ = pages.popLast() }
+
+  mutating func navigate(_ item: MenuChoice, at index: Int) -> Bool {
+    if index == 0, !pages.isEmpty {
+      goBack()
+    } else if let children = item.children {
+      pages.append(children())
+    } else {
+      return false
+    }
+    return true
+  }
+}
+
+struct DropdownList: View {
+  static let defaultWidth: CGFloat = 172
+  static let rowHeight: CGFloat = 32
+  let items: [MenuChoice]
+  let width: CGFloat
+  let close: () -> Void
+  @State private var navigation = DropdownNavigation()
+  @State private var highlight: Int?
+  @FocusState private var focused: Bool
+
+  private func back() {
+    if navigation.pages.isEmpty { close() } else { navigation.goBack() }
+    highlight = nil
+  }
+
+  private func choose(_ item: MenuChoice, at index: Int) {
+    guard item.enabled else { return }
+    if navigation.navigate(item, at: index) {
+      highlight = nil
+    } else {
+      close()
+      DispatchQueue.main.async(execute: item.action)
+    }
+  }
+
+  var body: some View {
+    let choices = navigation.rows(items)
+    let height = choices.reduce(CGFloat.zero) { $0 + ($1.isDivider ? 9 : Self.rowHeight) }
+    ScrollViewReader { proxy in
+      ScrollView {
+        LazyVStack(spacing: 0) {
+          ForEach(choices.indices, id: \.self) { index in
+            let item = choices[index]
+            if item.isDivider {
+              Divider().frame(height: 9)
+            } else {
+              Button { choose(item, at: index) } label: {
+                HStack(spacing: 8) {
+                  Icon(item.icon, size: 16).foregroundStyle(item.destructive ? Color.late : item.tint)
+                  Text(item.title).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(item.destructive ? Color.late : .ink)
+                  Spacer(minLength: 0)
+                  if item.selected { Icon("check", size: 16).foregroundStyle(Color.accent) }
+                  if item.children != nil { Icon("chevron-right", size: 15).foregroundStyle(Color.secondaryInk) }
+                }
+                .font(.system(size: 14, weight: .medium))
+                .padding(.horizontal, 9).frame(height: Self.rowHeight).contentShape(.rect)
+              }
+              .buttonStyle(RowButtonStyle(isSelected: highlight == index, radius: 7, isRaised: true))
+              .focusable(false).disabled(!item.enabled).opacity(item.enabled ? 1 : 0.45)
+              .accessibilityLabel(item.title).accessibilityAddTraits(item.selected ? .isSelected : [])
+              .help(item.title).id(index)
+            }
+          }
+        }
+      }
+      .scrollBounceBehavior(.basedOnSize)
+      .frame(height: min(height, 420))
+      .onChange(of: navigation.pages.count, initial: true) {
+        proxy.scrollTo(choices.firstIndex(where: \.selected) ?? 0, anchor: .center)
+      }
+      .onChange(of: highlight) { if let highlight { proxy.scrollTo(highlight) } }
+    }
+    .padding(5).frame(width: width)
+    .background(Color.raised, in: .rect(cornerRadius: 12))
+    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.raisedLine, lineWidth: 1).allowsHitTesting(false))
+    .focusable().focusEffectDisabled().focused($focused).onAppear { focused = true }
+    .onKeyPress(keys: [.upArrow, .downArrow, .return, .escape, .leftArrow, .rightArrow, .space]) { key in
+      let available = choices.indices.filter { choices[$0].enabled }
+      switch key.key {
+      case .escape: close()
+      case .leftArrow: back()
+      case .upArrow, .downArrow:
+        guard !available.isEmpty else { return .ignored }
+        let down = key.key == .downArrow
+        let current = highlight ?? choices.firstIndex(where: \.selected)
+        let start = current.flatMap { available.firstIndex(of: $0) } ?? (down ? -1 : 0)
+        highlight = available[(start + (down ? 1 : -1) + available.count) % available.count]
+      default:
+        guard let index = highlight, choices.indices.contains(index) else { return .ignored }
+        if key.key != .rightArrow || choices[index].children != nil { choose(choices[index], at: index) }
+      }
+      return .handled
+    }
+  }
+}
+
+extension TaskStage {
+  var menuIcon: String {
+    switch self {
+    case .toDo: "circle"
+    case .doing: "circle-play"
+    case .done: "circle-check"
+    }
+  }
+}
+
+extension MenuChoice {
+  @MainActor static func priorities(_ current: Priority, choose: @escaping (Priority) -> Void) -> [Self] {
+    Priority.allCases.reversed().map { priority in
+      Self(priority.label, priority == .none ? "flag" : "flag.fill",
+           tint: priority == .none ? .ink : priority.color, selected: priority == current) { choose(priority) }
+    }
+  }
+
+  @MainActor static func stages(_ current: TaskStage, choose: @escaping (TaskStage) -> Void) -> [Self] {
+    TaskStage.allCases.map { stage in
+      Self(stage.label, stage.menuIcon, selected: stage == current) { choose(stage) }
+    }
+  }
+
+  @MainActor static func projects(_ library: Library, _ current: String?, choose: @escaping (String?) -> Void) -> [Self] {
+    [Self("Inbox", "inbox", selected: current == nil) { choose(nil) }] + library.projects.map { project in
+      Self(project.name, "target", tint: project.tint.waves[0], selected: project.id == current) { choose(project.id) }
+    }
+  }
+}
+
+extension NoteStatus {
+  var menuIcon: String {
+    switch self {
+    case .active: "circle-play"
+    case .onHold: "circle-pause"
+    case .completed: "circle-check"
+    case .dropped: "circle-x"
+    }
+  }
+}
+
+extension MenuChoice {
+  static func statuses(_ current: NoteStatus?, none: String, choose: @escaping (NoteStatus?) -> Void) -> [Self] {
+    [Self(none, "circle", selected: current == nil) { choose(nil) }] + NoteStatus.allCases.map { status in
+      Self(status.label, status.menuIcon, selected: current == status) { choose(status) }
+    }
+  }
+
+  @MainActor static func notebooks(_ library: Library, _ current: String?, none: String, choose: @escaping (String?) -> Void) -> [Self] {
+    [Self(none, "minus", selected: current == nil) { choose(nil) }] + library.notebooksInOrder.map { entry in
+      let book = entry.notebook
+      return Self(String(repeating: "    ", count: entry.depth) + book.name, "notebook",
+                  tint: book.tint.waves[0], selected: book.id == current) { choose(book.id) }
+    }
+  }
+
+  static func projectStatuses(_ current: ProjectStatus, choose: @escaping (ProjectStatus) -> Void) -> [Self] {
+    ProjectStatus.allCases.map { status in
+      let icon = switch status {
+      case .active: "circle-play"
+      case .planned: "circle"
+      case .onHold: "circle-pause"
+      case .done: "circle-check"
+      case .cancelled: "circle-x"
+      }
+      return Self(status.label, icon, selected: status == current) { choose(status) }
+    }
+  }
+}

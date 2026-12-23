@@ -91,6 +91,10 @@ fn call(service: &Service, name: &str, input: &[u8]) -> Result<Value> {
             service.access(|s| s.delete_notebook(&input))?;
             Ok(Value::Bool(true))
         }
+        "task_mentions" => {
+            let Id { id } = read(input)?;
+            reply(service.access(|s| s.task_mentions(&id))?)
+        }
         "backlinks" => {
             let Id { id } = read(input)?;
             reply(service.access(|s| s.backlink_candidates(&id))?)

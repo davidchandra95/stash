@@ -43,19 +43,20 @@ struct LookTests {
   }
   @Test func findsNotesWithATask() async throws {
     let app = try Self.mentioned()
-    #expect(await app.notesMentioning(app.library.task("task-1")!) == ["week"], "Not in the Trash, and not one that only has the name")
-    #expect(await app.notesMentioning(app.library.task("task-3")!).isEmpty)
+    #expect(try await app.notesMentioning(app.library.task("task-1")!) == ["week"], "Not in the Trash, and not one that only has the name")
+    #expect(try await app.notesMentioning(app.library.task("task-3")!).isEmpty)
   }
 
   @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
   func drawsTheTaskPanel() async throws {
     let folder = URL(filePath: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"]!)
     for (suffix, dark) in [("", false), ("-dark", true)] {
-      for (name, id) in [("panel-full", "task-1"), ("panel-empty", "task-2")] {
+      for (name, id) in [("panel-full", "task-1"), ("panel-empty", "task-3"), ("panel-done", "task-1")] {
         let app = try Self.mentioned()
         app.show(.tasks)
+        if name == "panel-done" { app.library.updateTask(id) { $0.stage = .done } }
         let view = NSHostingView(rootView: TaskPanel(app: app, task: app.library.task(id)!).foregroundStyle(Color.ink).background(Color.paper).environment(app.reminders))
-        view.frame.size = NSSize(width: TaskPanel.width, height: 860)
+        view.frame.size = NSSize(width: name == "panel-done" ? 320 : TaskPanel.width, height: 860)
         let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

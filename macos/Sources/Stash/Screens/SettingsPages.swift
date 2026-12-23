@@ -45,18 +45,19 @@ struct SettingsList {
   ) -> Setting {
     Setting(title, details) { Tabs(title, selection: bind(key), choices, isRaised: true) }
   }
-  private func menu<Value: Hashable>(
-    _ title: String, _ key: WritableKeyPath<Preferences, Value>, _ choices: [(value: Value, title: String)], _ details: String = ""
-  ) -> Setting {
+  private func menu(_ title: String, _ items: [MenuChoice], _ details: String = "") -> Setting {
     Setting(title, details) {
-      let current = choices.first { $0.value == preferences[keyPath: key] }?.title ?? choices[0].title
-      Menu {
-        Picker(title, selection: bind(key)) { ForEach(choices, id: \.value) { Text($0.title).tag($0.value) } }.pickerStyle(.inline).labelsHidden()
-      } label: {
-        MenuPill(title: current, isRaised: true)
-      }
-      .quietMenu()
-      .accessibilityLabel("\(title), \(current)")
+      let current = items.first(where: \.selected)?.title ?? "None"
+      Dropdown(width: 248) { items } label: { MenuPill(title: current, isRaised: true) }
+        .fixedSize().accessibilityLabel("\(title), \(current)")
+    }
+  }
+
+  private func timeChoices(
+    _ key: WritableKeyPath<Preferences, Int?>, _ values: [(Int?, String)], icon: String
+  ) -> [MenuChoice] {
+    values.map { value, title in
+      MenuChoice(title, icon, selected: preferences[keyPath: key] == value) { bind(key).wrappedValue = value }
     }
   }
 
@@ -84,15 +85,17 @@ struct SettingsList {
     ]
   }
   private var defaults: [Setting] {
-    let notebooks = app.library.notebooksInOrder.map { (String?.some($0.notebook.id), String(repeating: "    ", count: $0.depth) + $0.notebook.name) }
     let lengths = Set([30, 60, 90] + [preferences.newTasks.length].compactMap(\.self)).sorted()
+    let durations: [(Int?, String)] = [(nil, "None")] + lengths.map {
+      ($0, $0 % 60 == 0 ? "\($0 / 60) hr" : $0 == 90 ? "1.5 hr" : "\($0) min")
+    }
     return [
-      menu("Default notebook", \.noteNotebookID, [(nil, "None")] + notebooks, "For new notes, unless you’re in another one"),
-      menu("Default note status", \.noteStatus, [(nil, "None")] + NoteStatus.allCases.map { ($0, $0.label) }),
-      menu(
-        "Default task length", \.newTasks.length, [(nil, "None")] + lengths.map { ($0, $0 % 60 == 0 ? "\($0 / 60) hr" : $0 == 90 ? "1.5 hr" : "\($0) min") },
-        "For new tasks with a time but no end"),
-      menu("Default priority", \.newTasks.priority, Priority.allCases.map { ($0, $0.label) }, "For new tasks"),
+      menu("Default notebook", MenuChoice.notebooks(app.library, preferences.noteNotebookID, none: "None") {
+        app.preferences.noteNotebookID = $0
+      }, "For new notes, unless you’re in another one"),
+      menu("Default note status", MenuChoice.statuses(preferences.noteStatus, none: "None") { app.preferences.noteStatus = $0 }),
+      menu("Default task length", timeChoices(\.newTasks.length, durations, icon: "clock"), "For new tasks with a time but no end"),
+      menu("Default priority", MenuChoice.priorities(preferences.newTasks.priority) { app.preferences.newTasks.priority = $0 }, "For new tasks"),
     ]
   }
   private var notifications: [Setting] {
@@ -114,8 +117,8 @@ struct SettingsList {
           PermissionButton(center: center)
         }
       },
-      menu("Reminder for timed tasks", \.reminders.timed, choices(true, preferences.reminders.timed), "Unless a task has its own"),
-      menu("Reminder for all-day tasks", \.reminders.allDay, choices(false, preferences.reminders.allDay), "Unless a task has its own"),
+      menu("Reminder for timed tasks", timeChoices(\.reminders.timed, choices(true, preferences.reminders.timed), icon: "bell"), "Unless a task has its own"),
+      menu("Reminder for all-day tasks", timeChoices(\.reminders.allDay, choices(false, preferences.reminders.allDay), icon: "bell"), "Unless a task has its own"),
     ]
   }
   private var calendarSettings: [Setting] {

@@ -251,13 +251,6 @@ struct SwitchStyle: ToggleStyle {
   }
 }
 
-/// A menu whose label looks like the buttons around it.
-extension View {
-  func quietMenu() -> some View {
-    menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-  }
-}
-
 /// Things in a row, going on below when they don't fit.
 struct Flow: Layout {
   var spacing: CGFloat
