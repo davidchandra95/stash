@@ -207,8 +207,10 @@ function hitsKnownFault(e: Editor, op: string) {
   // After a list that ends with a divider, Backspace also removes the divider.
   if (op === 'backspace' && empty && !$from.parentOffset && $from.depth === 1) {
     let last = $from.doc.resolve($from.before()).nodeBefore
-    if (last?.type.name === 'mixedList') while (last?.lastChild) last = last.lastChild
-    if (last?.type.name === 'horizontalRule') return true
+    if (last?.type.name === 'mixedList') {
+      while (last?.lastChild) last = last.lastChild
+      if (last?.type.name === 'horizontalRule') return true
+    }
   }
   const indent = op === 'tab' || op === 'shiftTab'
   const parent = $from.parent
@@ -571,9 +573,9 @@ it('writes tables.json', () => {
         break
       }
       if (op !== 'redo' && e.state.doc.eq(before) && redoDepth(e.state) < redos) break
-      // Enter in a list can split the cell, and Delete can remove text from the next cell.
+      // Enter in a list can split the cell.
       if (
-        ['enter', 'delete', 'backspace'].includes(op) &&
+        ['enter', 'backspace'].includes(op) &&
         others !== null &&
         otherCells(e) !== others
       )
