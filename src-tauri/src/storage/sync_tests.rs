@@ -884,3 +884,40 @@ fn synced_status_applies_and_missing_or_unknown_status_is_handled() {
     .unwrap();
     assert!(s.finish_sync().is_err());
 }
+
+#[test]
+#[ignore = "requires isolated HTTP service and STASH_SYNC_TEST_LOGIN_FILE"]
+fn a_password_signs_in_through_real_http_service() {
+    let file = std::env::var("STASH_SYNC_TEST_LOGIN_FILE").expect("test login file");
+    let login = std::fs::read_to_string(file).unwrap();
+    let mut lines = login.lines();
+    let (username, password) = (lines.next().unwrap(), lines.next().unwrap());
+    let url = std::env::var("STASH_SYNC_TEST_URL").unwrap_or("http://127.0.0.1:18089".into());
+    let http = http_client().unwrap();
+    let wrong = sign_in(&http, &url, username, "not the password", "device").unwrap_err();
+    assert_eq!(wrong, "Wrong username or password.");
+
+    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut a = Store::open(a_dir.path()).unwrap();
+    let mut b = Store::open(b_dir.path()).unwrap();
+    let mut tokens = vec![];
+    for s in [&a, &b] {
+        let device = s.sync_device().unwrap();
+        let token = sign_in(&http, &url, username, password, &device).unwrap();
+        let info = fetch_server_info(&http, &url, &token).unwrap();
+        s.save_sync_endpoint(&url, &info.library_id).unwrap();
+        tokens.push(token);
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    a.save_note_record(&note(&id, "signed in", 0)).unwrap();
+    a.sync_with(&url, &tokens[0], |_| {}).unwrap();
+    b.sync_with(&url, &tokens[1], |_| {}).unwrap();
+    assert_eq!(b.note(&id, true).unwrap().title, "signed in");
+
+    // Signing in again from the same device replaces its token.
+    let device = a.sync_device().unwrap();
+    let renewed = sign_in(&http, &url, username, password, &device).unwrap();
+    let error = a.sync_with(&url, &tokens[0], |_| {}).err().unwrap();
+    assert!(error.contains("signed out"), "{error}");
+    a.sync_with(&url, &renewed, |_| {}).unwrap();
+}

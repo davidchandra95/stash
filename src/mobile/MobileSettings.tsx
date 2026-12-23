@@ -950,7 +950,7 @@ export default function MobileSettings({
             id: 'sync-connection',
             category: 'sync' as const,
             group: 'Server',
-            search: 'Sync connection server URL device token Keystore',
+            search: 'Sync connection sign in server URL username password device token Keystore',
             content: <div className="settings-form">{syncSettings}</div>,
           },
         ]
