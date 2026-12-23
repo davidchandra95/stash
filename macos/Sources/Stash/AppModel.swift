@@ -1,0 +1,480 @@
+import AppKit
+import Combine
+import OSLog
+import StashDocument
+import StashEditor
+import StashModel
+import StashStorage
+import SwiftUI
+
+enum Area: String, CaseIterable, Identifiable {
+  case home, notes, tasks, projects, calendar, habits
+  var id: Self { self }
+  var title: String { rawValue.capitalized }
+  var symbol: String {
+    switch self {
+    case .home: "house"
+    case .notes: "square.and.pencil"
+    case .tasks: "checkmark.circle"
+    case .projects: "target"
+    case .calendar: "calendar"
+    case .habits: "flame"
+    }
+  }
+}
+
+struct Toast: Identifiable {
+  let id = UUID()
+  let message: String
+  var undo: (() -> Void)?
+}
+
+/// What the window shows, and the actions shared by its screens, menus and shortcuts.
+@MainActor @Observable
+final class AppModel {
+  enum Overlay { case quickAdd, search, project, habit }
+
+  let library: Library
+  /// Nil for the sample, which isn't saved.
+  private(set) var storage: Storage?
+  private(set) var area = Area.home
+  /// The open note. It covers the area it was opened from.
+  private(set) var noteID: String?
+  private(set) var tabs: [String] = []
+  var showsNoteList = true
+
+  var scope = NoteScope.all
+  var noteFilter = NoteFilter()
+  var noteSort = NoteSort.edited
+  var showsCovers = true
+
+  var taskList = TaskList.today { didSet { if taskList != oldValue { finishEdit() } } }
+  var selectedTaskID: String?
+  /// The task being changed in its row.
+  struct TaskEdit {
+    let id: String
+    let composer: Composer
+  }
+  private(set) var taskEdit: TaskEdit?
+  /// The task under the pointer, for the shortcut.
+  @ObservationIgnored var hoveredTaskID: String?
+
+  /// The open project. Without one the area shows them all.
+  private(set) var projectID: String?
+  var projectLayout = ProjectLayout.cards
+  var projectSort = ProjectSort.health
+  var isProjectSortDescending = false
+  var showsBoard = false { didSet { if showsBoard != oldValue { finishEdit() } } }
+  /// The project in the form, which may be a new one.
+  private(set) var editedProject: Project?
+  var projectBeingDeleted: Project?
+
+  let calendar = CalendarModel()
+
+  /// The habit whose details are open.
+  private(set) var habitID: String?
+  /// The day whose note is shown in the details.
+  var habitDay = Day.today
+  var showsActivity = false { didSet { if showsActivity != oldValue { habitID = nil } } }
+  var showsArchivedHabits = false
+  /// The habit in the form.
+  private(set) var editedHabit: Habit?
+
+  private(set) var overlay: Overlay?
+  /// Counts openings, so that opening again never brings back a panel that is still fading out.
+  private(set) var overlayNumber = 0
+  let quickComposer: Composer
+  private(set) var toast: Toast?
+  /// Changes at midnight, so lists move on while the app stays open.
+  private(set) var today = Day.today
+
+  @ObservationIgnored weak var window: NSWindow?
+  @ObservationIgnored private weak var focusBeforeOverlay: NSResponder?
+  @ObservationIgnored private var openNotes: [String: OpenNote] = [:]
+  /// Reads the content of the note that was asked for last.
+  @ObservationIgnored private var loading: Task<Void, Never>?
+  @ObservationIgnored private var dayChanges: AnyCancellable?
+  private static let log = Logger(subsystem: "local.upnote2.native", category: "app")
+
+  init(library: Library) {
+    self.library = library
+    quickComposer = Composer(library)
+    dayChanges = NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)
+      .sink { [weak self] _ in MainActor.assumeIsolated { self?.today = .today } }
+  }
+
+  // MARK: Storage
+
+  /// Opens the library in a folder and keeps it saved from then on.
+  func open(_ folder: URL) async throws {
+    let storage = try await Storage.open(folder, in: library)
+    storage.draft = { [weak self] in self?.openNotes[$0]?.draft }
+    self.storage = storage
+  }
+  /// Saves everything, including what was typed just now. False when something could not be saved.
+  @discardableResult
+  func save() async -> Bool {
+    settle()
+    return await storage?.save() ?? true
+  }
+  func refreshActivity() async {
+    do { try await storage?.refreshActivity() } catch { say("The activity could not be read. \(error.localizedDescription)") }
+  }
+  /// Reads a note's content and then opens it, unless something else was opened in the meantime.
+  private func load(_ note: Note, _ storage: Storage, inNewTab: Bool) {
+    loading?.cancel()
+    loading = Task { [weak self] in
+      do {
+        try await storage.load(note.id)
+        if !Task.isCancelled { self?.open(note.id, inNewTab: inNewTab) }
+      } catch {
+        if !Task.isCancelled { self?.couldNotOpen(note, error) }
+      }
+    }
+  }
+  private func couldNotOpen(_ note: Note, _ error: Error) {
+    Self.log.error("Opening a note failed: \(String(describing: error), privacy: .private)")
+    say("“\(note.displayTitle)” could not be opened. It has not been changed.")
+  }
+
+  // MARK: Moving around
+
+  func show(_ area: Area) {
+    loading?.cancel()
+    finishEdit()
+    leaveNote()
+    (selectedTaskID, projectID, habitID) = (nil, nil, nil)
+    self.area = area
+  }
+  /// The open note, ready for editing.
+  var note: OpenNote? { noteID.flatMap { openNotes[$0] } }
+
+  func open(_ id: String, inNewTab: Bool = false) {
+    guard let note = library.note(id), !note.isTrashed else { return }
+    if note.content == nil, let storage { return load(note, storage, inNewTab: inNewTab) }
+    loading?.cancel()
+    if openNotes[id] == nil {
+      do {
+        guard let content = note.content else { return }
+        let open = try OpenNote(id: id, title: note.title, doc: content)
+        open.onSettle = { [weak self] in self?.save($0) }
+        open.onEdit = { [weak self] in self?.storage?.typed(in: id) }
+        openNotes[id] = open
+      } catch {
+        return couldNotOpen(note, error)
+      }
+    }
+    finishEdit()
+    let previous = noteID
+    if previous != id { self.note?.settle() }
+    if !tabs.contains(id) {
+      if !inNewTab, let previous, let index = tabs.firstIndex(of: previous) {
+        tabs[index] = id
+        close(previous)
+      } else {
+        tabs.append(id)
+      }
+    }
+    noteID = id
+    selectedTaskID = nil
+  }
+  func leaveNote() {
+    loading?.cancel()
+    guard let id = noteID else { return }
+    note?.settle()
+    noteID = nil
+    if isBlank(id) { closeTab(id) }
+  }
+  func closeTab(_ id: String) {
+    openNotes[id]?.settle()
+    let index = tabs.firstIndex(of: id)
+    tabs.removeAll { $0 == id }
+    if noteID == id {
+      noteID = nil
+      if let index, !tabs.isEmpty { open(tabs[min(index, tabs.count - 1)]) }
+    }
+    close(id)
+  }
+  private func close(_ id: String) {
+    openNotes[id]?.settle()
+    let blank = isBlank(id)
+    openNotes[id] = nil
+    if blank { library.discardNote(id) }
+  }
+  /// A new note that nothing was written in.
+  private func isBlank(_ id: String) -> Bool {
+    library.note(id).map { $0.title.isEmpty && $0.content == Schema.notes.emptyDocument } ?? false
+  }
+  private func save(_ open: OpenNote) {
+    library.updateNote(open.id) { note in
+      guard note.title != open.title || note.content !== open.doc && note.content != open.doc else { return }
+      (note.title, note.content, note.updated) = (open.title, open.doc, Date())
+    }
+  }
+  /// Puts everything typed so far into the library.
+  func settle() { openNotes.values.forEach { $0.settle() } }
+
+  /// The notes beside the open one: the list it was opened from.
+  var listScope: NoteScope {
+    guard area == .notes, scope != .trash, let noteID, library.notes(in: scope).contains(where: { $0.id == noteID }) else {
+      return .all
+    }
+    return scope
+  }
+  func title(of scope: NoteScope) -> String {
+    switch scope {
+    case .all: "Everything"
+    case .quickAccess: "Quick Access"
+    case .trash: "Trash"
+    case .notebook(let id): library.notebook(id)?.name ?? "Notebook"
+    }
+  }
+
+  // MARK: Notes
+
+  func newNote(titled title: String = "") {
+    let notebook: String? =
+      if let noteID { library.note(noteID)?.notebookIDs.first }
+      else if area == .notes, case .notebook(let id) = scope { id }
+      else { nil }
+    let note = library.addNote(titled: title, in: notebook)
+    open(note.id, inNewTab: noteID != nil)
+    if title.isEmpty { self.note?.focusesTitle = true }
+  }
+  func trashNote(_ id: String) {
+    guard let note = library.note(id) else { return }
+    if tabs.contains(id) { closeTab(id) }
+    library.updateNote(id) { $0.isTrashed = true }
+    say("“\(note.displayTitle)” moved to Trash") { [library] in library.updateNote(id) { $0.isTrashed = false } }
+  }
+  func restoreNote(_ id: String) {
+    guard let note = library.note(id) else { return }
+    library.updateNote(id) { $0.isTrashed = false }
+    say("“\(note.displayTitle)” restored") { [library] in library.updateNote(id) { $0.isTrashed = true } }
+  }
+  func move(_ id: String, to notebookID: String?) {
+    library.updateNote(id) { $0.notebookIDs = notebookID.map { [$0] } ?? [] }
+  }
+
+  /// The notebook being named, and the one it goes in.
+  struct NewNotebook { var parentID: String? }
+  var notebookBeingNamed: NewNotebook?
+  func newNotebook(in parentID: String? = nil) { notebookBeingNamed = NewNotebook(parentID: parentID) }
+  func addNotebook(named name: String) {
+    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    defer { notebookBeingNamed = nil }
+    guard let parentID = notebookBeingNamed?.parentID, !name.isEmpty else {
+      if !name.isEmpty { open(library.addNotebook(named: name, tint: nextTint)) }
+      return
+    }
+    open(library.addNotebook(named: name, tint: library.notebook(parentID)?.tint ?? nextTint, parentID: parentID))
+  }
+  private func open(_ notebook: Notebook) {
+    show(.notes)
+    noteFilter = NoteFilter()
+    scope = .notebook(notebook.id)
+  }
+  /// The color used least so far.
+  private var nextTint: Tint {
+    Tint.allCases.min { a, b in library.notebooks.count { $0.tint == a } < library.notebooks.count { $0.tint == b } }!
+  }
+
+  // MARK: Projects
+
+  func openProject(_ id: String) {
+    show(.projects)
+    projectID = id
+  }
+  func closeProject() {
+    finishEdit()
+    (projectID, selectedTaskID) = (nil, nil)
+  }
+  func newProject() {
+    let tint = Tint.allCases.min { a, b in library.projects.count { $0.tint == a } < library.projects.count { $0.tint == b } }!
+    editedProject = Project(name: "", tint: tint)
+    present(.project)
+  }
+  func editProject(_ id: String) {
+    editedProject = library.project(id)
+    if editedProject != nil { present(.project) }
+  }
+  func save(_ project: Project) {
+    dismissOverlay()
+    if library.project(project.id) != nil { return library.updateProject(project.id) { $0 = project } }
+    library.add(project)
+    openProject(project.id)
+  }
+  /// Asks what to do with its tasks. Without any it is deleted right away.
+  func askToDeleteProject(_ id: String) {
+    if library.tasks(in: id).isEmpty { deleteProject(id, withTasks: false) } else { projectBeingDeleted = library.project(id) }
+  }
+  func deleteProject(_ id: String, withTasks: Bool) {
+    guard let project = library.project(id) else { return }
+    let hasTasks = !library.tasks(in: id).isEmpty
+    guard let restore = library.deleteProject(id, withTasks: withTasks) else { return }
+    projectBeingDeleted = nil
+    if projectID == id { closeProject() }
+    let tasks = !hasTasks ? "" : withTasks ? " and its tasks" : ". Its tasks are in the Inbox"
+    say("Deleted “\(project.name)”\(tasks)", undo: restore)
+  }
+
+  // MARK: Habits
+
+  func newHabit() {
+    let tint = Tint.allCases.min { a, b in library.habits.count { $0.tint == a } < library.habits.count { $0.tint == b } }!
+    editedHabit = Habit(name: "", tint: tint, start: today)
+    present(.habit)
+  }
+  /// Adds it and stays on the page it was made from.
+  func add(_ habit: Habit) {
+    dismissOverlay()
+    library.add(habit)
+    say("Added “\(habit.name)” to Habits") { [weak self] in
+      if self?.habitID == habit.id { self?.habitID = nil }
+      _ = self?.library.deleteHabit(habit.id)
+    }
+  }
+  /// Shows a habit's details from anywhere.
+  func openHabit(_ id: String, on day: Day? = nil) {
+    if area != .habits || noteID != nil { show(.habits) }
+    showsActivity = false
+    (habitID, habitDay) = (id, day ?? today)
+  }
+  func selectHabit(_ id: String?) { (habitID, habitDay) = (id == habitID ? nil : id, today) }
+  func toggle(_ habit: Habit, on day: Day) { library.setCheckIn(habit.id, day, today: today) { $0.isDone.toggle() } }
+  func setArchived(_ isArchived: Bool, _ habit: Habit) {
+    library.updateHabit(habit.id) { $0.isArchived = isArchived }
+    if habitID == habit.id { habitID = nil }
+    say("“\(habit.name)” \(isArchived ? "archived" : "restored")") { [library] in library.updateHabit(habit.id) { $0.isArchived = !isArchived } }
+  }
+  func deleteHabit(_ habit: Habit) {
+    if habitID == habit.id { habitID = nil }
+    if let restore = library.deleteHabit(habit.id) { say("Deleted “\(habit.name)”", undo: restore) }
+  }
+
+  // MARK: Tasks
+
+  func add(_ task: TaskItem) {
+    library.add(task)
+    let place = library.project(task.projectID).map { "to \($0.name)" }
+    let when = task.due.map { due in
+      let day = due.name(today: today)
+      return "for " + (abs(today.days(until: due)) <= 1 ? day.lowercased() : day)
+    }
+    let details = [place, when].compactMap { $0 }
+    say("Added " + (details.isEmpty ? "to Inbox" : details.joined(separator: " "))) { [weak self] in self?.removeTask(task.id) }
+  }
+  private func removeTask(_ id: String) {
+    if selectedTaskID == id { selectedTaskID = nil }
+    library.deleteTask(id)
+  }
+  /// Shows a task in the list it is in.
+  func reveal(_ task: TaskItem) {
+    let lists: [TaskList] = task.isDone ? [.completed] : [.today, .next7, .inbox, .high]
+    let list = lists.first { library.sections($0, today: today).contains { $0.tasks.contains { $0.id == task.id } } }
+    if let list { taskList = list }
+    show(.tasks)
+    selectedTaskID = task.id
+  }
+  /// Opens or closes a task's details next to where it was clicked.
+  func selectTask(_ id: String) {
+    if area == .home {
+      taskList = .today
+      show(.tasks)
+    }
+    selectedTaskID = selectedTaskID == id ? nil : id
+  }
+  func editTask(_ id: String) {
+    finishEdit()
+    guard let task = library.task(id) else { return }
+    taskEdit = TaskEdit(id: id, composer: Composer(library, editing: task))
+  }
+  /// Changes the task under the pointer, or else the one whose details are open.
+  func editTaskAtPointer() {
+    let showsRows = area == .tasks || area == .projects && projectID != nil && !showsBoard
+    guard noteID == nil, overlay == nil, let id = hoveredTaskID ?? (showsRows ? selectedTaskID : nil) else { return NSSound.beep() }
+    editTask(id)
+  }
+  /// Going anywhere else keeps what was typed. Only Cancel and Escape drop it.
+  func finishEdit(saving: Bool = true) {
+    guard let edit = taskEdit else { return }
+    taskEdit = nil
+    if saving, !edit.composer.draft.isEmpty { change(edit.id, { _ in "Task updated" }) { edit.composer.draft.apply(to: &$0) } }
+  }
+  /// Changes a task and offers to undo it, since it may leave the list.
+  func change(_ id: String, _ message: (TaskItem) -> String?, _ change: (inout TaskItem) -> Void) {
+    guard let before = library.task(id) else { return }
+    library.updateTask(id, change)
+    guard let after = library.task(id), after != before, let message = message(after) else { return }
+    say(message) { [library] in library.restore(before) }
+  }
+  func setSchedule(_ schedule: Schedule, of task: TaskItem) {
+    change(task.id, { $0.due == task.due ? nil : "“\($0.title)”: \($0.when(self.today))" }) { $0.schedule = schedule }
+  }
+  func setPriority(_ priority: Priority, of id: String) {
+    change(id, { "“\($0.title)”: \(priority == .none ? "no" : priority.label.lowercased()) priority" }) { $0.priority = priority }
+  }
+  func setProject(_ projectID: String?, of id: String) {
+    let name = library.project(projectID)?.name ?? "Inbox"
+    change(id, { "“\($0.title)” moved to \(name)" }) { $0.projectID = projectID }
+  }
+  func setTag(_ tag: String, _ isOn: Bool, of id: String) {
+    library.updateTask(id) { task in
+      task.tags.removeAll { $0 == tag }
+      if isOn { task.tags.append(tag) }
+    }
+  }
+  func move(_ task: TaskItem, to stage: TaskStage) {
+    guard task.stage != stage else { return }
+    if stage == .done { complete(task) } else { library.updateTask(task.id) { $0.stage = stage } }
+  }
+  func toggle(_ task: TaskItem) {
+    if task.isDone { library.updateTask(task.id) { $0.completed = nil } } else { complete(task) }
+  }
+  private func complete(_ task: TaskItem) {
+    guard let before = library.task(task.id) else { return }
+    guard let copy = library.complete(task.id, today: today) else {
+      return say("Task completed") { [library] in library.updateTask(task.id) { $0.stage = before.stage } }
+    }
+    let next = library.task(task.id)?.due?.name(today: today) ?? ""
+    say("“\(task.title)” done. Next: \(next)") { [library] in
+      library.deleteTask(copy.id)
+      library.restore(before)
+    }
+  }
+  func deleteTask(_ id: String) {
+    if selectedTaskID == id { selectedTaskID = nil }
+    if taskEdit?.id == id { taskEdit = nil }
+    guard let task = library.deleteTask(id) else { return }
+    say("Task deleted") { [library] in library.add(task) }
+  }
+
+  // MARK: Overlays and messages
+
+  func present(_ overlay: Overlay) {
+    if self.overlay == nil { focusBeforeOverlay = window?.firstResponder }
+    if self.overlay != overlay { overlayNumber += 1 }
+    self.overlay = overlay
+  }
+  /// Closes the overlay and goes back to where the cursor was.
+  func dismissOverlay() {
+    guard overlay != nil else { return }
+    overlay = nil
+    if let view = focusBeforeOverlay as? NSView, view.window === window { window?.makeFirstResponder(view) }
+    focusBeforeOverlay = nil
+  }
+  func say(_ message: String, undo: (() -> Void)? = nil) {
+    let toast = Toast(message: message, undo: undo)
+    self.toast = toast
+    NSAccessibility.post(
+      element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: message])
+    Task { [weak self] in
+      try? await Task.sleep(for: .seconds(5))
+      if self?.toast?.id == toast.id { self?.toast = nil }
+    }
+  }
+  func undoToast() {
+    toast?.undo?()
+    toast = nil
+  }
+}

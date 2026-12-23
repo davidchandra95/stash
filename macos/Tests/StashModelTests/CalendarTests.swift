@@ -1,0 +1,149 @@
+import Foundation
+import Testing
+
+@testable import StashModel
+
+@MainActor
+struct CalendarTests {
+  private let today = Day("2026-12-23")!
+
+  /// Lays out the same made-up tasks and projects as the current app and compares everything.
+  @Test func matchesTheCurrentApp() throws {
+    let committed = URL(filePath: #filePath).appending(path: "../../../../fixtures/tasks/calendar.json").standardizedFileURL
+    let url = ProcessInfo.processInfo.environment["STASH_CALENDAR_FIXTURE"].map { URL(filePath: $0) } ?? committed
+    let cases = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [[String: Any]]
+    var different: [String: (count: Int, example: String)] = [:], moves = 0, blocks = 0
+    for (index, entry) in cases.enumerated() {
+      let rows = { (key: String) in entry[key] as! [[Any]] }
+      let line = { (row: [Any]) in row.map { $0 is NSNull ? "-" : "\($0)" }.joined(separator: " ") }
+      func compare(_ what: String, _ mine: [String], _ theirs: [String]) {
+        guard mine != theirs else { return }
+        different[what] = ((different[what]?.count ?? 0) + 1, different[what]?.example ?? "case \(index)\n \(mine)\n \(theirs)")
+      }
+      let today = Day(entry["today"] as! String)!, firstWeekday = entry["firstDay"] as! Int
+      let tasks = rows("tasks").map { row in
+        var task = TaskItem(id: row[0] as! String, title: "", created: .distantPast)
+        task.due = (row[1] as? String).flatMap { Day($0) }
+        (task.time, task.endTime) = ((row[2] as? String).flatMap { Clock($0) }, (row[3] as? String).flatMap { Clock($0) })
+        task.isStarted = row[4] as? String == "doing"
+        task.completed = row[4] as? String == "done" ? .distantPast : nil
+        task.projectID = row[5] as? String
+        return task
+      }
+      let days = CalendarView.week.days(around: today, firstWeekday: firstWeekday)
+      let laidOut = days.flatMap { CalendarLayout.blocks(tasks, on: $0, minimumMinutes: entry["minimum"] as! Int) }
+      blocks += laidOut.count
+      compare(
+        "blocks", laidOut.map { "\($0.task.id) \($0.day.text) \($0.start) \($0.end) \($0.lane) \($0.lanes)" }.sorted(),
+        rows("timed").map(line).sorted())
+      compare(
+        "all day", tasks.filter { $0.time == nil && days.contains($0.due!) }.map { "\($0.id) \($0.due!.text)" }.sorted(),
+        rows("allDay").map(line).sorted())
+      for move in entry["moves"] as! [[String: Any]] {
+        moves += 1
+        let number = { (key: String) in move[key] as! Int }
+        let task = tasks.first { $0.id == move["id"] as! String }!, target = Day(move["target"] as! String)!
+        let block = CalendarLayout.blocks([task], on: Day(move["day"] as! String)!)[0]
+        let top = CalendarLayout.snappedTop(of: block, grab: Double(number("grab")), pointer: Double(number("pointer")))
+        let start = CalendarLayout.start(of: block, movedTo: target, top: top)
+        compare("move", ["\(top) \(start.day.text) \(start.minute)"], ["\(number("landed")) \(line(move["start"] as! [Any]))"])
+        // A task here is at most a day long, the current app has no limit.
+        var resized = task
+        resized.apply(.length(number("edge") + (block.isContinued ? 1440 : 0) - task.time!.minutes))
+        compare("resize", ["\(resized.length!)"], ["\(min(1440, number("length")))"])
+      }
+      for (view, row) in zip([CalendarView.day, .week, .month], rows("views")) {
+        let days = view.days(around: today, firstWeekday: firstWeekday)
+        let shift = { view.shifted(today, by: $0, firstWeekday: firstWeekday).text }
+        compare(
+          "\(view)", ["\(days[0].text) \(days.last!.text) \(days.count)", shift(1), shift(-1)],
+          [line(row[0] as! [Any]), row[1] as! String, row[2] as! String])
+      }
+      let projects = rows("projects").map { row in
+        var project = Project(id: row[0] as! String, name: row[1] as! String, tint: .blue)
+        project.status = ProjectStatus(rawValue: row[2] as! String)!
+        (project.start, project.end) = ((row[3] as? String).flatMap { Day($0) }, (row[4] as? String).flatMap { Day($0) })
+        return project
+      }
+      let summaries = Library(projects: projects, tasks: tasks).summaries(today: today)
+      let names: [ProjectHealth: String] = [.overdue: "overdue", .atRisk: "at_risk", .onTrack: "on_track"]
+      compare(
+        "summary", summaries.map { "\($0.id) \($0.done) \($0.total) \($0.health.map { names[$0]! } ?? "-") \($0.open)" },
+        rows("summaries").map(line))
+      for (sort, row) in zip(ProjectSort.allCases, rows("sorted")) {
+        #expect(sort.rawValue == row[0] as! String)
+        compare(
+          "sorted by \(sort)", [false, true].map { sort.sorted(summaries, descending: $0).map(\.id).joined() },
+          [row[1], row[2]].map { ($0 as! [String]).joined() })
+      }
+      let range = ProjectTimeline(projects, today: today)
+      compare(
+        "timeline", [range.map { "\($0.start.text) \($0.end.text) \($0.months.count)" } ?? "-"],
+        [(entry["range"] as? [Any]).map(line) ?? "-"])
+    }
+    print("Compared \(cases.count) calendars, \(blocks) blocks, \(moves) moves")
+    for (what, problem) in different { print("× \(problem.count) \(what): \(problem.example)") }
+    #expect(different.isEmpty && blocks > 0 && moves > 0)
+  }
+
+  @Test func movesTasks() {
+    var task = TaskItem(title: "Night train")
+    (task.due, task.time, task.endTime) = (today, Clock("22:00"), Clock("01:30"))
+    #expect(task.length == 210)
+    let tomorrow = today.adding(days: 1)!
+    let late = CalendarLayout.blocks([task], on: tomorrow)
+    #expect(late.map(\.start) == [0] && late.map(\.end) == [90] && late[0].isContinued)
+    #expect(!late[0].isPast(tomorrow, minute: 60) && late[0].isPast(tomorrow, minute: 90))
+
+    task.apply(.time(tomorrow, minute: 9 * 60 + 15))
+    #expect(task.when(today) == "Tomorrow, 9:15 to 12:45", "It keeps its length")
+    task.apply(.day(today))
+    #expect(task.when(today) == "Today, 9:15 to 12:45", "Another day keeps the time")
+    task.apply(.length(3))
+    #expect(task.length == 15, "It never gets too short to grab")
+    task.apply(.allDay(tomorrow))
+    #expect(task.when(today) == "Tomorrow" && task.length == nil)
+    task.apply(.time(today, minute: 600))
+    #expect(task.when(today) == "Today, 10:00")
+  }
+
+  @Test func changesProjects() throws {
+    let library = try Library.sample(now: today.date)
+    let before = (library.projects, library.tasks)
+    for project in library.projects { #expect(library.notebook(project.notebookID) != nil) }
+    let shop = try #require(library.summaries(today: today).first { $0.id == "shop" })
+    #expect(shop.done == 2 && shop.total == 6 && shop.health == .onTrack)
+    #expect(library.tasks(in: "shop").map(\.isDone) == [false, false, false, false, true, true])
+    #expect(library.search("garden").projects.map(\.id) == ["beds", "zine"])
+
+    let keep = try #require(library.deleteProject("shop", withTasks: false))
+    #expect(library.project("shop") == nil && library.tasks.count == before.1.count && library.tasks(in: "shop").isEmpty)
+    keep()
+    #expect(library.projects == before.0 && library.tasks == before.1)
+    let all = try #require(library.deleteProject("beds", withTasks: true))
+    #expect(library.tasks.count == before.1.count - 2)
+    all()
+    #expect(library.projects == before.0 && library.tasks(in: "beds").count == 2)
+    #expect(library.deleteProject("none", withTasks: true) == nil)
+  }
+
+  @Test func movesThroughStages() {
+    var task = TaskItem(title: "Fold")
+    #expect(task.stage == .toDo)
+    task.stage = .doing
+    task.stage = .done
+    #expect(task.isDone && task.isStarted)
+    let finished = task.completed
+    task.stage = .done
+    #expect(task.completed == finished, "Finishing twice keeps the first time")
+    task.stage = .toDo
+    #expect(!task.isDone && !task.isStarted)
+  }
+
+  @Test func findsWhatNeedsATime() throws {
+    let titles = try Library.sample(now: today.date).unplanned(today: today).map(\.title)
+    #expect(titles == [
+      "Renew the library card", "Water the tomatoes", "Find the stud finder", "Compare tile samples", "Write to the climbing rose people",
+    ])
+  }
+}

@@ -1,0 +1,324 @@
+import StashModel
+import SwiftUI
+
+extension AppModel {
+  func tint(of note: Note) -> Tint { library.notebook(of: note)?.tint ?? .grey }
+}
+
+struct NotesScreen: View {
+  let app: AppModel
+
+  var body: some View {
+    @Bindable var app = app
+    let notes = app.library.notes(in: app.scope, filter: app.noteFilter, sort: app.noteSort)
+    ScrollView {
+      VStack(alignment: .leading, spacing: 0) {
+        HStack(spacing: 10) {
+          PageTitle("Notes")
+          Spacer()
+          Menu {
+            Picker("Sort", selection: $app.noteSort) { ForEach(NoteSort.allCases) { Text($0.label).tag($0) } }
+              .pickerStyle(.inline).labelsHidden()
+          } label: {
+            MenuPill(title: app.noteSort.label)
+          }
+          .quietMenu()
+          .accessibilityLabel("Sort by \(app.noteSort.label)")
+          Tabs("Layout", selection: $app.showsCovers, [
+            .init(value: true, title: "Covers", symbol: "square.grid.2x2"), .init(value: false, title: "List", symbol: "list.bullet"),
+          ])
+        }
+        .padding(.bottom, 20)
+        NotebookStrip(app: app)
+        NoteFilters(app: app).padding(.top, 18)
+        Text("\(notes.count) \(notes.count == 1 ? "note" : "notes")")
+          .font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit()
+          .padding(.top, 20).padding(.bottom, 12)
+        if notes.isEmpty {
+          empty
+        } else if app.showsCovers {
+          LazyVGrid(columns: [GridItem(.adaptive(minimum: 208, maximum: 320), spacing: 20, alignment: .top)], spacing: 26) {
+            ForEach(notes) { NoteCard(app: app, note: $0) }
+          }
+        } else {
+          LazyVStack(spacing: 0) { ForEach(notes) { NoteRow(app: app, note: $0) } }
+        }
+      }
+      .padding(.horizontal, 32)
+      .padding(.top, 28)
+      .padding(.bottom, 60)
+      .frame(maxWidth: 1364)
+      .frame(maxWidth: .infinity)
+    }
+  }
+  @ViewBuilder private var empty: some View {
+    if app.noteFilter.isActive {
+      EmptyMessage(title: "No notes match", message: "Try fewer filters.")
+    } else if app.scope == .trash {
+      EmptyMessage(title: "Trash is empty", message: "Notes you delete wait here.")
+    } else if app.scope == .quickAccess {
+      EmptyMessage(title: "Nothing in Quick Access", message: "Right-click a note to keep it here.")
+    } else {
+      VStack(spacing: 0) {
+        EmptyMessage(title: "No notes here yet", message: app.scope == .all ? "Start your first one." : "Start one and it lands in this notebook.").padding(.bottom, -36)
+        Button("New note") { app.newNote() }.buttonStyle(BlockButtonStyle(isPrimary: true))
+      }
+      .padding(.bottom, 40)
+    }
+  }
+}
+
+struct MenuPill: View {
+  let title: String
+  var isOn = false
+  /// On a floating box.
+  var isRaised = false
+  var body: some View {
+    Hoverable { isHovered in
+      HStack(spacing: 6) {
+        Text(title).lineLimit(1)
+        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+      }
+      .font(.system(size: 14, weight: .medium))
+      .foregroundStyle(isOn ? Color.paper : .ink)
+      .padding(.horizontal, 13)
+      .frame(height: 32)
+      .background(isOn ? Color.ink : isHovered ? (isRaised ? .raisedHover : .strongFill) : isRaised ? .raisedFill : .fill, in: .capsule)
+      .contentShape(.capsule)
+    }
+  }
+}
+
+/// Every place notes can be, as a row of covers.
+private struct NotebookStrip: View {
+  let app: AppModel
+  var body: some View {
+    ScrollView(.horizontal) {
+      HStack(alignment: .top, spacing: 4) {
+        tile("Everything", .all) { symbol("square.stack", Color.ink, Color.fill) }
+        tile("Quick Access", .quickAccess) { symbol("bookmark.fill", Color.ink, Color.fill) }
+        ForEach(app.library.children(of: nil)) { notebook in
+          tile(notebook.name, .notebook(notebook.id)) { Thumbnail(tint: notebook.tint, seed: notebook.id, size: 52) }
+            .contextMenu {
+              Button("New Notebook in “\(notebook.name)”…") { app.newNotebook(in: notebook.id) }
+            }
+        }
+        Button { app.newNotebook() } label: {
+          label("New", isOn: false) {
+            Image(systemName: "plus")
+              .font(.system(size: 17, weight: .medium))
+              .frame(width: 52, height: 52)
+              .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color.secondaryInk.opacity(0.6), style: .init(lineWidth: 1.5, dash: [4, 4])))
+          }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("New notebook")
+        tile("Trash", .trash) { symbol("trash", Color.ink, Color.fill) }
+      }
+    }
+    .scrollIndicators(.never)
+    if let id = notebookID, let root = app.library.notebook(app.library.root(of: id)) {
+      let children = app.library.children(of: root.id)
+      if !children.isEmpty {
+        HStack(spacing: 8) {
+          pill("All of \(root.name)", root.id)
+          ForEach(children) { pill($0.name, $0.id) }
+        }
+        .padding(.top, 14)
+      }
+    }
+  }
+  private var notebookID: String? { if case .notebook(let id) = app.scope { id } else { nil } }
+
+  private func pill(_ title: String, _ id: String) -> some View {
+    Button(title) { app.scope = .notebook(id) }.buttonStyle(PillStyle(isOn: notebookID == id)).focusable(false)
+  }
+  private func symbol(_ name: String, _ color: Color, _ fill: Color) -> some View {
+    Image(systemName: name).font(.system(size: 19, weight: .medium)).foregroundStyle(color)
+      .frame(width: 52, height: 52).background(fill, in: .rect(cornerRadius: 13))
+  }
+  private func tile(_ title: String, _ scope: NoteScope, @ViewBuilder icon: () -> some View) -> some View {
+    let isOn = notebookID.map { .notebook(app.library.root(of: $0)) == scope } ?? (app.scope == scope)
+    return Button { app.scope = scope } label: { label(title, isOn: isOn, icon: icon) }
+      .buttonStyle(.plain)
+      .focusable(false)
+      .accessibilityAddTraits(isOn ? .isSelected : [])
+  }
+  private func label(_ title: String, isOn: Bool, @ViewBuilder icon: () -> some View) -> some View {
+    let icon = icon()
+    return Hoverable { isHovered in
+      VStack(spacing: 8) {
+        icon
+        Text(title).font(.system(size: 13, weight: isOn ? .bold : .medium)).lineLimit(1)
+          .foregroundStyle(isOn || isHovered ? Color.ink : .secondaryInk)
+        Capsule().fill(isOn ? Color.ink : .clear).frame(width: 26, height: 3)
+      }
+      .frame(width: 88)
+      .contentShape(.rect)
+    }
+  }
+}
+
+private struct NoteFilters: View {
+  let app: AppModel
+  var body: some View {
+    @Bindable var app = app
+    HStack(spacing: 8) {
+      Button("Pinned") { app.noteFilter.isPinned.toggle() }.buttonStyle(PillStyle(isOn: app.noteFilter.isPinned))
+      Button("Open to-dos") { app.noteFilter.hasOpenTasks.toggle() }.buttonStyle(PillStyle(isOn: app.noteFilter.hasOpenTasks))
+      Menu {
+        Button("Any status") { app.noteFilter.status = nil }
+        Divider()
+        ForEach(NoteStatus.allCases) { status in Button(status.label) { app.noteFilter.status = status } }
+      } label: {
+        MenuPill(title: app.noteFilter.status?.label ?? "Status", isOn: app.noteFilter.status != nil)
+      }
+      .quietMenu()
+      Menu {
+        Button("Any tag") { app.noteFilter.tag = nil }
+        Divider()
+        ForEach(app.library.noteTags, id: \.self) { tag in Button("#\(tag)") { app.noteFilter.tag = tag } }
+      } label: {
+        MenuPill(title: app.noteFilter.tag.map { "#\($0)" } ?? "Tags", isOn: app.noteFilter.tag != nil)
+      }
+      .quietMenu()
+      if app.noteFilter.isActive {
+        Button("Clear") { app.noteFilter = NoteFilter() }.buttonStyle(.plain).font(.system(size: 14, weight: .medium))
+          .foregroundStyle(Color.secondaryInk).padding(.leading, 4)
+      }
+    }
+    .focusable(false)
+  }
+}
+
+struct NoteCard: View {
+  let app: AppModel
+  let note: Note
+  var body: some View {
+    let notebook = app.library.notebook(of: note)
+    let tint = notebook?.tint ?? .grey
+    Button { app.openOrRestore(note) } label: {
+      VStack(alignment: .leading, spacing: 0) {
+        ZStack(alignment: .topLeading) {
+          Cover(tint: tint, seed: note.id)
+          HStack(alignment: .top, spacing: 8) {
+            Text(note.displayTitle).font(.system(size: 22, weight: .heavy)).tracking(-0.3).lineLimit(4).multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            if note.isQuickAccess { Image(systemName: "bookmark.fill").accessibilityLabel("In Quick Access") }
+            if note.isPinned { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
+          }
+          .font(.system(size: 13, weight: .semibold))
+          .foregroundStyle(tint.coverInk)
+          .padding(16)
+          if let notebook {
+            Badge(title: notebook.name, tint: tint, isOnCover: true)
+              .padding(12)
+              .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+          }
+        }
+        .aspectRatio(1 / 1.08, contentMode: .fit)
+        .clipShape(.rect(cornerRadius: 16))
+        Text(note.text.isEmpty ? "No text yet" : note.text)
+          .font(.system(size: 14)).lineSpacing(2).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+          .padding(.top, 10)
+        HStack(spacing: 8) {
+          Text([note.updated.ago(), note.progress.map { "\($0.done)/\($0.total) done" }].compactMap { $0 }.joined(separator: ", "))
+            .font(.system(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit().lineLimit(1)
+          Spacer(minLength: 0)
+          if let status = note.status { Badge(title: status.label, tint: status.tint) }
+        }
+        .frame(height: 25)
+        .padding(.top, 5)
+      }
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .contextMenu { NoteItems(app: app, note: note) }
+  }
+}
+
+/// A note on one line, on Home and in the list layout.
+struct NoteRow: View {
+  let app: AppModel
+  let note: Note
+  var body: some View {
+    let notebook = app.library.notebook(of: note)
+    Button { app.openOrRestore(note) } label: {
+      HStack(spacing: 14) {
+        Thumbnail(tint: notebook?.tint ?? .grey, seed: note.id, size: 44)
+        VStack(alignment: .leading, spacing: 2) {
+          HStack(spacing: 6) {
+            Text(note.displayTitle).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+            if note.isPinned { Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(Color.secondaryInk).accessibilityLabel("Pinned") }
+          }
+          Text(note.text.isEmpty ? "No text yet" : note.text).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).lineLimit(1)
+        }
+        Spacer(minLength: 12)
+        if let status = note.status { Badge(title: status.label, tint: status.tint) }
+        if let notebook { Badge(title: notebook.name, tint: notebook.tint) }
+        Text(note.updated.ago()).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit()
+          .frame(width: 88, alignment: .trailing)
+      }
+      .padding(.horizontal, 10)
+      .frame(height: 64)
+    }
+    .buttonStyle(RowButtonStyle(radius: 12))
+    .padding(.horizontal, -10)
+    .contextMenu { NoteItems(app: app, note: note) }
+  }
+}
+
+extension AppModel {
+  /// A note in the trash has to come back before it can be edited.
+  func openOrRestore(_ note: Note) { note.isTrashed ? restoreNote(note.id) : open(note.id) }
+}
+
+/// What can be done with a note, in its context menu and the More menu.
+struct NoteItems: View {
+  let app: AppModel
+  let note: Note
+  var isOpen = false
+  var body: some View {
+    if note.isTrashed {
+      Button("Restore") { app.restoreNote(note.id) }
+    } else {
+      if !isOpen {
+        Button("Open") { app.open(note.id) }
+        Button("Open in New Tab") { app.open(note.id, inNewTab: true) }
+        Divider()
+      }
+      Button(note.isPinned ? "Unpin" : "Pin") { app.library.updateNote(note.id) { $0.isPinned.toggle() } }
+      Button(note.isQuickAccess ? "Remove from Quick Access" : "Add to Quick Access") {
+        app.library.updateNote(note.id) { $0.isQuickAccess.toggle() }
+      }
+      Menu("Status") { StatusItems(app: app, note: note) }
+      Menu("Move to") { NotebookItems(app: app, note: note) }
+      Divider()
+      Button("Move to Trash", role: .destructive) { app.trashNote(note.id) }
+    }
+  }
+}
+struct StatusItems: View {
+  let app: AppModel
+  let note: Note
+  var body: some View {
+    Picker("Status", selection: Binding(get: { note.status }, set: { status in app.library.updateNote(note.id) { $0.status = status } })) {
+      Text("None").tag(NoteStatus?.none)
+      ForEach(NoteStatus.allCases) { Text($0.label).tag(NoteStatus?.some($0)) }
+    }
+    .pickerStyle(.inline).labelsHidden()
+  }
+}
+struct NotebookItems: View {
+  let app: AppModel
+  let note: Note
+  var body: some View {
+    Picker("Notebook", selection: Binding(get: { note.notebookIDs.first }, set: { app.move(note.id, to: $0) })) {
+      Text("No notebook").tag(String?.none)
+      ForEach(app.library.notebooksInOrder, id: \.notebook.id) { entry in
+        Text(String(repeating: "    ", count: entry.depth) + entry.notebook.name).tag(String?.some(entry.notebook.id))
+      }
+    }
+    .pickerStyle(.inline).labelsHidden()
+  }
+}

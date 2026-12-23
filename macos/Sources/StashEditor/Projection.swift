@@ -1,0 +1,408 @@
+import AppKit
+import StashDocument
+
+/// How one block looks. Drawing code reads this from the text it is laying out.
+/// Text storage shares equal styles between lines, so this must never hold a position.
+final class BlockStyle: NSObject {
+  enum Kind: Equatable {
+    case paragraph, heading(Int), code
+    /// A block shown as a single character, such as a divider.
+    case leaf(String)
+  }
+  enum Marker: Equatable {
+    case bullet(Int), label(String), task(done: Bool, doing: Bool), quote, section(open: Bool)
+  }
+  var kind = Kind.paragraph
+  var indent: CGFloat = 0
+  var marker: Marker?
+  var quoted = false
+  var done = false
+  /// Shaded background, from its left edge.
+  var panel: CGFloat?
+  var panelStart = true
+  var panelEnd = true
+  var alignment = NSTextAlignment.natural
+  var spacingBefore: CGFloat = 0
+  var spacingAfter: CGFloat = Theme.blockSpacing
+  /// Set for text in a table cell.
+  var cell: CellStyle?
+
+  override func isEqual(_ object: Any?) -> Bool {
+    guard let other = object as? BlockStyle else { return false }
+    return self === other
+      || (kind == other.kind && indent == other.indent && marker == other.marker
+        && quoted == other.quoted && done == other.done && panel == other.panel
+        && panelStart == other.panelStart && panelEnd == other.panelEnd && alignment == other.alignment
+        && spacingBefore == other.spacingBefore && spacingAfter == other.spacingAfter
+        && cell == other.cell)
+  }
+  override var hash: Int { indent.hashValue }
+}
+
+enum CellStyle { case body, header }
+
+extension NSAttributedString.Key {
+  static let block = NSAttributedString.Key("StashBlock")
+}
+
+/// One line-level piece of a note or table cell and where it sits. Positions in the note count
+/// from the start of that note or cell, so a cell's blocks stay valid while text above it changes.
+struct Block {
+  let node: Node
+  let style: BlockStyle
+  /// For text, the position of its first character. For other blocks, the block itself.
+  let docStart: Int
+  /// Where the item or section that owns the marker starts in the note.
+  let markerPos: Int
+  var textStart = 0
+  /// The view of a table, which outlives changes to the table's content.
+  var table: TableAttachment?
+
+  var isText: Bool { node.isTextblock }
+  /// Characters shown, not counting the line ending every block has.
+  var length: Int { isText ? node.content.size : 1 }
+  /// Size in the note, not counting the block's own boundaries for text.
+  var docLength: Int { isText ? node.content.size : node.nodeSize }
+}
+
+/// Turns a note or one table cell into the flat text that TextKit edits, and maps positions between them.
+struct Projection {
+  private(set) var blocks: [Block] = []
+  let container: Node
+  let cell: CellStyle?
+  var textLength: Int { blocks.last.map { $0.textStart + $0.length + 1 } ?? 0 }
+
+  private struct Context {
+    var indent: CGFloat = 0
+    var listDepth = 0
+    var marker: BlockStyle.Marker?
+    var markerPos = 0
+    var quoted = false
+    var done = false
+    var panel: CGFloat?
+    var tight = false
+  }
+
+  init(_ container: Node, cell: CellStyle? = nil) {
+    self.container = container
+    self.cell = cell
+    var numbers: [Int?] = []
+    var pos = 0
+    for child in container.content.children {
+      var context = Context()
+      if cell == nil, child.type.name == "heading", let level = child.attrs["level"]?.int {
+        // Numbering restarts under each higher heading.
+        numbers = Array(numbers.prefix(level)) + Array(repeating: nil, count: max(0, level - numbers.count))
+        if child.attrs["numbered"]?.bool == true {
+          let custom = child.attrs["numberStart"]?.int ?? 0
+          let value = custom >= 1 ? custom : (numbers[level - 1] ?? 0) + 1
+          numbers[level - 1] = value
+          context.marker = .label("\(value).")
+          context.markerPos = pos
+          context.indent = level == 1 ? 40 : Theme.listIndent
+        }
+      }
+      add(child, pos, context)
+      pos += child.nodeSize
+    }
+    // The cell itself has padding.
+    if cell != nil { blocks.last?.style.spacingAfter = 0 }
+    var text = 0
+    for index in blocks.indices {
+      blocks[index].textStart = text
+      text += blocks[index].length + 1
+    }
+  }
+
+  /// Gives tables the views they had before, so typing in a cell never rebuilds its table.
+  mutating func adoptTables(from old: [Block]) {
+    let tables = blocks.indices.filter { blocks[$0].node.isTable }
+    let previous = old.compactMap(\.table)
+    guard !tables.isEmpty else { return }
+    let matches = matchNodes(previous.map(\.node), tables.map { blocks[$0].node })
+    for (index, match) in zip(tables, matches) {
+      blocks[index].table = match.map { previous[$0] } ?? TableAttachment(blocks[index].node)
+    }
+  }
+
+  private mutating func add(_ node: Node, _ pos: Int, _ context: Context) {
+    if node.isTextblock || node.isAtom || node.type.name == "table" {
+      blocks.append(Block(node: node, style: style(node, context), docStart: node.isTextblock ? pos + 1 : pos,
+          markerPos: context.markerPos))
+      return
+    }
+    var inner = context
+    var number = node.listStart
+    var childPos = pos + 1
+    let first = blocks.count
+    if node.type.name == "blockquote" {
+      inner.quoted = true
+      inner.indent += 32
+      if inner.marker == nil {
+        inner.marker = .quote
+        inner.markerPos = pos
+      }
+    }
+    let isSection = node.type.name == "collapsible"
+    if isSection {
+      inner.panel = inner.panel ?? context.indent
+      inner.indent += 18 + 24
+      inner.marker = .section(open: node.attrs["collapsed"]?.bool != true)
+      inner.markerPos = pos
+    }
+    for (index, child) in node.content.children.enumerated() {
+      var item = inner
+      if index > 0 { item.marker = nil }
+      if let kind = child.listKind {
+        item.indent += Theme.listIndent
+        item.listDepth += 1
+        item.markerPos = childPos
+        item.tight = true
+        switch kind {
+        case .bullet: item.marker = .bullet(context.listDepth)
+        case .number:
+          item.marker = .label("\(number).")
+          number += 1
+        case .task:
+          item.done = child.attrs["checked"]?.bool == true
+          item.marker = .task(done: item.done, doing: child.attrs["doing"]?.bool == true)
+        }
+      }
+      // A closed section shows only its title. Its content stays in the note.
+      if isSection, index > 0, node.attrs["collapsed"]?.bool == true { break }
+      add(child, childPos, item)
+      childPos += child.nodeSize
+    }
+    if (isSection && context.panel == nil), blocks.count > first {
+      for index in first..<blocks.count {
+        blocks[index].style.panelStart = index == first
+        blocks[index].style.panelEnd = index == blocks.count - 1
+      }
+    }
+    if node.type.name == "blockquote", let last = blocks.last { last.style.spacingAfter = 20 }
+    // Space after the outermost list or quote matches the space after a paragraph.
+    if node.type.name == "mixedList", context.listDepth == 0, let last = blocks.last { last.style.spacingAfter = Theme.blockSpacing }
+  }
+
+  private func style(_ node: Node, _ context: Context) -> BlockStyle {
+    let style = BlockStyle()
+    style.indent = context.indent
+    style.marker = context.marker
+    style.quoted = context.quoted
+    style.done = context.done
+    style.panel = context.panel
+    style.spacingAfter = context.tight ? 4 : Theme.blockSpacing
+    style.cell = cell
+    switch node.attrs["textAlign"]?.string {
+    case "center": style.alignment = .center
+    case "right": style.alignment = .right
+    case "justify": style.alignment = .justified
+    default: break
+    }
+    switch node.type.name {
+    case "heading":
+      let level = node.attrs["level"]?.int ?? 1
+      style.kind = .heading(level)
+      style.spacingBefore = blocks.isEmpty ? 0 : level == 1 ? 20 : 14
+      style.spacingAfter = 6
+    case "codeBlock":
+      style.kind = .code
+      style.panel = context.panel ?? context.indent
+      style.indent += 18
+      style.spacingBefore = 4
+    default:
+      if !node.isTextblock { style.kind = .leaf(node.type.name) }
+      if style.marker == .quote { style.spacingBefore = 10 }
+    }
+    return style
+  }
+
+  // MARK: Positions
+
+  /// Index of the block that holds a text location, including its line ending.
+  func index(atText location: Int) -> Int {
+    var low = 0, high = blocks.count - 1
+    while low < high {
+      let middle = (low + high + 1) / 2
+      if blocks[middle].textStart <= location { low = middle } else { high = middle - 1 }
+    }
+    return low
+  }
+  func index(atDoc pos: Int) -> Int {
+    var low = 0, high = blocks.count - 1
+    while low < high {
+      let middle = (low + high + 1) / 2
+      if blocks[middle].docStart <= pos { low = middle } else { high = middle - 1 }
+    }
+    return low
+  }
+  func docPosition(_ location: Int) -> Int {
+    let block = blocks[index(atText: location)]
+    if !block.isText { return location > block.textStart ? block.docStart + block.docLength : block.docStart }
+    return block.docStart + min(max(location - block.textStart, 0), block.length)
+  }
+  func textLocation(_ pos: Int) -> Int {
+    let block = blocks[index(atDoc: pos)]
+    return block.textStart + min(max(pos - block.docStart, 0), block.length)
+  }
+  /// `base` is where the container's content starts in the note.
+  func textRange(_ selection: Selection, base: Int = 0) -> NSRange {
+    if selection.kind == .all { return NSRange(location: 0, length: max(0, textLength - 1)) }
+    let range = selection.wholeTables
+    let from = textLocation(range.lowerBound - base), to = textLocation(range.upperBound - base)
+    return NSRange(location: from, length: max(0, to - from))
+  }
+
+  // MARK: Text
+
+  func attributedString(_ range: Range<Int>) -> NSMutableAttributedString {
+    let result = NSMutableAttributedString()
+    for index in range { result.append(Self.render(blocks[index])) }
+    return result
+  }
+
+  static func render(_ block: Block) -> NSAttributedString {
+    let base = attributes(block.style, marks: [])
+    guard block.isText else {
+      let result = NSMutableAttributedString(string: "\u{FFFC}\n", attributes: base)
+      let attachment = block.node.isTable ? block.table ?? TableAttachment(block.node) : LeafAttachment(block.node)
+      result.addAttribute(
+        .attachment, value: attachment, range: NSRange(location: 0, length: 1))
+      return result
+    }
+    let result = NSMutableAttributedString()
+    for child in block.node.content.children {
+      let attributes = child.marks.isEmpty ? base : attributes(block.style, marks: child.marks)
+      if let text = child.text {
+        result.append(NSAttributedString(string: text, attributes: attributes))
+      } else if child.type.name == "hardBreak" {
+        result.append(NSAttributedString(string: "\u{2028}", attributes: attributes))
+      } else {
+        let attachment = NSMutableAttributedString(string: "\u{FFFC}", attributes: attributes)
+        let item =
+          child.type.name == "image" ? ImageAttachment(child) : InlineAttachment(child, size: fontSize(block.style))
+        attachment.addAttribute(
+          .attachment, value: item,
+          range: NSRange(location: 0, length: 1))
+        result.append(attachment)
+      }
+    }
+    result.append(NSAttributedString(string: "\n", attributes: base))
+    // Code is one block here but several paragraphs to TextKit, so its lines must not spread apart.
+    if block.style.kind == .code, block.node.textContent.contains("\n") {
+      let text = result.string as NSString
+      var start = 0
+      while start < text.length {
+        let line = text.paragraphRange(for: NSRange(location: start, length: 0))
+        let style = lineStyle(block.style, first: start == 0, last: NSMaxRange(line) == text.length)
+        result.addAttributes([.block: style, .paragraphStyle: paragraphStyle(style)], range: line)
+        start = NSMaxRange(line)
+      }
+    }
+    return result
+  }
+  private static func lineStyle(_ style: BlockStyle, first: Bool, last: Bool) -> BlockStyle {
+    let line = BlockStyle()
+    line.kind = style.kind
+    line.indent = style.indent
+    line.panel = style.panel
+    line.marker = first ? style.marker : nil
+    line.panelStart = first && style.panelStart
+    line.panelEnd = last && style.panelEnd
+    line.spacingBefore = first ? style.spacingBefore : 0
+    line.spacingAfter = last ? style.spacingAfter : 0
+    line.cell = style.cell
+    return line
+  }
+
+  static func fontSize(_ style: BlockStyle) -> CGFloat {
+    let size = style.cell == nil ? Theme.size : Theme.cellSize
+    return switch style.kind {
+    case .heading(1): size * 1.6
+    case .heading(2): size * 1.36
+    case .heading(3): size * 1.1
+    case .code: 14
+    default: style.quoted ? size * 1.16 : size
+    }
+  }
+
+  static func attributes(_ style: BlockStyle, marks: [Mark]) -> [NSAttributedString.Key: Any] {
+    var size = fontSize(style)
+    var weight: NSFont.Weight = style.quoted || style.cell == .header ? .semibold : .regular
+    if case .heading = style.kind { weight = .bold }
+    var italic = false, code = style.kind == .code
+    var result: [NSAttributedString.Key: Any] = [
+      .foregroundColor: style.done ? Theme.secondary : Theme.ink, .block: style,
+      .paragraphStyle: paragraphStyle(style),
+    ]
+    for mark in marks {
+      switch mark.type.name {
+      case "bold": weight = .bold
+      case "italic": italic = true
+      case "underline": result[.underlineStyle] = NSUnderlineStyle.single.rawValue
+      case "strike": result[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
+      case "code":
+        code = true
+        size *= 0.9
+        result[.backgroundColor] = Theme.fill
+      case "highlight": result[.backgroundColor] = color(mark.attrs["color"]) ?? Theme.highlight
+      case "subscript", "superscript":
+        size *= 0.75
+        result[.baselineOffset] = size * (mark.type.name == "subscript" ? -0.2 : 0.45)
+      case "bodyTag": result[.foregroundColor] = Theme.accent
+      case "link":
+        result[.foregroundColor] = Theme.accent
+        result[.underlineStyle] = NSUnderlineStyle.single.rawValue
+        result[.underlineColor] = Theme.accent.withAlphaComponent(0.4)
+      case "textStyle":
+        if let color = color(mark.attrs["color"]) { result[.foregroundColor] = color }
+        if let color = color(mark.attrs["backgroundColor"]) { result[.backgroundColor] = color }
+      default: break
+      }
+    }
+    if style.done { result[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+    result[.font] = Theme.font(size: size, weight: weight, italic: italic, code: code)
+    return result
+  }
+
+  private static func paragraphStyle(_ style: BlockStyle) -> NSParagraphStyle {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.firstLineHeadIndent = style.indent
+    paragraph.headIndent = style.indent
+    if style.panel != nil { paragraph.tailIndent = -18 }
+    paragraph.alignment = style.alignment
+    paragraph.paragraphSpacingBefore = style.spacingBefore + (style.panel != nil && style.panelStart ? 12 : 0)
+    paragraph.paragraphSpacing = style.spacingAfter + (style.panel != nil && style.panelEnd ? 16 : 0)
+    let size = fontSize(style)
+    let height: CGFloat =
+      switch style.kind {
+      case .heading: 1.3
+      case .code: 1.6
+      default: style.quoted || style.cell != nil ? 1.5 : Theme.lineHeight
+      }
+    paragraph.lineSpacing = max(0, size * height - size * 1.2)
+    paragraph.tabStops = []
+    paragraph.defaultTabInterval = size * 2
+    return paragraph
+  }
+
+  /// Reads `#rrggbb` and `#rrggbbaa`.
+  static func color(_ value: JSONValue?) -> NSColor? {
+    guard let text = value?.string, text.hasPrefix("#"), text.count == 7 || text.count == 9,
+      let hex = UInt32(text.dropFirst(), radix: 16)
+    else { return nil }
+    return text.count == 7 ? NSColor(hex: hex) : NSColor(hex: hex >> 8).withAlphaComponent(CGFloat(hex & 0xff) / 255)
+  }
+}
+
+/// Pairs changed nodes with the ones they replaced. Untouched nodes pair by identity. The rest pair
+/// in order when nothing was added or removed, and count as new otherwise.
+func matchNodes(_ old: [Node], _ new: [Node]) -> [Int?] {
+  var unused: [ObjectIdentifier: [Int]] = [:]
+  for (index, node) in old.enumerated().reversed() { unused[ObjectIdentifier(node), default: []].append(index) }
+  var result = new.map { unused[ObjectIdentifier($0)]?.popLast() }
+  let left = Set(old.indices).subtracting(result.compactMap { $0 }).sorted()
+  let open = result.indices.filter { result[$0] == nil }
+  if left.count == open.count { for (index, match) in zip(open, left) { result[index] = match } }
+  return result
+}

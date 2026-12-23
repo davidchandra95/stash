@@ -1,0 +1,499 @@
+import Foundation
+import Observation
+import StashDocument
+
+public enum NoteScope: Hashable, Sendable {
+  case all, quickAccess, trash
+  case notebook(String)
+}
+public enum NoteSort: String, CaseIterable, Identifiable, Sendable {
+  case edited, title, pinned
+  public var id: Self { self }
+  public var label: String {
+    switch self {
+    case .edited: "Last edited"
+    case .title: "Title"
+    case .pinned: "Pinned first"
+    }
+  }
+}
+public struct NoteFilter: Equatable, Sendable {
+  public var isPinned = false
+  public var hasOpenTasks = false
+  public var status: NoteStatus?
+  public var tag: String?
+  public init() {}
+  public var isActive: Bool { self != NoteFilter() }
+}
+public enum TaskList: String, CaseIterable, Identifiable, Sendable {
+  case today, next7, inbox, high, completed
+  public var id: Self { self }
+  public var label: String {
+    switch self {
+    case .today: "Today"
+    case .next7: "Next 7 days"
+    case .inbox: "Inbox"
+    case .high: "High priority"
+    case .completed: "Completed"
+    }
+  }
+}
+public struct TaskSection: Identifiable, Equatable {
+  /// What dragging a task inside it changes.
+  public enum Order: Equatable, Sendable {
+    /// Finished tasks stay where they are.
+    case fixed
+    /// The place in the Inbox or project.
+    case byHand
+    /// The place on a day. Tasks from other days move to it. Nil is the overdue tasks, which only change places.
+    case onDay(Day?)
+  }
+  public let title: String
+  public let tasks: [TaskItem]
+  public let order: Order
+  public var id: String { title }
+  public init(title: String, tasks: [TaskItem], order: Order = .fixed) { (self.title, self.tasks, self.order) = (title, tasks, order) }
+}
+
+/// Something in the library that was added, changed or removed.
+public enum LibraryChange: Hashable, Sendable {
+  case notebooks
+  case note(String), project(String), task(String), habit(String)
+  case checkIn(String, Day)
+  /// The places of tasks on their days.
+  case dayOrder
+}
+
+/// Everything the app shows. All of it is in memory and every change is reported, so that
+/// the storage can save it. Without storage nothing is kept.
+@MainActor @Observable
+public final class Library {
+  public private(set) var notebooks: [Notebook]
+  public private(set) var notes: [Note]
+  public private(set) var projects: [Project]
+  public private(set) var tasks: [TaskItem]
+  public private(set) var habits: [Habit]
+  /// By habit and day. Days without any are left out.
+  public private(set) var checkIns: [String: [Day: CheckIn]]
+
+  @ObservationIgnored public var onChange: ((LibraryChange) -> Void)?
+  /// Notes that are in the library file.
+  @ObservationIgnored public var storedNotes: Set<String> = []
+  /// How many notes were edited on each day. Nil without storage.
+  public var noteDays: [Day: Int]?
+  private func report(_ change: LibraryChange) { onChange?(change) }
+
+  public init(
+    notebooks: [Notebook] = [], notes: [Note] = [], projects: [Project] = [], tasks: [TaskItem] = [], habits: [Habit] = [],
+    checkIns: [String: [Day: CheckIn]] = [:]
+  ) {
+    (self.notebooks, self.notes, self.projects, self.tasks) = (notebooks, notes, projects, tasks)
+    (self.habits, self.checkIns) = (habits, checkIns)
+    numberTasks()
+  }
+  /// Shows what a library file holds. Nothing is reported.
+  public func load(_ other: Library) {
+    (notebooks, notes, projects, tasks) = (other.notebooks, other.notes, other.projects, other.tasks)
+    (habits, checkIns, noteDays, storedNotes) = (other.habits, other.checkIns, other.noteDays, other.storedNotes)
+    numberTasks()
+  }
+  private func numberTasks() {
+    ends = (tasks.compactMap(\.sort).min() ?? 0, tasks.compactMap(\.sort).max() ?? 0)
+    for index in tasks.indices where tasks[index].sort == nil { tasks[index].sort = last() }
+  }
+
+  // MARK: Notebooks
+
+  public func notebook(_ id: String?) -> Notebook? { notebooks.first { $0.id == id } }
+  public func notebook(of note: Note) -> Notebook? { note.notebookIDs.first.flatMap { notebook($0) } }
+  public func children(of id: String?) -> [Notebook] { notebooks.filter { $0.parentID == id } }
+  /// Every notebook, each followed by the ones inside it.
+  public var notebooksInOrder: [(notebook: Notebook, depth: Int)] {
+    func list(_ parent: String?, _ depth: Int) -> [(Notebook, Int)] {
+      children(of: parent).flatMap { [($0, depth)] + list($0.id, depth + 1) }
+    }
+    return list(nil, 0)
+  }
+  /// The top notebook that this one is in.
+  public func root(of id: String) -> String {
+    var id = id, seen: Set<String> = []
+    while seen.insert(id).inserted, let parent = notebook(id)?.parentID { id = parent }
+    return id
+  }
+  /// The notebook and everything inside it.
+  private func family(of id: String) -> Set<String> {
+    var found: Set<String> = [id], queue = [id]
+    while let next = queue.popLast() {
+      for child in children(of: next) where found.insert(child.id).inserted { queue.append(child.id) }
+    }
+    return found
+  }
+  @discardableResult
+  public func addNotebook(named name: String, tint: Tint, parentID: String? = nil) -> Notebook {
+    let notebook = Notebook(name: name, tint: tint, parentID: parentID)
+    notebooks.append(notebook)
+    report(.notebooks)
+    return notebook
+  }
+
+  // MARK: Notes
+
+  public func note(_ id: String) -> Note? { notes.first { $0.id == id } }
+  /// Every note outside the trash, last edited first.
+  public var recentNotes: [Note] { notes.filter { !$0.isTrashed }.sorted { $0.updated > $1.updated } }
+  public var noteTags: [String] { Set(notes.filter { !$0.isTrashed }.flatMap(\.tags)).sorted() }
+
+  public func notes(in scope: NoteScope, filter: NoteFilter = .init(), sort: NoteSort = .edited) -> [Note] {
+    let family: Set<String> = if case .notebook(let id) = scope { family(of: id) } else { [] }
+    let found = notes.filter { note in
+      let inScope =
+        switch scope {
+        case .all: !note.isTrashed
+        case .quickAccess: !note.isTrashed && note.isQuickAccess
+        case .trash: note.isTrashed
+        case .notebook: !note.isTrashed && !family.isDisjoint(with: note.notebookIDs)
+        }
+      return inScope && (!filter.isPinned || note.isPinned)
+        && (!filter.hasOpenTasks || note.progress.map { $0.done < $0.total } ?? false)
+        && (filter.status == nil || note.status == filter.status)
+        && (filter.tag == nil || note.tags.contains(filter.tag!))
+    }
+    return found.sorted { a, b in
+      switch sort {
+      case .title:
+        let order = a.displayTitle.localizedStandardCompare(b.displayTitle)
+        return order == .orderedSame ? a.updated > b.updated : order == .orderedAscending
+      case .pinned where a.isPinned != b.isPinned: return a.isPinned
+      default: return a.updated > b.updated
+      }
+    }
+  }
+
+  @discardableResult
+  public func addNote(titled title: String = "", in notebookID: String?) -> Note {
+    let note = Note(
+      title: title, notebookIDs: notebookID.map { [$0] } ?? [], content: Schema.notes.emptyDocument)
+    add(note)
+    return note
+  }
+  public func add(_ note: Note) {
+    notes.append(note)
+    report(.note(note.id))
+  }
+  public func updateNote(_ id: String, _ change: (inout Note) -> Void) {
+    guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+    var note = notes[index]
+    change(&note)
+    guard note != notes[index] else { return }
+    notes[index] = note
+    report(.note(id))
+  }
+  /// What the storage read or worked out. It is saved already.
+  public func adopt(_ id: String, _ change: (inout Note) -> Void) {
+    guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+    var note = notes[index]
+    change(&note)
+    if note != notes[index] { notes[index] = note }
+  }
+  /// Removes a new note that nothing was written in. One that was saved before stays.
+  public func discardNote(_ id: String) { if !storedNotes.contains(id) { notes.removeAll { $0.id == id } } }
+
+  // MARK: Projects
+
+  public func project(_ id: String?) -> Project? { projects.first { $0.id == id } }
+  public func add(_ project: Project) {
+    projects.append(project)
+    report(.project(project.id))
+  }
+  public func updateProject(_ id: String, _ change: (inout Project) -> Void) {
+    guard let index = projects.firstIndex(where: { $0.id == id }) else { return }
+    var project = projects[index]
+    change(&project)
+    guard project != projects[index] else { return }
+    projects[index] = project
+    report(.project(id))
+  }
+  /// Its tasks go along, or back to the Inbox. Returns what brings everything back.
+  public func deleteProject(_ id: String, withTasks: Bool) -> (() -> Void)? {
+    guard let index = projects.firstIndex(where: { $0.id == id }) else { return nil }
+    let project = projects.remove(at: index)
+    let own = tasks.filter { $0.projectID == id }, ids = Set(own.map(\.id))
+    if withTasks {
+      tasks.removeAll { ids.contains($0.id) }
+    } else {
+      for index in tasks.indices where ids.contains(tasks[index].id) { tasks[index].projectID = nil }
+    }
+    func reportAll() {
+      report(.project(id))
+      ids.forEach { report(.task($0)) }
+    }
+    reportAll()
+    return { [weak self] in
+      guard let self else { return }
+      defer { reportAll() }
+      projects.insert(project, at: min(index, projects.count))
+      if withTasks { return tasks += own }
+      for index in tasks.indices where ids.contains(tasks[index].id) && tasks[index].projectID == nil { tasks[index].projectID = id }
+    }
+  }
+  public func summaries(today: Day = .today) -> [ProjectSummary] {
+    var counts: [String: (done: Int, total: Int)] = [:]
+    for task in tasks {
+      guard let id = task.projectID else { continue }
+      counts[id, default: (0, 0)].total += 1
+      if task.isDone { counts[id]!.done += 1 }
+    }
+    return projects.map { ProjectSummary($0, done: counts[$0.id]?.done ?? 0, total: counts[$0.id]?.total ?? 0, today: today) }
+  }
+  /// A project's tasks, the open ones first.
+  public func tasks(in projectID: String) -> [TaskItem] {
+    tasks.filter { $0.projectID == projectID }.sorted { $0.isDone != $1.isDone ? $1.isDone : Self.byHand($0, $1) }
+  }
+
+  // MARK: Tasks
+
+  public func task(_ id: String?) -> TaskItem? { tasks.first { $0.id == id } }
+  public var taskTags: [String] { Set(tasks.flatMap(\.tags) + noteTags).sorted() }
+
+  /// The lowest and highest place in use.
+  @ObservationIgnored private var ends = (first: 0.0, last: 0.0)
+  private func first() -> Double { ends.first -= 1; return ends.first }
+  private func last() -> Double { ends.last += 1; return ends.last }
+
+  /// A new task goes on top.
+  public func add(_ task: TaskItem) {
+    var task = task
+    task.sort = task.sort ?? first()
+    tasks.append(task)
+    report(.task(task.id))
+    if task.dayOrder != nil { report(.dayOrder) }
+  }
+  public func updateTask(_ id: String, _ change: (inout TaskItem) -> Void) {
+    guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+    let old = tasks[index]
+    var task = old
+    change(&task)
+    guard task != old else { return }
+    // Somewhere else it has no place yet: last in a project, and by its time on a day.
+    if task.projectID != old.projectID { task.sort = last() }
+    if (task.due, task.time) != (old.due, old.time) { task.dayOrder = nil }
+    replace(index, with: task)
+  }
+  private func replace(_ index: Int, with task: TaskItem) {
+    var old = tasks[index]
+    guard task != old else { return }
+    tasks[index] = task
+    if old.dayOrder != task.dayOrder { report(.dayOrder) }
+    old.dayOrder = task.dayOrder
+    if old != task { report(.task(task.id)) }
+  }
+  /// Marks a task done. One that repeats moves to its next day instead and leaves a done copy behind.
+  /// Returns the copy.
+  @discardableResult
+  public func complete(_ id: String, today: Day = .today, now: Date = Date()) -> TaskItem? {
+    guard let task = task(id), !task.isDone else { return nil }
+    guard let next = task.repeats?.next(after: task.due ?? today, today: today) else {
+      updateTask(id) { $0.completed = now }
+      return nil
+    }
+    var done = task.copy()
+    (done.completed, done.repeats) = (now, nil)
+    updateTask(id) {
+      ($0.due, $0.repeats, $0.isStarted) = (next.day, next.rule, false)
+      for index in $0.steps.indices { $0.steps[index].isDone = false }
+    }
+    tasks.append(done)
+    report(.task(done.id))
+    return done
+  }
+  /// Brings back a task exactly as it was, its place included.
+  public func restore(_ task: TaskItem) {
+    if let index = tasks.firstIndex(where: { $0.id == task.id }) { replace(index, with: task) }
+  }
+  /// Puts a task between two others of its list.
+  public func place(_ id: String, after: String?, before: String?) {
+    func middle() -> Double? {
+      switch (task(after)?.sort, task(before)?.sort) {
+      case (let above?, let below?):
+        let middle = (above + below) / 2
+        return above < middle && middle < below ? middle : nil
+      case (let above?, nil): return above + 1
+      case (nil, let below?): return below - 1
+      case (nil, nil): return task(id)?.sort
+      }
+    }
+    if middle() == nil {
+      // No room left between them.
+      let order = tasks.indices.sorted { Self.byHand(tasks[$0], tasks[$1]) }
+      for (place, index) in order.enumerated() where tasks[index].sort != Double(place) {
+        tasks[index].sort = Double(place)
+        report(.task(tasks[index].id))
+      }
+      ends = (0, Double(max(0, tasks.count - 1)))
+    }
+    guard let index = tasks.firstIndex(where: { $0.id == id }), let sort = middle() else { return }
+    tasks[index].sort = sort
+    report(.task(id))
+    ends = (min(ends.first, sort), max(ends.last, sort))
+  }
+  /// Puts the tasks of a day in this order. A task from another day moves to it and keeps its time.
+  public func arrange(_ ids: [String], on day: Day?) {
+    let places = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
+    var changed = tasks
+    var moved: [String] = []
+    for index in changed.indices {
+      guard let place = places[changed[index].id] else { continue }
+      changed[index].dayOrder = place
+      if let day, changed[index].due != day {
+        changed[index].due = day
+        moved.append(changed[index].id)
+      }
+    }
+    guard changed != tasks else { return }
+    tasks = changed
+    moved.forEach { report(.task($0)) }
+    report(.dayOrder)
+  }
+  @discardableResult
+  public func deleteTask(_ id: String) -> TaskItem? {
+    guard let index = tasks.firstIndex(where: { $0.id == id }) else { return nil }
+    defer { report(.task(id)) }
+    return tasks.remove(at: index)
+  }
+
+  private static func byTime(_ a: TaskItem, _ b: TaskItem) -> Bool {
+    if a.due != b.due { return b.due == nil || a.due.map { $0 < b.due! } ?? false }
+    if a.time != b.time { return a.time == nil || b.time.map { a.time! < $0 } ?? false }
+    // The newest first, so an added task appears next to where it was typed.
+    return a.created > b.created
+  }
+  private static func byHand(_ a: TaskItem, _ b: TaskItem) -> Bool {
+    a.sort != b.sort ? a.sort ?? 0 < b.sort ?? 0 : a.created > b.created
+  }
+  /// A day someone put in order keeps that order. What came later joins on top, or by its time.
+  private static func arranged(_ tasks: [TaskItem]) -> [TaskItem] {
+    let placed = tasks.enumerated().filter { $1.dayOrder != nil }
+      .sorted { ($0.element.dayOrder!, $0.offset) < ($1.element.dayOrder!, $1.offset) }.map(\.element)
+    if placed.isEmpty { return tasks }
+    let new = tasks.filter { $0.dayOrder == nil }
+    var result = placed
+    for task in new where task.time != nil {
+      let later = result.firstIndex { $0.time != nil && byTime(task, $0) }
+      result.insert(task, at: later ?? result.count)
+    }
+    return new.filter { $0.time == nil } + result
+  }
+  public func sections(_ list: TaskList, today: Day = .today) -> [TaskSection] {
+    let sorted = tasks.sorted(by: Self.byTime)
+    let open = sorted.filter { !$0.isDone }
+    func section(_ title: String, _ tasks: [TaskItem], _ order: TaskSection.Order = .fixed) -> [TaskSection] {
+      if tasks.isEmpty { return [] }
+      let tasks =
+        switch order {
+        case .fixed: tasks
+        case .byHand: tasks.sorted(by: Self.byHand)
+        case .onDay: Self.arranged(tasks)
+        }
+      return [TaskSection(title: title, tasks: tasks, order: order)]
+    }
+    let overdue = section("Overdue", open.filter { $0.isOverdue(today) }, .onDay(nil))
+    switch list {
+    case .today:
+      return overdue + section("Today", open.filter { $0.due == today }, .onDay(today))
+        + section("Done", sorted.filter { $0.isDone && $0.due == today })
+    case .next7:
+      let days = (0..<7).compactMap { today.adding(days: $0) }
+      return overdue + days.flatMap { day in section(day.name(today: today), open.filter { $0.due == day }, .onDay(day)) }
+    case .inbox: return section("Inbox", open.filter { $0.projectID == nil }, .byHand)
+    case .high: return section("High priority", open.filter { $0.priority == .high }, .byHand)
+    case .completed:
+      return section("Completed", tasks.filter(\.isDone).sorted { $0.completed! > $1.completed! })
+    }
+  }
+  /// Open tasks to find a time for: without a date, or on a day up to today.
+  public func unplanned(today: Day = .today) -> [TaskItem] {
+    tasks.filter { !$0.isDone && $0.time == nil && $0.due.map { $0 <= today } ?? true }.sorted(by: Self.byTime)
+  }
+  /// How many open tasks a list has.
+  public func count(_ list: TaskList, today: Day = .today) -> Int {
+    list == .completed ? 0 : sections(list, today: today).flatMap(\.tasks).count { !$0.isDone }
+  }
+
+  // MARK: Habits
+
+  public func habit(_ id: String?) -> Habit? { habits.first { $0.id == id } }
+  public func add(_ habit: Habit) {
+    habits.append(habit)
+    report(.habit(habit.id))
+  }
+  public func updateHabit(_ id: String, _ change: (inout Habit) -> Void) {
+    guard let index = habits.firstIndex(where: { $0.id == id }) else { return }
+    var habit = habits[index]
+    change(&habit)
+    guard habit != habits[index] else { return }
+    habits[index] = habit
+    report(.habit(id))
+  }
+  /// Returns what brings it back with its check-ins.
+  public func deleteHabit(_ id: String) -> (() -> Void)? {
+    guard let index = habits.firstIndex(where: { $0.id == id }) else { return nil }
+    let habit = habits.remove(at: index), days = checkIns.removeValue(forKey: id)
+    report(.habit(id))
+    return { [weak self] in
+      guard let self else { return }
+      habits.insert(habit, at: min(index, habits.count))
+      checkIns[id] = days
+      report(.habit(id))
+    }
+  }
+  public func checkIn(_ id: String, _ day: Day) -> CheckIn { checkIns[id]?[day] ?? CheckIn() }
+  /// Only for days from the start of the habit up to today.
+  public func setCheckIn(_ id: String, _ day: Day, today: Day = .today, _ change: (inout CheckIn) -> Void) {
+    guard let habit = habit(id), !habit.isArchived, day >= habit.start, day <= today else { return }
+    let old = checkIn(id, day)
+    var new = old
+    change(&new)
+    new.note = String(new.note.prefix(Habit.maxNote))
+    guard new != old else { return }
+    checkIns[id, default: [:]][day] = new == CheckIn() ? nil : new
+    report(.checkIn(id, day))
+  }
+  /// The habits to do on a day, those for a number of times a week included.
+  public func habits(on day: Day) -> [Habit] { habits.filter { !$0.isArchived && $0.isDue(day) } }
+
+  /// Without storage a note counts only on the day it was last edited.
+  public func activity() -> Activity {
+    var activity = Activity()
+    if let noteDays { for (day, count) in noteDays { activity.days[day, default: .init()].notes = count } }
+    for note in notes where noteDays == nil && !note.isTrashed { activity.days[Day(note.updated), default: .init()].notes += 1 }
+    for task in tasks { if let completed = task.completed { activity.days[Day(completed), default: .init()].tasks += 1 } }
+    for days in checkIns.values { for (day, checkIn) in days where checkIn.isDone { activity.days[day, default: .init()].habits += 1 } }
+    return activity
+  }
+
+  // MARK: Search
+
+  public struct Results: Equatable {
+    public var notes: [Note] = []
+    public var tasks: [TaskItem] = []
+    public var projects: [Project] = []
+    public var habits: [Habit] = []
+    public var isEmpty: Bool { notes.isEmpty && tasks.isEmpty && projects.isEmpty && habits.isEmpty }
+  }
+  /// Notes, tasks, projects and habits that have every word. Matches in titles come first.
+  public func search(_ query: String, limit: Int = 6) -> Results {
+    let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+    guard !words.isEmpty else { return Results(notes: Array(recentNotes.prefix(limit))) }
+    func has(_ text: String) -> Bool { words.allSatisfy { text.localizedStandardContains($0) } }
+    let found = recentNotes.filter { note in
+      has(([note.title, note.text] + note.tags.map { "#\($0)" } + note.notebookIDs.compactMap { notebook($0)?.name })
+        .joined(separator: " "))
+    }
+    let titled = found.filter { has($0.title) }, rest = found.filter { !has($0.title) }
+    let tasks = tasks.filter { has(([$0.title, project($0.projectID)?.name ?? ""] + $0.tags.map { "#\($0)" }).joined(separator: " ")) }
+      .sorted { $0.isDone != $1.isDone ? $1.isDone : Self.byTime($0, $1) }
+    return Results(
+      notes: Array((titled + rest).prefix(limit)), tasks: Array(tasks.prefix(limit)),
+      projects: Array(projects.filter { has($0.name) }.prefix(limit)), habits: Array(habits.filter { has($0.name) }.prefix(limit)))
+  }
+}

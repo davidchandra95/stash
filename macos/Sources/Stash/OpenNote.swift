@@ -1,0 +1,168 @@
+import AppKit
+import StashDocument
+import StashEditor
+import StashModel
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum BlockFormat: String, CaseIterable, Identifiable {
+  case heading, bullet, number, task, quote
+  var id: Self { self }
+  var title: String {
+    switch self {
+    case .heading: "Heading"
+    case .bullet: "Bullets"
+    case .number: "Numbers"
+    case .task: "Checklist"
+    case .quote: "Quote"
+    }
+  }
+  var symbol: String {
+    switch self {
+    case .heading: "textformat.size.larger"
+    case .bullet: "list.bullet"
+    case .number: "list.number"
+    case .task: "checklist"
+    case .quote: "text.quote"
+    }
+  }
+}
+
+/// A note that is being edited. It keeps its place and undo steps while its tab is open.
+@MainActor @Observable
+final class OpenNote: Identifiable {
+  let id: String
+  @ObservationIgnored let view: NoteTextView
+  @ObservationIgnored let scroll = NSScrollView()
+  var title: String { didSet { if title != oldValue { changed() } } }
+  private(set) var active: Set<BlockFormat> = []
+  private(set) var canUndo = false
+  private(set) var canRedo = false
+  private(set) var isInTable = false
+  private(set) var error: String?
+  @ObservationIgnored var focusesTitle = false
+
+  /// Called once typing pauses. Lists and counts wait for this, so they never slow typing down.
+  @ObservationIgnored var onSettle: ((OpenNote) -> Void)?
+  /// Called on every change, so that saving doesn't have to wait for a pause.
+  @ObservationIgnored var onEdit: (() -> Void)?
+  @ObservationIgnored private var settling: Task<Void, Never>?
+  @ObservationIgnored private var settledDoc: Node
+  static let pause = Duration.milliseconds(600)
+
+  init(id: String, title: String, doc: Node) throws {
+    self.id = id
+    self.title = title
+    view = NoteTextView(try NoteEditor(doc))
+    settledDoc = view.editor.state.doc
+    scroll.hasVerticalScroller = true
+    scroll.backgroundColor = Theme.background
+    scroll.automaticallyAdjustsContentInsets = false
+    scroll.documentView = view
+    view.titleField.stringValue = title
+    view.onTitleChange = { [weak self] in self?.title = $0 }
+    view.onUpdate = { [weak self] in self?.refresh() }
+    view.onError = { [weak self] in self?.error = $0 }
+  }
+
+  /// The note with every kind of content, used for the sample library and the tests.
+  static func sample() -> OpenNote {
+    let note = sampleNote()
+    do { return try OpenNote(id: note.id, title: note.title, doc: note.content!) } catch {
+      fatalError("The bundled sample note is damaged: \(error)")
+    }
+  }
+  static func sampleNote(updated: Date = Date()) -> Note {
+    do {
+      let url = Bundle.module.url(forResource: "sample", withExtension: "json")!
+      return Note(
+        id: "harbour", title: "Harbour weekend", notebookIDs: ["personal"],
+        content: try Node(json: JSONValue(data: Data(contentsOf: url))), updated: updated)
+    } catch {
+      fatalError("The bundled sample note is damaged: \(error)")
+    }
+  }
+
+  var doc: Node { view.editor.state.doc }
+  func focus() {
+    if focusesTitle {
+      focusesTitle = false
+      view.window?.makeFirstResponder(view.titleField)
+    } else {
+      view.focus()
+    }
+  }
+
+  func apply(_ format: BlockFormat) {
+    view.perform { edit in
+      switch format {
+      case .heading: try edit.toggleHeading(2)
+      case .quote: try edit.toggleQuote()
+      default: try edit.toggleListKind(ListKind(rawValue: format.rawValue)!)
+      }
+    }
+    view.focus()
+  }
+  func insertTable() {
+    view.perform { try $0.insertTable(rows: 3, columns: 3, headerRow: true) }
+    view.focus()
+  }
+  func insertDivider() {
+    view.perform { try $0.insertDivider() }
+    view.focus()
+  }
+  func chooseImages() {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.image]
+    panel.allowsMultipleSelection = true
+    panel.prompt = "Insert"
+    panel.begin { [view] response in
+      if response == .OK { view.insertImages(from: panel.urls) }
+    }
+  }
+  func run(_ command: TableCommand) {
+    view.perform(command.run)
+    view.focus()
+  }
+  func setCellColor(_ color: CellColor?) {
+    view.perform { try $0.setCellColor(color?.rawValue) }
+    view.focus()
+  }
+  func dismissError() { error = nil }
+
+  // MARK: Settling
+
+  /// What was typed and isn't handed over yet.
+  var draft: (title: String, content: Node)? { settling == nil ? nil : (title, doc) }
+
+  private func changed() {
+    onEdit?()
+    settling?.cancel()
+    settling = Task { [weak self] in
+      try? await Task.sleep(for: Self.pause)
+      if !Task.isCancelled { self?.settle() }
+    }
+  }
+  /// Hands over what was typed now, for example before the note closes.
+  func settle() {
+    guard settling != nil else { return }
+    settling?.cancel()
+    settling = nil
+    settledDoc = doc
+    onSettle?(self)
+  }
+
+  private func refresh() {
+    let edit = view.editor.state.transaction
+    var active = Set<BlockFormat>()
+    if edit.isActive("heading") { active.insert(.heading) }
+    if edit.isActive("blockquote") { active.insert(.quote) }
+    if let kind = view.editor.state.listKind { active.insert(BlockFormat(rawValue: kind.rawValue)!) }
+    // Only publish real changes, so typing does not redraw the toolbar.
+    if active != self.active { self.active = active }
+    if isInTable != edit.isInTable { isInTable = edit.isInTable }
+    if canUndo != view.editor.canUndo { canUndo = view.editor.canUndo }
+    if canRedo != view.editor.canRedo { canRedo = view.editor.canRedo }
+    if doc !== settledDoc { changed() }
+  }
+}

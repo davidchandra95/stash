@@ -1,0 +1,1555 @@
+{
+ "notebooks": [
+  {
+   "id": "personal",
+   "name": "Personal",
+   "tint": "coral"
+  },
+  {
+   "id": "beds",
+   "name": "Garden",
+   "tint": "lime",
+   "parentID": "personal"
+  },
+  {
+   "id": "work",
+   "name": "Work",
+   "tint": "blue"
+  },
+  {
+   "id": "talks",
+   "name": "Interviews",
+   "tint": "sky",
+   "parentID": "work"
+  },
+  {
+   "id": "learning",
+   "name": "Learning",
+   "tint": "violet"
+  },
+  {
+   "id": "house",
+   "name": "House",
+   "tint": "amber"
+  },
+  {
+   "id": "ideas",
+   "name": "Ideas",
+   "tint": "teal"
+  },
+  {
+   "id": "field",
+   "name": "Field notes",
+   "tint": "grey"
+  }
+ ],
+ "projects": [
+  {
+   "id": "shop",
+   "name": "Workshop",
+   "tint": "blue",
+   "details": "Plan it, run it, and write up what we heard.",
+   "status": "active",
+   "startsIn": -6,
+   "endsIn": 9,
+   "notebook": "work"
+  },
+  {
+   "id": "beds",
+   "name": "Two garden beds",
+   "tint": "lime",
+   "details": "Get both beds ready before spring.",
+   "status": "active",
+   "startsIn": -20,
+   "endsIn": 30,
+   "notebook": "beds"
+  },
+  {
+   "id": "shelf",
+   "name": "Kitchen shelf",
+   "tint": "amber",
+   "details": "Waiting for the oak board.",
+   "status": "on_hold",
+   "startsIn": 4,
+   "endsIn": 22,
+   "notebook": "house"
+  },
+  {
+   "id": "reading",
+   "name": "Reading and drawing",
+   "tint": "violet",
+   "details": "One chapter most evenings, one drawing a week.",
+   "status": "active",
+   "startsIn": -34,
+   "notebook": "learning"
+  },
+  {
+   "id": "zine",
+   "name": "Garden zine",
+   "tint": "teal",
+   "details": "Eight pages, folded by hand.",
+   "status": "planned",
+   "startsIn": 12,
+   "endsIn": 48,
+   "notebook": "ideas"
+  }
+ ],
+ "notes": [
+  {
+   "id": "garden",
+   "title": "A garden journal",
+   "notebook": "beds",
+   "hoursAgo": 0.16666666666666666,
+   "tags": [
+    "garden"
+   ],
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "The first tomatoes came up this week. The bed near the wall is doing better than the one in the open, probably because the bricks hold their warmth "
+       },
+       {
+        "type": "text",
+        "text": "well into the evening",
+        "marks": [
+         {
+          "type": "highlight"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "text": "."
+       }
+      ]
+     },
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 2
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Before the weekend"
+       }
+      ]
+     },
+     {
+      "type": "mixedList",
+      "attrs": {
+       "start": 1
+      },
+      "content": [
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "task",
+         "checked": true
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Order the climbing rose"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "task"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Move the basil into more light"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "task"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Buy two bags of compost"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "task"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Ask next door about the hedge"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 2
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "What went where"
+       }
+      ]
+     },
+     {
+      "type": "table",
+      "content": [
+       {
+        "type": "tableRow",
+        "content": [
+         {
+          "type": "tableHeader",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "Bed"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "tableHeader",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "Planted"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "tableHeader",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "Doing"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableRow",
+        "content": [
+         {
+          "type": "tableCell",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "Wall"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "tableCell",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "Tomatoes, basil"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "tableCell",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "Very well"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableRow",
+        "content": [
+         {
+          "type": "tableCell",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "Open"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "tableCell",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "Beans, chard"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "tableCell",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "Slow start"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tableRow",
+        "content": [
+         {
+          "type": "tableCell",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "Pots"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "tableCell",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "Mint, thyme"
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "tableCell",
+          "content": [
+           {
+            "type": "paragraph",
+            "content": [
+             {
+              "type": "text",
+              "text": "Taking over"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "blockquote",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Water in the morning, look in the evening."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 2
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Ideas for spring"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "The basil glut is going into the winter soup."
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "A narrow path of stepping stones between the two beds, so I stop walking on the chard."
+       }
+      ]
+     },
+     {
+      "type": "collapsible",
+      "attrs": {
+       "collapsed": false
+      },
+      "content": [
+       {
+        "type": "collapsibleHeader",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Seeds to look for"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "collapsibleBody",
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Purple carrots, sweet peas, and a short sunflower that won't need staking."
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "pinned": true,
+   "status": "active",
+   "quickAccess": true
+  },
+  {
+   "id": "week",
+   "title": "The week ahead",
+   "notebook": "work",
+   "hoursAgo": 5.0,
+   "tags": [
+    "planning"
+   ],
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Three things matter this week. Everything else can move."
+       }
+      ]
+     },
+     {
+      "type": "mixedList",
+      "attrs": {
+       "start": 1
+      },
+      "content": [
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "number"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Send the project outline and get a yes or no."
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "number"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Finish the first pass of the interview guide."
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "number"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Leave Friday afternoon empty."
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Start from the workshop questions, and don’t forget to send the outline."
+       }
+      ]
+     },
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 2
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Waiting on"
+       }
+      ]
+     },
+     {
+      "type": "mixedList",
+      "attrs": {
+       "start": 1
+      },
+      "content": [
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "task"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Room booking for the workshop"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "task",
+         "checked": true
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Budget numbers"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "status": "active",
+   "quickAccess": true
+  },
+  {
+   "id": "pages",
+   "title": "Between the pages",
+   "notebook": "learning",
+   "hoursAgo": 26.0,
+   "tags": [
+    "reading"
+   ],
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Notes from this month's reading, kept short on purpose."
+       }
+      ]
+     },
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 2
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "On paying attention"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Attention isn't one thing you have more or less of. It's a set of habits, and most of them are about what you put in front of yourself."
+       }
+      ]
+     },
+     {
+      "type": "blockquote",
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Read slowly enough to disagree."
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 2
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Next up"
+       }
+      ]
+     },
+     {
+      "type": "mixedList",
+      "attrs": {
+       "start": 1
+      },
+      "content": [
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "bullet"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Something about maps"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "bullet"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Something about bread"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "small",
+   "title": "Small things worth making",
+   "notebook": "ideas",
+   "hoursAgo": 50.0,
+   "tags": [
+    "ideas"
+   ],
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "A running list. Nothing here has to be useful, it only has to be finishable in a weekend."
+       }
+      ]
+     },
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 2
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Most likely"
+       }
+      ]
+     },
+     {
+      "type": "mixedList",
+      "attrs": {
+       "start": 1
+      },
+      "content": [
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "bullet"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "A bookmark that remembers why I stopped reading"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "bullet"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "A one-page zine about the garden"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "bullet"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "A clock that only shows mornings"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 2
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "For the zine"
+       }
+      ]
+     },
+     {
+      "type": "mixedList",
+      "attrs": {
+       "start": 1
+      },
+      "content": [
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "task",
+         "checked": true
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Pick eight photos"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "task",
+         "checked": true
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Write the captions"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "task"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Test the fold"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "pinned": true
+  },
+  {
+   "id": "kitchen",
+   "title": "Kitchen shelf, measured twice",
+   "notebook": "house",
+   "hoursAgo": 74.0,
+   "tags": [
+    "ideas"
+   ],
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "The gap is 82 cm at the top and 80.5 cm at the bottom, because no wall in this house is straight."
+       }
+      ]
+     },
+     {
+      "type": "mixedList",
+      "attrs": {
+       "start": 1
+      },
+      "content": [
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "task"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Oak board, 3 cm thick"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "task"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Four brackets"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "task",
+         "checked": true
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Find the stud finder"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "status": "onHold"
+  },
+  {
+   "id": "snip",
+   "title": "Useful little snippets",
+   "notebook": "work",
+   "hoursAgo": 98.0,
+   "tags": [
+    "code"
+   ],
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "The ones I look up every single time."
+       }
+      ]
+     },
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 3
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Files changed on this branch"
+       }
+      ]
+     },
+     {
+      "type": "codeBlock",
+      "attrs": {
+       "language": "plaintext"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "git diff --name-only main...HEAD"
+       }
+      ]
+     },
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 3
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Largest folders here"
+       }
+      ]
+     },
+     {
+      "type": "codeBlock",
+      "attrs": {
+       "language": "plaintext"
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "du -sh -- * | sort -h | tail"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "light",
+   "title": "Learning to see light",
+   "notebook": "learning",
+   "hoursAgo": 122.0,
+   "tags": [
+    "ideas"
+   ],
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "One lamp, one egg, one white sheet of paper. Draw it every day for a week and only move the lamp."
+       }
+      ]
+     },
+     {
+      "type": "heading",
+      "attrs": {
+       "level": 2
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Day three"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "The shadow has its own edge, softer the further it gets from the egg."
+       }
+      ]
+     }
+    ]
+   },
+   "status": "active"
+  },
+  {
+   "id": "soup",
+   "title": "Winter soup, version five",
+   "notebook": "house",
+   "hoursAgo": 150.0,
+   "tags": [
+    "cooking"
+   ],
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Roast the squash with the skin on. That was the whole problem with version four."
+       }
+      ]
+     },
+     {
+      "type": "mixedList",
+      "attrs": {
+       "start": 1
+      },
+      "content": [
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "number"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Roast squash, onion and garlic until dark at the edges."
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "number"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Blend with stock and a spoon of miso."
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "number"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "Finish with lemon, not cream."
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "status": "completed"
+  },
+  {
+   "id": "letter",
+   "title": "Letter to myself in June",
+   "notebook": "personal",
+   "hoursAgo": 200.0,
+   "tags": [
+    "writing"
+   ],
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "I hope you kept the mornings. I hope the bike got fixed, and that you said no to at least one thing you would once have said yes to."
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "work2",
+   "title": "Questions for the workshop",
+   "notebook": "talks",
+   "hoursAgo": 260.0,
+   "tags": [
+    "planning"
+   ],
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Start with what people already do, not what they want."
+       }
+      ]
+     },
+     {
+      "type": "mixedList",
+      "attrs": {
+       "start": 1
+      },
+      "content": [
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "bullet"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "When did you last do this, and what happened?"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "bullet"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "What did you try before?"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "mixedListItem",
+        "attrs": {
+         "kind": "bullet"
+        },
+        "content": [
+         {
+          "type": "paragraph",
+          "content": [
+           {
+            "type": "text",
+            "text": "What would make you stop?"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "status": "onHold"
+  },
+  {
+   "id": "rain",
+   "title": "Rain log",
+   "notebook": "field",
+   "hoursAgo": 170,
+   "tags": [
+    "garden"
+   ],
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Four dry days, then everything at once. The barrel was full by noon."
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "old",
+   "title": "Old packing list",
+   "notebook": "personal",
+   "hoursAgo": 400,
+   "tags": [],
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Socks, charger, the good pen."
+       }
+      ]
+     }
+    ]
+   },
+   "trashed": true
+  }
+ ],
+ "tasks": [
+  {
+   "title": "Send the project outline",
+   "project": "shop",
+   "inDays": 0,
+   "time": "10:00",
+   "priority": 3,
+   "steps": [
+    [
+     "Add the timeline",
+     true
+    ],
+    [
+     "Check the numbers",
+     false
+    ]
+   ],
+   "started": true
+  },
+  {
+   "title": "Water the tomatoes",
+   "project": "beds",
+   "inDays": 0
+  },
+  {
+   "title": "Call the shelf supplier",
+   "project": "shelf",
+   "inDays": 0,
+   "time": "14:30",
+   "tags": [
+    "errands"
+   ]
+  },
+  {
+   "title": "Read one chapter",
+   "project": "reading",
+   "inDays": 0,
+   "time": "20:00"
+  },
+  {
+   "title": "Renew the library card",
+   "inDays": -2,
+   "priority": 2,
+   "tags": [
+    "errands"
+   ]
+  },
+  {
+   "title": "Interview guide, first pass",
+   "project": "shop",
+   "inDays": 1,
+   "time": "09:30",
+   "endTime": "11:30",
+   "priority": 2
+  },
+  {
+   "title": "Lunch with Maya",
+   "inDays": 1,
+   "time": "12:30",
+   "endTime": "13:45"
+  },
+  {
+   "title": "Test the zine fold",
+   "project": "zine",
+   "inDays": 2
+  },
+  {
+   "title": "Workshop",
+   "project": "shop",
+   "inDays": 2,
+   "time": "13:00",
+   "endTime": "16:00",
+   "priority": 3
+  },
+  {
+   "title": "Review notes from the workshop",
+   "project": "shop",
+   "inDays": 3,
+   "time": "10:00"
+  },
+  {
+   "title": "Buy compost",
+   "project": "beds",
+   "inDays": 3,
+   "time": "11:00",
+   "tags": [
+    "errands"
+   ],
+   "started": true
+  },
+  {
+   "title": "Team catch-up",
+   "project": "shop",
+   "inDays": -1,
+   "time": "10:00",
+   "done": true
+  },
+  {
+   "title": "Drawing class",
+   "project": "reading",
+   "inDays": -1,
+   "time": "18:00",
+   "done": true
+  },
+  {
+   "title": "Plan the workshop",
+   "project": "shop",
+   "inDays": -2,
+   "time": "14:00",
+   "done": true
+  },
+  {
+   "title": "Find the stud finder",
+   "project": "shelf"
+  },
+  {
+   "title": "Compare tile samples"
+  },
+  {
+   "title": "Write to the climbing rose people"
+  }
+ ],
+  "habits": [
+    {
+      "id": "morning",
+      "name": "Morning pages",
+      "tint": "violet",
+      "startedDaysAgo": 130,
+      "days": "0110111111011",
+      "notes": {
+        "1": "Three pages, mostly about the garden.",
+        "4": "Short one. Slept badly.",
+        "9": "Found the start of the letter to Ines."
+      }
+    },
+    {
+      "id": "draw",
+      "name": "Draw something small",
+      "tint": "coral",
+      "startedDaysAgo": 96,
+      "days": "11111101111011",
+      "notes": {
+        "0": "The kettle, twice.",
+        "2": "Hands are hard."
+      }
+    },
+    {
+      "id": "walk",
+      "name": "Walk after lunch",
+      "tint": "lime",
+      "startedDaysAgo": 160,
+      "weekdays": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "days": "01111111111110111"
+    },
+    {
+      "id": "stretch",
+      "name": "Stretch for ten minutes",
+      "tint": "sky",
+      "startedDaysAgo": 60,
+      "timesAWeek": 3,
+      "days": "0101010"
+    },
+    {
+      "id": "ukulele",
+      "name": "Practice the ukulele",
+      "tint": "amber",
+      "startedDaysAgo": 240,
+      "archived": true,
+      "weekdays": [
+        2,
+        4
+      ],
+      "days": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110"
+    }
+  ]
+}

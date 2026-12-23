@@ -1,0 +1,431 @@
+{
+  "top": "doc",
+  "linebreakReplacement": "hardBreak",
+  "nodes": [
+    {
+      "name": "noteReference",
+      "content": "",
+      "group": "inline",
+      "inline": true,
+      "atom": true,
+      "attrs": [
+        {
+          "name": "noteId",
+          "default": ""
+        },
+        {
+          "name": "fallbackTitle",
+          "default": "Untitled note"
+        }
+      ]
+    },
+    {
+      "name": "taskReference",
+      "content": "",
+      "group": "inline",
+      "inline": true,
+      "atom": true,
+      "attrs": [
+        {
+          "name": "taskId",
+          "default": ""
+        },
+        {
+          "name": "fallbackTitle",
+          "default": "Task"
+        }
+      ]
+    },
+    {
+      "name": "paragraph",
+      "content": "inline*",
+      "group": "block",
+      "attrs": [
+        {
+          "name": "textAlign",
+          "default": null
+        }
+      ]
+    },
+    {
+      "name": "drawing",
+      "content": "",
+      "group": "block",
+      "atom": true,
+      "attrs": [
+        {
+          "name": "id",
+          "default": null
+        },
+        {
+          "name": "data",
+          "default": null
+        }
+      ]
+    },
+    {
+      "name": "blockquote",
+      "content": "block+",
+      "group": "block",
+      "defining": true,
+      "attrs": [
+        {
+          "name": "backgroundColor",
+          "default": null
+        }
+      ]
+    },
+    {
+      "name": "doc",
+      "content": "block+",
+      "group": "",
+      "attrs": []
+    },
+    {
+      "name": "hardBreak",
+      "content": "",
+      "group": "inline",
+      "inline": true,
+      "selectable": false,
+      "attrs": []
+    },
+    {
+      "name": "heading",
+      "content": "inline*",
+      "group": "block",
+      "defining": true,
+      "attrs": [
+        {
+          "name": "numbered",
+          "default": false
+        },
+        {
+          "name": "numberStart",
+          "default": null
+        },
+        {
+          "name": "textAlign",
+          "default": null
+        },
+        {
+          "name": "level",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "horizontalRule",
+      "content": "",
+      "group": "block",
+      "attrs": []
+    },
+    {
+      "name": "text",
+      "content": "",
+      "group": "inline",
+      "attrs": []
+    },
+    {
+      "name": "table",
+      "content": "tableRow+",
+      "group": "block",
+      "isolating": true,
+      "tableRole": "table",
+      "attrs": []
+    },
+    {
+      "name": "tableCell",
+      "content": "block+",
+      "group": "",
+      "isolating": true,
+      "tableRole": "cell",
+      "attrs": [
+        {
+          "name": "backgroundColor",
+          "default": null
+        },
+        {
+          "name": "colspan",
+          "default": 1
+        },
+        {
+          "name": "rowspan",
+          "default": 1
+        },
+        {
+          "name": "colwidth",
+          "default": null
+        },
+        {
+          "name": "align",
+          "default": null
+        }
+      ]
+    },
+    {
+      "name": "tableHeader",
+      "content": "block+",
+      "group": "",
+      "isolating": true,
+      "tableRole": "header_cell",
+      "attrs": [
+        {
+          "name": "backgroundColor",
+          "default": null
+        },
+        {
+          "name": "colspan",
+          "default": 1
+        },
+        {
+          "name": "rowspan",
+          "default": 1
+        },
+        {
+          "name": "colwidth",
+          "default": null
+        },
+        {
+          "name": "align",
+          "default": null
+        }
+      ]
+    },
+    {
+      "name": "tableRow",
+      "content": "(tableCell | tableHeader)*",
+      "group": "",
+      "tableRole": "row",
+      "attrs": []
+    },
+    {
+      "name": "codeBlock",
+      "content": "text*",
+      "group": "block",
+      "marks": "",
+      "code": true,
+      "defining": true,
+      "attrs": [
+        {
+          "name": "language",
+          "default": "plaintext"
+        }
+      ]
+    },
+    {
+      "name": "mixedList",
+      "content": "mixedListItem+",
+      "group": "block list",
+      "attrs": [
+        {
+          "name": "start",
+          "default": 1
+        }
+      ]
+    },
+    {
+      "name": "mixedListItem",
+      "content": "paragraph block*",
+      "group": "",
+      "defining": true,
+      "attrs": [
+        {
+          "name": "kind",
+          "default": "bullet"
+        },
+        {
+          "name": "checked",
+          "default": false
+        },
+        {
+          "name": "doing",
+          "default": false
+        }
+      ]
+    },
+    {
+      "name": "collapsible",
+      "content": "collapsibleHeader collapsibleBody",
+      "group": "block",
+      "defining": true,
+      "isolating": true,
+      "attrs": [
+        {
+          "name": "collapsed",
+          "default": false
+        }
+      ]
+    },
+    {
+      "name": "collapsibleHeader",
+      "content": "block+",
+      "group": "",
+      "defining": true,
+      "isolating": true,
+      "attrs": [
+        {
+          "name": "backgroundColor",
+          "default": null
+        }
+      ]
+    },
+    {
+      "name": "collapsibleBody",
+      "content": "block+",
+      "group": "",
+      "defining": true,
+      "isolating": true,
+      "attrs": [
+        {
+          "name": "backgroundColor",
+          "default": null
+        }
+      ]
+    },
+    {
+      "name": "inlineCheckbox",
+      "content": "",
+      "group": "inline",
+      "inline": true,
+      "atom": true,
+      "attrs": [
+        {
+          "name": "checked",
+          "default": false
+        },
+        {
+          "name": "doing",
+          "default": false
+        }
+      ]
+    },
+    {
+      "name": "image",
+      "content": "",
+      "group": "inline",
+      "inline": true,
+      "attrs": [
+        {
+          "name": "src",
+          "default": null
+        },
+        {
+          "name": "alt",
+          "default": null
+        },
+        {
+          "name": "title",
+          "default": null
+        },
+        {
+          "name": "width",
+          "default": null
+        },
+        {
+          "name": "height",
+          "default": null
+        }
+      ]
+    }
+  ],
+  "marks": [
+    {
+      "name": "bodyTag",
+      "inclusive": false,
+      "attrs": [
+        {
+          "name": "tag",
+          "default": null
+        }
+      ]
+    },
+    {
+      "name": "link",
+      "attrs": [
+        {
+          "name": "href",
+          "default": null
+        },
+        {
+          "name": "target",
+          "default": "_blank"
+        },
+        {
+          "name": "rel",
+          "default": "noopener noreferrer nofollow"
+        },
+        {
+          "name": "class",
+          "default": null
+        },
+        {
+          "name": "title",
+          "default": null
+        }
+      ]
+    },
+    {
+      "name": "textStyle",
+      "attrs": [
+        {
+          "name": "backgroundColor",
+          "default": null
+        },
+        {
+          "name": "fontFamily",
+          "default": null
+        },
+        {
+          "name": "fontSize",
+          "default": null
+        },
+        {
+          "name": "lineHeight",
+          "default": null
+        },
+        {
+          "name": "color",
+          "default": null
+        }
+      ]
+    },
+    {
+      "name": "bold",
+      "attrs": []
+    },
+    {
+      "name": "italic",
+      "attrs": []
+    },
+    {
+      "name": "strike",
+      "attrs": []
+    },
+    {
+      "name": "underline",
+      "attrs": []
+    },
+    {
+      "name": "code",
+      "excludes": "",
+      "attrs": []
+    },
+    {
+      "name": "subscript",
+      "attrs": []
+    },
+    {
+      "name": "superscript",
+      "attrs": []
+    },
+    {
+      "name": "highlight",
+      "attrs": [
+        {
+          "name": "color",
+          "default": null
+        }
+      ]
+    }
+  ]
+}

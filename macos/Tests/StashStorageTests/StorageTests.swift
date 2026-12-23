@@ -1,0 +1,243 @@
+import Foundation
+import SQLite3
+import StashDocument
+import StashModel
+import Testing
+
+@testable import StashStorage
+
+/// Saves to real library folders and opens them again.
+@MainActor
+final class StorageTests {
+  private let folder = URL.temporaryDirectory.appending(path: "stash-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
+  deinit { try? FileManager.default.removeItem(at: folder) }
+
+  private func open() async throws -> (Library, Storage) {
+    let library = Library()
+    return (library, try await onceClosed { try await Storage.open(folder, in: library, idle: .seconds(60), longest: .seconds(60)) })
+  }
+  /// A library closes when the last background call lets go of it, which can be a moment after the test did.
+  private func onceClosed<Reply>(_ use: () async throws -> Reply) async throws -> Reply {
+    for _ in 0..<100 {
+      do { return try await use() } catch let error as StorageError where error.message.contains("already open") {
+        try await Task.sleep(for: .milliseconds(20))
+      }
+    }
+    return try await use()
+  }
+  /// Opens the folder again as a fresh start of the app would. Everything that had it open must be gone.
+  private func reopened(_ check: (Library, Storage) async throws -> Void) async throws {
+    let (library, storage) = try await open()
+    try await check(library, storage)
+    #expect(await storage.save(), "\(storage.problem ?? "")")
+  }
+  private func document(_ texts: String...) throws -> Node {
+    try Node(json: .object([
+      "type": .string("doc"),
+      "content": .array(texts.map { .object(["type": .string("paragraph"), "content": .array([.object(["type": .string("text"), "text": .string($0)])])]) }),
+    ]))
+  }
+  private let day = Day("2026-12-23")!
+
+  @Test func keepsEverything() async throws {
+    let content = try document("Pack the tent", "And a #trip list")
+    var ids: (note: String, notebook: String, sub: String, project: String, habit: String) = ("", "", "", "", "")
+    try await reopened { library, _ in
+      let notebook = library.addNotebook(named: "Home", tint: .teal), sub = library.addNotebook(named: "Beds", tint: .lime, parentID: notebook.id)
+      let note = library.addNote(titled: "Camping", in: sub.id)
+      library.updateNote(note.id) { ($0.content, $0.isPinned, $0.status) = (content, true, .onHold) }
+      var project = Project(name: "Garden", tint: .violet)
+      (project.details, project.start, project.end, project.notebookID) = ("Beds and paths", day, day.adding(days: 30), notebook.id)
+      library.add(project)
+      var timed = TaskItem(id: "timed", title: "Water")
+      timed.schedule = Schedule(day, Clock("22:30"), to: Clock("00:15"), repeats: TaskRepeat(.week, every: 2, on: [1, 3]))
+      (timed.priority, timed.tags, timed.projectID) = (.high, ["garden"], project.id)
+      timed.steps = [.init(title: "Fill the can", isDone: true), .init(title: "Front bed")]
+      library.add(timed)
+      var dated = TaskItem(id: "dated", title: "Buy seeds")
+      dated.schedule = Schedule(day)
+      library.add(dated)
+      library.complete("dated")
+      var later = TaskItem(id: "later", title: "Mow")
+      later.schedule = Schedule(day, repeats: TaskRepeat(.month, every: 3, afterCompletion: true))
+      library.add(later)
+      let habit = Habit(name: "Walk", tint: .pink, start: day)
+      library.add(habit)
+      library.setCheckIn(habit.id, day, today: day) { ($0.isDone, $0.note) = (true, "By the river") }
+      ids = (note.id, notebook.id, sub.id, project.id, habit.id)
+    }
+    try await reopened { library, storage in
+      let note = try #require(library.note(ids.note))
+      #expect(note.title == "Camping" && note.notebookIDs == [ids.sub] && note.isPinned && note.status == .onHold)
+      #expect(note.content == nil && note.text == "Pack the tent And a #trip list")
+      try await storage.load(ids.note)
+      #expect(library.note(ids.note)?.content == content)
+      #expect(library.notebook(ids.sub)?.parentID == ids.notebook && library.notebook(ids.sub)?.tint == .lime)
+      let project = try #require(library.project(ids.project))
+      #expect(project.tint == .violet && project.end == day.adding(days: 30) && project.notebookID == ids.notebook)
+      let timed = try #require(library.task("timed"))
+      #expect(timed.due == day && timed.time == Clock("22:30") && timed.endTime == Clock("00:15") && timed.priority == .high)
+      #expect(timed.schedule.repeats == TaskRepeat(.week, every: 2, on: [1, 3]))
+      #expect(timed.steps.map(\.isDone) == [true, false] && timed.tags == ["garden"])
+      #expect(library.task("later")?.schedule == Schedule(day, repeats: TaskRepeat(.month, every: 3, afterCompletion: true)))
+      #expect(library.task("dated")?.isDone == true && library.task("dated")?.due == day)
+      #expect(library.checkIn(ids.habit, day) == CheckIn(isDone: true, note: "By the river"))
+      #expect(library.noteDays?.values.reduce(0, +) == 1)
+      // Taken back and deleted again.
+      let restore = try #require(library.deleteProject(ids.project, withTasks: true))
+      #expect(await storage.save())
+      restore()
+      library.deleteTask("dated")
+      _ = library.deleteHabit(ids.habit)
+    }
+    try await reopened { library, _ in
+      #expect(library.project(ids.project) != nil && library.task("timed")?.projectID == ids.project)
+      #expect(library.task("dated") == nil && library.habit(ids.habit) == nil)
+    }
+  }
+
+  @Test func savesWhatIsStillBeingTyped() async throws {
+    let library = Library(), typed = try document("Half a sentence")
+    var storage: Storage? = try await Storage.open(folder, in: library, idle: .milliseconds(80), longest: .milliseconds(200))
+    let note = library.addNote(in: nil)
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(library.storedNotes.isEmpty, "A note without anything in it is not kept")
+    storage!.draft = { $0 == note.id ? ("Draft", typed) : nil }
+    for _ in 0..<30 {
+      storage!.typed(in: note.id)
+      try await Task.sleep(for: .milliseconds(15))
+    }
+    #expect(library.storedNotes == [note.id])
+    #expect(library.note(note.id)?.title == "", "Lists wait until typing pauses")
+    library.updateNote(note.id) { ($0.title, $0.content) = ("Draft", typed) }
+    storage!.draft = { _ in nil }
+    #expect(await storage!.save())
+    storage = nil
+    try await reopened { library, storage in
+      try await storage.load(note.id)
+      #expect(library.note(note.id)?.title == "Draft" && library.note(note.id)?.content == typed)
+    }
+  }
+
+  /// The current app stores more than this one shows. Editing here must not lose it.
+  @Test func leavesAloneWhatItDoesNotShow() async throws {
+    let noon: Int64 = 1_798_023_600_000
+    func task(_ id: String, _ change: (inout TaskRecord) -> Void) -> Outgoing<TaskRecord> {
+      var record = TaskRecord(
+        id: id, title: id, description: "", status: "todo", projectId: nil, priority: 0, dueLinked: false, sort: 7.5, created: 0, revision: 0)
+      change(&record)
+      return Outgoing(record: record, revision: 0, isDeleted: false)
+    }
+    struct Tasks: Encodable { let projects: [Outgoing<ProjectRecord>], tasks: [Outgoing<TaskRecord>] }
+    let project = ProjectRecord(id: "p", name: "Work", description: "", status: "active", color: "#123456", sort: 3, deletedAt: nil, revision: 0)
+    func records() async throws -> ProjectsRecord { try await onceClosed { try await LibraryFile(folder: folder).call("projects") } }
+    let _: ProjectsRecord = try await LibraryFile(folder: folder).call("save_projects", Tasks(
+      projects: [Outgoing(record: project, revision: 0, isDeleted: false)],
+      tasks: [
+        task("trip") { ($0.schedule, $0.dueLinked, $0.reminders) = (.allDay(start: "2026-12-20", end: "2026-12-24"), true, [0, 30]) },
+        task("planned") { ($0.schedule, $0.dueDate, $0.startDate) = (.range(start: noon, end: noon + 3_600_000, timeZone: "Asia/Tokyo"), "2026-12-30", "2026-12-01") },
+        task("dropped") { $0.status = "cancelled" },
+      ]))
+    let before = try await records()
+    try await reopened { library, _ in
+      #expect(Set(library.tasks.map(\.id)) == ["trip", "planned"])
+      #expect(library.task("trip")?.due == day && library.task("planned")?.due == Day("2026-12-30") && library.task("planned")?.time == nil)
+      for id in ["trip", "planned"] { library.updateTask(id) { $0.title += "!" } }
+      library.updateProject("p") { $0.name = "Job" }
+    }
+    var after = try await records()
+    for (old, new) in zip(before.tasks.sorted { $0.id < $1.id }, after.tasks.sorted { $0.id < $1.id }) {
+      var expected = old
+      if old.id != "dropped" { (expected.title, expected.revision) = (old.title + "!", new.revision) }
+      #expect(new == expected)
+    }
+    #expect(after.projects.first?.color == "#123456" && after.projects.first?.sort == 3 && after.projects.first?.name == "Job")
+    // Moving to another day moves all days of the trip, and only the deadline of the planned one.
+    try await reopened { library, _ in
+      for id in ["trip", "planned"] { library.updateTask(id) { $0.due = Day("2026-12-26") } }
+      library.updateProject("p") { $0.tint = .coral }
+    }
+    after = try await records()
+    let tasks = Dictionary(uniqueKeysWithValues: after.tasks.map { ($0.id, $0) })
+    #expect(tasks["trip"]?.schedule == .allDay(start: "2026-12-23", end: "2026-12-27") && tasks["trip"]?.reminders == [0, 30])
+    #expect(tasks["planned"]?.schedule == .range(start: noon, end: noon + 3_600_000, timeZone: "Asia/Tokyo"))
+    #expect(tasks["planned"]?.dueDate == "2026-12-26" && after.projects.first?.color == Tint.coral.hex)
+  }
+
+  @Test func keepsSavingAroundARefusedRecord() async throws {
+    try await reopened { library, storage in
+      library.add(TaskItem(id: "good", title: "Fine"))
+      library.add(TaskItem(id: "bad", title: String(repeating: "x", count: 501)))
+      library.addNote(titled: "Also fine", in: nil)
+      #expect(await !storage.save())
+      #expect(storage.problem != nil && library.storedNotes.count == 1)
+      library.updateTask("bad") { $0.title = "Shorter" }
+      #expect(await storage.save() && storage.problem == nil)
+    }
+    try await reopened { library, _ in #expect(Set(library.tasks.map(\.title)) == ["Fine", "Shorter"]) }
+  }
+
+  @Test func triesAgainAfterTheFileWasBusy() async throws {
+    try await reopened { library, storage in
+      let note = library.addNote(titled: "First", in: nil)
+      #expect(await storage.save())
+      let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+      let database = try #require(files.first { ["db", "sqlite", "sqlite3"].contains($0.pathExtension) })
+      var other: OpaquePointer?
+      #expect(sqlite3_open(database.path(percentEncoded: false), &other) == SQLITE_OK)
+      #expect(sqlite3_exec(other, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK)
+      library.updateNote(note.id) { $0.title = "Second" }
+      #expect(await !storage.save())
+      #expect(storage.problem != nil && library.note(note.id)?.title == "Second")
+      library.updateNote(note.id) { $0.title = "Third" }
+      sqlite3_exec(other, "ROLLBACK", nil, nil, nil)
+      sqlite3_close(other)
+      #expect(await storage.retry() && storage.problem == nil)
+    }
+    try await reopened { library, _ in #expect(library.notes.map(\.title) == ["Third"]) }
+  }
+
+  /// What the interface to the shared storage promises, without the app's model in between.
+  @Test func reportsConflictsAndSearches() async throws {
+    let file = LibraryFile(folder: folder), content = try document("Pumpkin soup with ginger")
+    func save(_ title: String, _ revision: Int) async throws -> SavedNote {
+      try await file.call("save_note", {
+        try JSONValue.object([
+          "id": .string("soup"), "title": .string(title), "notebookIds": .array([]), "quickAccess": .bool(false), "tags": .array([]),
+          "text": .string(content.plainText), "content": content.json, "pinned": .bool(false), "trashed": .bool(false), "status": .null,
+          "expectedRevision": .int(revision), "operationId": .string(newID()),
+        ]).data()
+      }, reply: LibraryFile.decode)
+    }
+    let saved = try await save("Soup", 0)
+    let error = await #expect(throws: StorageError.self) { _ = try await save("Late", Int(saved.revision) + 5) }
+    #expect(error?.isFile == false && error?.localizedDescription.hasPrefix("REVISION") == false)
+    let _: Bool = try await file.call("build_search_index")
+    let found = try await file.call("search", { Data(#"{"terms":[{"field":"any","text":"ginger"}]}"#.utf8) }) { String(decoding: $0, as: UTF8.self) }
+    #expect(found.contains("soup"))
+  }
+
+  @Test func opensALibraryOnlyOnce() async throws {
+    try await reopened { _, _ in
+      await #expect(throws: StorageError.self) { _ = try await Storage.open(folder, in: Library()) }
+    }
+  }
+
+  @Test func findsTheClosestTint() {
+    for tint in Tint.allCases { #expect(Tint(hex: tint.hex) == tint) }
+    #expect(Tint(hex: "#3b82f6") == .blue && Tint(hex: "#808080") == .grey && Tint(hex: "nonsense") == .grey)
+  }
+
+  /// Two runs: the first saves and is killed at once, the second looks at what is left.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_CRASH"] != nil))
+  func survivesBeingKilled() async throws {
+    let environment = ProcessInfo.processInfo.environment
+    let library = Library(), storage = try await Storage.open(URL(filePath: environment["STASH_CRASH"]!), in: library)
+    if environment["STASH_CRASH_CHECK"] == nil {
+      for index in 0..<200 { library.addNote(titled: "Note \(index)", in: nil) }
+      #expect(await storage.save())
+      kill(getpid(), SIGKILL)
+    }
+    #expect(library.notes.count == 200)
+  }
+}

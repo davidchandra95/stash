@@ -1,0 +1,143 @@
+import StashModel
+import SwiftUI
+
+/// An open note with its tabs, and the list it came from.
+struct NoteWorkspace: View {
+  let app: AppModel
+  let note: OpenNote
+
+  var body: some View {
+    VStack(spacing: 0) {
+      if let entry = app.library.note(note.id) { NoteBar(app: app, note: entry) }
+      if app.tabs.count > 1 { TabRow(app: app) }
+      Divider().overlay(Color.line)
+      HStack(spacing: 0) {
+        if app.showsNoteList {
+          SideList(app: app).frame(width: 280)
+          Divider().overlay(Color.line)
+        }
+        NoteScreen(note: note)
+      }
+    }
+  }
+}
+
+private struct NoteBar: View {
+  let app: AppModel
+  let note: Note
+  var body: some View {
+    let notebook = app.library.notebook(of: note)
+    HStack(spacing: 6) {
+      IconButton(title: "Back (⌘[)", symbol: "chevron.left") { app.leaveNote() }
+      IconButton(title: app.showsNoteList ? "Hide note list (⌘\\)" : "Show note list (⌘\\)", symbol: "sidebar.left", isOn: app.showsNoteList) {
+        app.showsNoteList.toggle()
+      }
+      Menu { NotebookItems(app: app, note: note) } label: {
+        Badge(title: notebook?.name ?? "No notebook", tint: notebook?.tint ?? .grey)
+      }
+      .quietMenu().help("Move to another notebook").padding(.leading, 6)
+      Menu { StatusItems(app: app, note: note) } label: {
+        if let status = note.status {
+          Badge(title: status.label, tint: status.tint)
+        } else {
+          Text("Set status").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk).frame(height: 25).contentShape(.rect)
+        }
+      }
+      .quietMenu()
+      Spacer()
+      Text("Edited \(note.updated.ago().lowercasedStart)").font(.system(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit()
+        .lineLimit(1).padding(.trailing, 6)
+      IconButton(title: note.isPinned ? "Unpin" : "Pin", symbol: note.isPinned ? "pin.fill" : "pin") {
+        app.library.updateNote(note.id) { $0.isPinned.toggle() }
+      }
+      Menu { NoteItems(app: app, note: note, isOpen: true) } label: {
+        Image(systemName: "ellipsis").font(.system(size: 15, weight: .medium)).frame(width: 36, height: 36).contentShape(.rect)
+      }
+      .quietMenu().accessibilityLabel("More")
+    }
+    .padding(.horizontal, 14)
+    .frame(height: 48)
+  }
+}
+
+private struct TabRow: View {
+  let app: AppModel
+  var body: some View {
+    ScrollView(.horizontal) {
+      HStack(spacing: 4) {
+        ForEach(app.tabs, id: \.self) { id in
+          let isOn = app.noteID == id
+          let title = app.library.note(id)?.displayTitle ?? "Untitled"
+          Hoverable { isHovered in
+            HStack(spacing: 4) {
+              Button { app.open(id) } label: {
+                Text(title).font(.system(size: 13, weight: isOn ? .semibold : .medium)).lineLimit(1)
+                  .foregroundStyle(isOn ? Color.ink : .secondaryInk)
+                  .frame(maxWidth: 180, maxHeight: .infinity, alignment: .leading)
+                  .contentShape(.rect)
+              }
+              .buttonStyle(.plain)
+              .accessibilityAddTraits(isOn ? .isSelected : [])
+              Button { app.closeTab(id) } label: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Color.secondaryInk)
+                  .frame(width: 20, height: 20).contentShape(.rect)
+              }
+              .buttonStyle(.plain)
+              .opacity(isOn || isHovered ? 1 : 0)
+              .accessibilityLabel("Close \(title)")
+            }
+            .padding(.leading, 12).padding(.trailing, 5)
+            .frame(height: 32)
+            .background(isOn ? Color.strongFill : isHovered ? .fill : .clear, in: .rect(cornerRadius: 9))
+          }
+          .fixedSize()
+        }
+        IconButton(title: "New note (⌘N)", symbol: "plus") { app.newNote() }
+      }
+      .padding(.horizontal, 14)
+      .focusable(false)
+    }
+    .scrollIndicators(.never)
+    .frame(height: 40)
+    .padding(.bottom, 4)
+  }
+}
+
+private struct SideList: View {
+  let app: AppModel
+  var body: some View {
+    let scope = app.listScope
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 2) {
+        ForEach(app.library.notes(in: scope)) { note in
+          let isOn = app.noteID == note.id
+          Button { app.open(note.id) } label: {
+            VStack(alignment: .leading, spacing: 3) {
+              Text(note.displayTitle).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+              Text(note.text.isEmpty ? "No text yet" : note.text).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).lineLimit(1)
+              Text(note.updated.ago()).font(.system(size: 12)).foregroundStyle(Color.secondaryInk).monospacedDigit()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 10)
+          }
+          .buttonStyle(RowButtonStyle(isSelected: isOn))
+          .focusable(false)
+          .contextMenu { NoteItems(app: app, note: note) }
+          .accessibilityAddTraits(isOn ? .isSelected : [])
+        }
+      }
+      .padding(.horizontal, 10)
+      .padding(.bottom, 16)
+    }
+    .safeAreaInset(edge: .top, spacing: 0) {
+      HStack {
+        Text(app.title(of: scope)).font(.system(size: 17, weight: .bold)).lineLimit(1)
+        Spacer()
+        IconButton(title: "New note (⌘N)", symbol: "square.and.pencil") { app.newNote() }
+      }
+      .padding(.leading, 22).padding(.trailing, 10)
+      .frame(height: 52)
+      .background(Color.paper)
+    }
+  }
+}

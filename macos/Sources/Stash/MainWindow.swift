@@ -1,0 +1,243 @@
+import AppKit
+import StashModel
+import SwiftUI
+
+struct MainWindow: View {
+  let app: AppModel
+  @State private var notebookName = ""
+
+  var body: some View {
+    VStack(spacing: 0) {
+      // Pages scroll under the title bar area, so the bar has to be above them to get its clicks.
+      TopBar(app: app).zIndex(1)
+      Group {
+        if let note = app.note {
+          NoteWorkspace(app: app, note: note)
+        } else {
+          switch app.area {
+          case .home: HomeScreen(app: app)
+          case .notes: NotesScreen(app: app)
+          case .tasks: TasksScreen(app: app)
+          case .projects:
+            if let project = app.library.project(app.projectID) {
+              ProjectScreen(app: app, project: project).id(project.id)
+            } else {
+              ProjectsScreen(app: app)
+            }
+          case .calendar: CalendarScreen(app: app)
+          case .habits: HabitsScreen(app: app)
+          }
+        }
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .clipped()
+    }
+    .overlay(alignment: .bottom) {
+      VStack(spacing: 10) {
+        if let toast = app.toast { ToastView(toast: toast, undo: app.undoToast).transition(.opacity) }
+        if let storage = app.storage, let problem = storage.problem {
+          ProblemView(problem: problem) { Task { await storage.retry() } }.transition(.opacity)
+        }
+      }
+      .padding(.bottom, app.note == nil ? 26 : 84)
+    }
+    .overlay {
+      if let overlay = app.overlay {
+        GeometryReader { window in
+          ZStack(alignment: .top) {
+            Color.black.opacity(0.22).onTapGesture { app.dismissOverlay() }.accessibilityHidden(true)
+            Group {
+              switch overlay {
+              case .quickAdd: QuickAdd(app: app).padding(.top, window.size.height * 0.18)
+              case .project:
+                if let project = app.editedProject { ProjectForm(app: app, project: project).padding(.top, window.size.height * 0.14) }
+              case .habit:
+                if let habit = app.editedHabit { HabitForm(app: app, habit: habit).padding(.top, window.size.height * 0.16) }
+              case .search: SearchPanel(app: app).padding(.top, window.size.height * 0.12)
+              }
+            }
+            .padding(.horizontal, 24)
+            .accessibilityAddTraits(.isModal)
+          }
+        }
+        .id(app.overlayNumber)
+        .transition(.opacity)
+      }
+    }
+    .animation(.easeOut(duration: 0.12), value: app.overlayNumber)
+    .animation(.easeOut(duration: 0.12), value: app.overlay)
+    .animation(.easeOut(duration: 0.15), value: app.toast?.id)
+    .animation(.easeOut(duration: 0.15), value: app.storage?.problem)
+    .foregroundStyle(Color.ink)
+    .background(Color.paper)
+    .tint(.accent)
+    .ignoresSafeArea()
+    .background(WindowReader { app.window = $0 })
+    .alert(
+      "New notebook",
+      isPresented: Binding(get: { app.notebookBeingNamed != nil }, set: { if !$0 { app.notebookBeingNamed = nil } })
+    ) {
+      TextField("Name", text: $notebookName)
+      Button("Create") { app.addNotebook(named: notebookName) }
+      Button("Cancel", role: .cancel) {}
+    }
+    .confirmationDialog(
+      "Delete “\(app.projectBeingDeleted?.name ?? "")”?",
+      isPresented: Binding(get: { app.projectBeingDeleted != nil }, set: { if !$0 { app.projectBeingDeleted = nil } }),
+      presenting: app.projectBeingDeleted
+    ) { project in
+      Button("Move Tasks to Inbox") { app.deleteProject(project.id, withTasks: false) }
+      Button("Delete Tasks Too", role: .destructive) { app.deleteProject(project.id, withTasks: true) }
+      Button("Cancel", role: .cancel) {}
+    } message: { project in
+      let tasks = app.library.tasks(in: project.id), open = tasks.count { !$0.isDone }
+      Text("It has \(open) open and \(tasks.count - open) finished \(tasks.count == 1 ? "task" : "tasks").")
+    }
+    .onChange(of: app.notebookBeingNamed == nil) { notebookName = "" }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in Task { await app.save() } }
+  }
+}
+
+/// Sets up the window: no title, and window buttons centered in the top bar.
+private struct WindowReader: NSViewRepresentable {
+  let found: (NSWindow) -> Void
+  final class Reader: NSView {
+    var found: ((NSWindow) -> Void)?
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      guard let window else { return }
+      if window.toolbar == nil { window.toolbar = NSToolbar() }
+      window.toolbarStyle = .unified
+      window.titlebarSeparatorStyle = .none
+      window.titleVisibility = .hidden
+      window.titlebarAppearsTransparent = true
+      window.styleMask.insert(.fullSizeContentView)
+      found?(window)
+    }
+  }
+  func makeNSView(context: Context) -> Reader {
+    let view = Reader()
+    view.found = found
+    return view
+  }
+  func updateNSView(_ view: Reader, context: Context) {}
+}
+
+/// Moves the window like a title bar does.
+private struct WindowHandle: NSViewRepresentable {
+  final class Handle: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {
+      if event.clickCount == 2 { window?.performZoom(nil) } else { window?.performDrag(with: event) }
+    }
+  }
+  func makeNSView(context: Context) -> Handle { Handle() }
+  func updateNSView(_ view: Handle, context: Context) {}
+}
+
+private struct TopBar: View {
+  let app: AppModel
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      content(showsLabels: true)
+      content(showsLabels: false)
+    }
+    .frame(height: 56)
+    .background { WindowHandle().background(Color.paper) }
+  }
+  private func content(showsLabels: Bool) -> some View {
+    HStack(spacing: 12) {
+      Color.clear.frame(width: 84, height: 1).frame(maxWidth: .infinity, alignment: .leading)
+      HStack(spacing: 2) {
+        ForEach(Area.allCases) { area in
+          let isOn = app.area == area
+          Button { app.show(area) } label: {
+            Hoverable { isHovered in
+              HStack(spacing: 7) {
+                Image(systemName: area.symbol).font(.system(size: 14, weight: .semibold))
+                if showsLabels { Text(area.title).font(.system(size: 15, weight: .semibold)).fixedSize() }
+              }
+              .foregroundStyle(isOn ? Color.paper : isHovered ? .ink : .secondaryInk)
+              .padding(.horizontal, 15)
+              .frame(height: 36)
+              .background(isOn ? Color.ink : isHovered ? .fill : .clear, in: .capsule)
+              .contentShape(.capsule)
+            }
+          }
+          .buttonStyle(.plain)
+          .focusable(false)
+          .help(area.title)
+          .accessibilityLabel(area.title)
+          .accessibilityAddTraits(isOn ? .isSelected : [])
+        }
+      }
+      .fixedSize()
+      HStack(spacing: 6) {
+        IconButton(title: "Search (⌘K)", symbol: "magnifyingglass") { app.present(.search) }
+        Menu {
+          Button("Note", systemImage: "square.and.pencil") { app.newNote() }
+          Button("Task", systemImage: "checkmark.circle") { app.present(.quickAdd) }
+          Button("Project…", systemImage: "target") { app.newProject() }
+          Button("Habit…", systemImage: "flame") { app.newHabit() }
+          Button("Notebook…", systemImage: "book.closed") { app.newNotebook() }
+        } label: {
+          HStack(spacing: 6) {
+            Image(systemName: "plus").font(.system(size: 13, weight: .bold))
+            Text("New").font(.system(size: 14, weight: .semibold))
+          }
+          .foregroundStyle(Color.paper)
+          .padding(.horizontal, 13)
+          .frame(height: 36)
+          .background(Color.ink, in: .rect(cornerRadius: 10))
+          .contentShape(.rect(cornerRadius: 10))
+          .accessibilityElement(children: .ignore)
+        }
+        .quietMenu()
+        .accessibilityLabel("New")
+      }
+      .fixedSize()
+      .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+    .padding(.horizontal, 14)
+  }
+}
+
+/// Stays until everything is saved.
+private struct ProblemView: View {
+  let problem: String
+  let retry: () -> Void
+  var body: some View {
+    HStack(spacing: 14) {
+      Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color(hex: 0xf5ae00)).accessibilityHidden(true)
+      Text("Not saved. \(problem)").lineLimit(3)
+      Button("Try Again", action: retry).buttonStyle(.plain).fontWeight(.bold).focusable(false).fixedSize()
+    }
+    .pill()
+  }
+}
+
+private struct ToastView: View {
+  let toast: Toast
+  let undo: () -> Void
+  var body: some View {
+    HStack(spacing: 14) {
+      Text(toast.message).lineLimit(2)
+      if toast.undo != nil {
+        Button("Undo", action: undo).buttonStyle(.plain).fontWeight(.bold).focusable(false)
+      }
+    }
+    .pill()
+  }
+}
+extension View {
+  fileprivate func pill() -> some View {
+    font(.system(size: 14, weight: .medium))
+      .foregroundStyle(.white)
+      .padding(.horizontal, 18).padding(.vertical, 8)
+      .frame(minHeight: 42)
+      .background(Color(nsColor: .adaptive(0x0c0c0d, 0x2d2d31)), in: .rect(cornerRadius: 21))
+      .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+      .frame(maxWidth: 520)
+  }
+}

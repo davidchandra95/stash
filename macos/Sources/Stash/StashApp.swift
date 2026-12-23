@@ -1,0 +1,178 @@
+import StashEditor
+import StashModel
+import SwiftUI
+
+/// Preview of the native app, with a library of its own. It never opens the current app's library.
+/// Start it with `-sample` for made-up content that isn't saved.
+@main
+struct StashApp: App {
+  @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+  private var start: StartModel { delegate.start }
+
+  var body: some Scene {
+    Window("Stash", id: "main") {
+      Group {
+        switch start.state {
+        case .ready: MainWindow(app: start.app)
+        case .opening: Color.paper.ignoresSafeArea()
+        case .failed(let reason): StartProblem(reason: reason) { start.open() }
+        }
+      }
+      .frame(minWidth: 720, minHeight: 480)
+    }
+    .defaultSize(width: 1240, height: 840)
+    .windowStyle(.hiddenTitleBar)
+    .commands { if start.state == .ready { AppCommands(app: start.app) } }
+  }
+}
+
+/// Opens the library when the app starts.
+@MainActor @Observable
+final class StartModel {
+  enum State: Equatable { case opening, ready, failed(String) }
+  let app: AppModel
+  private(set) var state: State
+  private let folder: URL
+
+  init(isSample: Bool = false, folder: URL = StartModel.folder) {
+    self.folder = folder
+    app = isSample ? .sample() : AppModel(library: Library())
+    state = isSample ? .ready : .opening
+    if !isSample { open() }
+  }
+  func open() {
+    state = .opening
+    Task {
+      do {
+        try await app.open(folder)
+        state = .ready
+      } catch {
+        state = .failed(error.localizedDescription)
+      }
+    }
+  }
+  /// Named after the app's own ID, so it is never the folder of the current app.
+  nonisolated static var folder: URL {
+    .applicationSupportDirectory.appending(path: Bundle.main.bundleIdentifier ?? "local.upnote2.native", directoryHint: .isDirectory)
+  }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+  let start = StartModel(isSample: CommandLine.arguments.contains("-sample"))
+
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    Task {
+      while await !start.app.save() {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Some changes are not saved"
+        alert.informativeText = "\(start.app.storage?.problem ?? "") If you quit now, they are lost."
+        alert.addButton(withTitle: "Try Again")
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: await start.app.storage?.retry()
+        case .alertSecondButtonReturn: return sender.reply(toApplicationShouldTerminate: false)
+        default: return sender.reply(toApplicationShouldTerminate: true)
+        }
+      }
+      sender.reply(toApplicationShouldTerminate: true)
+    }
+    return .terminateLater
+  }
+}
+
+private struct StartProblem: View {
+  let reason: String
+  let retry: () -> Void
+  var body: some View {
+    VStack(spacing: 10) {
+      Text("Your library could not be opened").font(.system(size: 24, weight: .bold))
+      Text(reason).font(.system(size: 15)).foregroundStyle(Color.secondaryInk).multilineTextAlignment(.center)
+        .textSelection(.enabled)
+      HStack(spacing: 8) {
+        Button("Try again", action: retry).buttonStyle(BlockButtonStyle(isPrimary: true)).keyboardShortcut(.defaultAction)
+        Button("Quit") { NSApp.terminate(nil) }.buttonStyle(BlockButtonStyle())
+      }
+      .padding(.top, 12)
+    }
+    .frame(maxWidth: 460, maxHeight: .infinity)
+    .frame(maxWidth: .infinity)
+    .foregroundStyle(Color.ink)
+    .background(Color.paper)
+    .ignoresSafeArea()
+  }
+}
+
+extension AppModel {
+  static func sample() -> AppModel {
+    do {
+      let library = try Library.sample()
+      library.add(OpenNote.sampleNote(updated: Date().addingTimeInterval(-3 * 3600)))
+      return AppModel(library: library)
+    } catch {
+      fatalError("The bundled sample library is damaged: \(error)")
+    }
+  }
+}
+
+private struct AppCommands: Commands {
+  let app: AppModel
+
+  var body: some Commands {
+    CommandGroup(replacing: .newItem) {
+      Button("New Note") { app.newNote() }.keyboardShortcut("n")
+      Button("New Task") { app.present(.quickAdd) }.keyboardShortcut("n", modifiers: [.command, .shift])
+      Button("New Project…") { app.newProject() }
+      Button("New Habit…") { app.newHabit() }
+    }
+    CommandGroup(replacing: .saveItem) {
+      Button(app.noteID == nil ? "Close" : "Close Tab") {
+        if let id = app.noteID { app.closeTab(id) } else { app.window?.performClose(nil) }
+      }
+      .keyboardShortcut("w")
+    }
+    CommandGroup(replacing: .undoRedo) {
+      Button("Undo") { NSApp.sendAction(#selector(NoteTextView.undo(_:)), to: nil, from: nil) }
+        .keyboardShortcut("z")
+      Button("Redo") { NSApp.sendAction(#selector(NoteTextView.redo(_:)), to: nil, from: nil) }
+        .keyboardShortcut("z", modifiers: [.command, .shift])
+    }
+    CommandGroup(after: .pasteboard) {
+      Divider()
+      Button("Edit Task") { app.editTaskAtPointer() }.keyboardShortcut("e")
+    }
+    CommandGroup(before: .toolbar) {
+      Button("Search Everything") { app.present(.search) }.keyboardShortcut("k")
+      Divider()
+      ForEach(Array(Area.allCases.enumerated()), id: \.element) { index, area in
+        Button(area.title) { app.show(area) }.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+      }
+      Divider()
+      Button("Back") { if app.noteID != nil { app.leaveNote() } else { app.closeProject() } }
+        .keyboardShortcut("[").disabled(app.noteID == nil && app.projectID == nil)
+      Button(app.showsNoteList ? "Hide Note List" : "Show Note List") { app.showsNoteList.toggle() }
+        .keyboardShortcut("\\").disabled(app.noteID == nil)
+      Divider()
+    }
+    CommandMenu("Format") {
+      Group {
+        Button("Bold") { app.note?.view.toggleBold(nil) }.keyboardShortcut("b")
+        Button("Italic") { app.note?.view.toggleItalic(nil) }.keyboardShortcut("i")
+        Button("Underline") { app.note?.view.toggleUnderline(nil) }.keyboardShortcut("u")
+        Divider()
+        ForEach(BlockFormat.allCases) { format in
+          Button(format.title) { app.note?.apply(format) }
+        }
+      }
+      .disabled(app.note == nil)
+    }
+    CommandMenu("Insert") {
+      if let note = app.note { InsertItems(note: note) } else { Text("Open a note first") }
+    }
+    CommandMenu("Table") {
+      if let note = app.note, note.isInTable { TableItems(note: note) } else { Text("Click in a table first") }
+    }
+  }
+}

@@ -48,6 +48,8 @@ make release
 
 The app is generated at `src-tauri/target/release/bundle/macos/Stash.app`.
 
+The native macOS app in `macos/` is a preview with its own library. Build it with `macos/build-app.sh`. Before the first `swift build` or `swift test` there, and after every change in `crates/`, run `macos/build-core.sh`, which builds the shared Rust storage.
+
 ## Working prototype
 
 - Three-pane workspace with notebook, tag, date, checklist, pinned, and trash filters.

@@ -1,0 +1,1080 @@
+import AppKit
+import SwiftUI
+import Testing
+
+@testable import Stash
+@testable import StashDocument
+@testable import StashEditor
+@testable import StashModel
+
+/// Uses the whole app window with real key events, in a window that is never shown.
+@MainActor @Suite(.serialized)
+struct ShellTests {
+  private let app = AppModel.sample()
+  private let window: NSWindow
+
+  init() async throws { window = try await Self.window(app) }
+  private static func window(_ app: AppModel, _ size: NSSize = NSSize(width: 1240, height: 840), dark: Bool = false) async throws -> NSWindow {
+    let window = NSWindow(
+      contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
+      defer: false)
+    window.isReleasedWhenClosed = false
+    window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    let content = NSHostingView(rootView: MainWindow(app: app))
+    content.sizingOptions = []
+    window.contentView = content
+    window.setContentSize(size)
+    content.layoutSubtreeIfNeeded()
+    try await settle()
+    return window
+  }
+  /// Waits without blocking the main thread, so queued work gets done.
+  private static func settle(_ seconds: Double = 0.1) async throws { try await Task.sleep(for: .seconds(seconds)) }
+  private func settle(_ seconds: Double = 0.1) async throws { try await Self.settle(seconds) }
+
+  private func key(_ characters: String, code: UInt16 = 0) async throws {
+    let event = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+      characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+    window.firstResponder!.keyDown(with: event)
+    try await settle(0.01)
+  }
+  private func type(_ text: String) async throws { for character in text { try await key(String(character)) } }
+  private func returnKey() async throws { try await key("\r", code: 36) }
+  private func backspace() async throws { try await key("\u{7F}", code: 51) }
+  /// The order of the list on screen, as its views see it.
+  private static var drag: TaskDrag? { TaskDrag.latest }
+  private func escape() async throws { try await key("\u{1B}", code: 53) }
+  private func down() async throws { try await key("\u{F701}", code: 125) }
+
+  private func fields(_ view: NSView? = nil) -> [LineView] {
+    let view = view ?? window.contentView!
+    return (view as? LineView).map { [$0] } ?? view.subviews.flatMap { fields($0) }
+  }
+  private func field(_ placeholder: String) throws -> LineView {
+    try #require(fields().first { $0.owner.placeholder.hasPrefix(placeholder) })
+  }
+
+  // MARK: Mouse
+
+  @Test func givesTheTopBarItsClicks() async throws {
+    let frame = try #require(window.contentView?.superview)
+    for area in Area.allCases {
+      app.show(area)
+      try await settle()
+      for x in [400.0, 556, 640, 1125, 1190] {
+        let hit = frame.hitTest(NSPoint(x: x, y: window.frame.height - 28))
+        #expect(hit === window.contentView, "Buttons get their clicks")
+      }
+      let handle = frame.hitTest(NSPoint(x: 200, y: window.frame.height - 28))
+      #expect(handle.map { String(describing: Swift.type(of: $0)) } == "Handle", "The space between them moves the window")
+    }
+  }
+
+  // MARK: Tasks
+
+  @Test func addsATaskFromAnywhere() async throws {
+    app.open("garden")
+    try await settle()
+    let note = try #require(app.note)
+    #expect(window.firstResponder === note.view)
+    let before = app.library.tasks.count
+
+    app.present(.quickAdd)
+    try await settle(0.3)
+    #expect(window.firstResponder is LineView, "The box takes the cursor")
+    try await type("Submit travel form by next Wed p1")
+    let draft = app.quickComposer.draft
+    #expect(draft.title == "Submit travel form" && draft.priority == .high)
+    #expect(draft.words.map(\.text) == ["by next Wed", "p1"])
+    try await returnKey()
+    try await settle(0.3)
+    #expect(app.library.tasks.count == before + 1)
+    #expect(app.library.tasks.last?.title == "Submit travel form")
+    #expect(app.overlay == nil && app.noteID == "garden", "It closes without changing the page")
+    #expect(window.firstResponder === note.view, "The cursor goes back to the note")
+    #expect(app.toast?.message.hasPrefix("Added for ") == true)
+    app.undoToast()
+    #expect(app.library.tasks.count == before)
+  }
+
+  @Test func keepsWordsAsTextAndPicksFromLists() async throws {
+    app.present(.quickAdd)
+    try await settle(0.3)
+    let composer = app.quickComposer
+    try await type("Read tomorrow")
+    #expect(composer.draft.due != nil)
+    try await backspace()
+    #expect(composer.draft.due == nil && composer.text == "Read tomorrow", "The word stays, as plain text")
+    try await backspace()
+    #expect(composer.text == "Read tomorro")
+    try await type("w @gar")
+    #expect(composer.draft.due != nil, "A word that was edited is read again")
+    #expect(composer.suggestions.map(\.title) == ["Two garden beds", "Garden zine"])
+    try await down()
+    try await returnKey()
+    #expect(composer.draft.projectID == "zine" && composer.text == "Read tomorrow ")
+    try await type("#err")
+    try await returnKey()
+    #expect(composer.draft.tags == ["errands"])
+    try await type("!!")
+    #expect(composer.suggestions.count == 3)
+    try await escape()
+    #expect(composer.suggestions.isEmpty && app.overlay == .quickAdd, "Escape closes the list first")
+    try await type("2")
+    #expect(composer.draft.priority == .medium)
+    #expect(composer.draft.title == "Read")
+    try await escape()
+    try await settle(0.3)
+    #expect(app.overlay == nil && composer.draft.isEmpty)
+  }
+
+  @Test func addsOnTopOfAList() async throws {
+    app.show(.tasks)
+    try await settle()
+    window.makeFirstResponder(try field("Add a task"))
+    try await type("Sweep the path")
+    try await returnKey()
+    try await type("Oil the gate")
+    try await returnKey()
+    try await settle()
+    let today = try #require(app.library.sections(.today).first { $0.title == "Today" })
+    #expect(today.tasks.prefix(2).map(\.title) == ["Oil the gate", "Sweep the path"])
+    #expect(window.firstResponder is LineView, "Ready for the next one")
+
+    let task = today.tasks[0]
+    app.selectedTaskID = task.id
+    try await settle()
+    app.toggle(task)
+    #expect(app.library.sections(.today).last?.tasks.map(\.id) == [task.id])
+    app.deleteTask(task.id)
+    #expect(app.selectedTaskID == nil && app.library.task(task.id) == nil)
+    app.undoToast()
+    #expect(app.library.task(task.id)?.isDone == true)
+  }
+
+  @Test func editsATaskInItsRow() async throws {
+    app.show(.tasks)
+    app.taskList = .inbox
+    try await settle()
+    let task = try #require(app.library.sections(.inbox).first?.tasks[1])
+    app.editTask(task.id)
+    try await settle()
+    let line = try #require(window.firstResponder as? LineView, "The name takes the cursor")
+    #expect(line.string == task.title && line.selectedRange().location == (task.title as NSString).length)
+    try await type(" soon p1 #errands")
+    try await down()
+    try await settle()
+    try await type("With a map")
+    #expect((window.firstResponder as? NSTextView)?.string == "With a map")
+    try await returnKey()
+    try await settle()
+    let after = try #require(app.library.task(task.id))
+    #expect(app.taskEdit == nil && after.title == task.title + " soon" && after.priority == .high && after.tags.contains("errands"))
+    #expect(after.details == "With a map" && after.sort == task.sort)
+    app.undoToast()
+    #expect(app.library.task(task.id) == task)
+
+    app.editTask(task.id)
+    try await settle()
+    try await type(" never")
+    try await escape()
+    #expect(app.taskEdit == nil && app.library.task(task.id) == task, "Escape drops it")
+    app.editTask(task.id)
+    try await settle()
+    try await type(" kept")
+    app.show(.home)
+    #expect(app.library.task(task.id)?.title == task.title + " kept", "Going elsewhere keeps it")
+    app.undoToast()
+
+    app.show(.tasks)
+    try await settle()
+    app.hoveredTaskID = task.id
+    app.editTaskAtPointer()
+    #expect(app.taskEdit?.id == task.id)
+    app.finishEdit(saving: false)
+  }
+
+  @Test func dragsTasksIntoOrder() async throws {
+    app.show(.tasks)
+    app.taskList = .next7
+    try await settle(0.2)
+    let drag = try #require(Self.drag)
+    let sections = app.library.sections(.next7)
+    let today = sections[1], tomorrow = sections[2]
+    #expect(today.title == "Today" && tomorrow.title == "Tomorrow" && drag.sections == sections)
+    func frame(_ id: String) throws -> CGRect { try #require(drag.frames[id]).offsetBy(dx: drag.list.minX, dy: drag.list.minY) }
+    func move(_ id: String, to y: CGFloat) throws {
+      let start = try frame(id)
+      drag.hold(try #require(app.library.task(id)), at: CGPoint(x: start.minX + 10, y: start.midY))
+      drag.move(to: CGPoint(x: start.minX + 12, y: start.midY + 1))
+      #expect(drag.task == nil, "A click is not a drag")
+      drag.move(to: CGPoint(x: start.minX + 10, y: y))
+      #expect(drag.task?.id == id)
+    }
+    func drop() -> Bool {
+      guard let (task, target) = drag.finish() else { return false }
+      app.place(task, in: target.section, at: target.index)
+      return true
+    }
+    let ids = today.tasks.map(\.id), last = ids.last!
+    try move(last, to: try frame(ids[0]).minY + 4)
+    #expect(drag.target?.index == 0 && drag.target?.section.title == "Today")
+    #expect(drop() && drag.task == nil)
+    #expect(app.library.sections(.next7)[1].tasks.map(\.id) == [last] + ids.dropLast())
+    try await settle()
+
+    let before = try #require(app.library.task(last))
+    try move(last, to: try frame(tomorrow.tasks[0].id).maxY - 3)
+    #expect(drop())
+    #expect(app.library.task(last)?.due == app.today.adding(days: 1) && app.library.task(last)?.time == before.time)
+    app.undoToast()
+    #expect(app.library.task(last) == before)
+    try await settle()
+
+    let overdue = sections[0].tasks[0].id
+    try move(ids[0], to: try frame(overdue).minY)
+    #expect(drag.target?.section.title == "Today", "Nothing becomes overdue")
+    drag.cancel()
+    try move(ids[0], to: try frame(ids[0]).midY + 5)
+    #expect(!drop(), "Letting go where it was changes nothing")
+    #expect(app.library.task(ids[0])?.due == app.today)
+  }
+
+  @Test func showsTheNewOrder() async throws {
+    app.show(.tasks)
+    app.taskList = .next7
+    try await settle(0.2)
+    let drag = try #require(Self.drag)
+    /// The tasks from top to bottom, as they are on screen.
+    func shown() -> [String] { drag.frames.sorted { $0.value.minY < $1.value.minY }.map(\.key) }
+    func expected() -> [String] { app.library.sections(.next7).flatMap(\.tasks).map(\.id) }
+    #expect(shown() == expected().filter { drag.frames[$0] != nil })
+    func place(_ id: String, _ section: Int, _ index: Int) async throws {
+      let task = try #require(app.library.task(id)), sections = app.library.sections(.next7)
+      app.place(task, in: sections[section], at: index)
+      try await settle(0.5)
+      #expect(shown() == expected().filter { drag.frames[$0] != nil })
+    }
+    func dragged(_ id: String, onto other: String) async throws {
+      func frame(_ id: String) throws -> CGRect { try #require(drag.frames[id]).offsetBy(dx: drag.list.minX, dy: drag.list.minY) }
+      let start = try frame(id), end = try frame(other)
+      drag.hold(try #require(app.library.task(id)), at: CGPoint(x: start.minX + 10, y: start.midY))
+      for step in 1...8 {
+        drag.move(to: CGPoint(x: start.minX + 10, y: start.midY + (end.minY + 3 - start.midY) * CGFloat(step) / 8))
+        try await settle(0.02)
+      }
+      let (task, target) = try #require(drag.finish())
+      app.place(task, in: target.section, at: target.index)
+      try await settle(0.6)
+      #expect(shown() == expected().filter { drag.frames[$0] != nil })
+    }
+    let ids = app.library.sections(.next7)[1].tasks.map(\.id)
+    try await dragged(ids[3], onto: ids[0])
+    try await dragged(ids[0], onto: app.library.sections(.next7)[2].tasks[1].id)
+    app.undoToast()
+    try await settle(0.5)
+    try await place(ids[3], 1, 0)
+    try await place(ids[0], 2, 1)
+    app.undoToast()
+    try await settle(0.5)
+    #expect(shown() == expected().filter { drag.frames[$0] != nil })
+  }
+
+  @Test func opensTheAddBox() async throws {
+    app.show(.tasks)
+    app.taskList = .inbox
+    try await settle()
+    let line = try #require(fields().first { $0.owner.placeholder.hasPrefix("Add a task") })
+    let box = try #require(line.enclosingScrollView)
+    let closed = box.convert(box.bounds, to: nil)
+    window.makeFirstResponder(line)
+    try await settle(0.1)
+    #expect(box.convert(box.bounds, to: nil) == closed, "The name stays where it was")
+    try await type("Buy stamps p2 #town")
+    try await returnKey()
+    try await settle(0.1)
+    let added = try #require(app.library.sections(.inbox).first?.tasks.first)
+    #expect(added.title == "Buy stamps" && added.priority == .medium && added.tags == ["town"])
+    #expect(window.firstResponder === line && line.string.isEmpty, "Ready for the next one")
+    try await type("Never mind")
+    try await escape()
+    try await settle(0.1)
+    #expect(line.string.isEmpty && window.firstResponder !== line && app.library.sections(.inbox).first?.tasks.first?.id == added.id)
+  }
+
+  @Test func keepsTheAddBoxClosed() async throws {
+    app.show(.tasks)
+    try await settle()
+    let line = try #require(fields().first { $0.owner.placeholder.hasPrefix("Add a task") })
+    window.makeFirstResponder(nil)
+    #expect(!line.canBecomeKeyView, "Closing a popover does not put the cursor here")
+  }
+
+  @Test func addsWithTheMenu() {
+    let composer = Composer(app.library)
+    composer.text = "Read"
+    composer.insert("!!")
+    #expect(composer.text == "Read !!" && composer.suggestions.count == 3)
+    composer.suggestions[0].choose()
+    #expect(composer.draft.priority == .high && composer.draft.title == "Read")
+    composer.insert("#")
+    #expect(composer.text.hasSuffix(" #") && !composer.suggestions.isEmpty)
+    composer.suggestions[0].choose()
+    #expect(composer.draft.tags.count == 1)
+    composer.removeTags()
+    composer.setPriority(.none)
+    #expect(composer.draft.tags.isEmpty && composer.draft.priority == .none && composer.draft.title == "Read")
+    composer.setSchedule(Schedule(app.today, repeats: .init(.day)))
+    composer.text += " tomorrow 9am"
+    let task = composer.submit()
+    #expect(task?.repeats == TaskRepeat(.day) && task?.due == app.today.adding(days: 1) && task?.time == Clock("9:00"))
+    #expect(composer.isUntouched)
+  }
+
+  @Test func picksADateWithTheKeys() async throws {
+    let start = Schedule(app.today)
+    for (keys, expected) in [([124, 125, 36], start.day!.adding(days: 8)), ([124, 53], nil), ([124], start.day!.adding(days: 1))] as [([UInt16], Day?)] {
+      var chosen: Schedule?
+      let popover = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 324, height: 520), styleMask: .borderless, backing: .buffered, defer: false)
+      popover.isReleasedWhenClosed = false
+      let content = NSHostingView(rootView: AnyView(SchedulePicker(start) { chosen = $0 }))
+      popover.contentView = content
+      try await settle(0.3)
+      for code in keys {
+        NSApp.sendEvent(
+          NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: popover.windowNumber, context: nil, characters: "",
+            charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!)
+        try await settle(0.05)
+      }
+      content.rootView = AnyView(EmptyView())
+      try await settle(0.3)
+      #expect(chosen?.day == expected, "\(keys): Return and closing keep the choice, Escape drops it")
+    }
+  }
+
+  @Test func completesATaskThatRepeats() throws {
+    var task = TaskItem(title: "Stretch")
+    task.schedule = Schedule(app.today, repeats: .init(.day))
+    app.library.add(task)
+    task = try #require(app.library.task(task.id))
+    let count = app.library.tasks.count
+    app.toggle(task)
+    #expect(app.library.task(task.id)?.due == app.today.adding(days: 1) && app.library.tasks.count == count + 1)
+    app.undoToast()
+    #expect(app.library.task(task.id) == task && app.library.tasks.count == count)
+  }
+
+  @Test func changesATaskFromItsRow() throws {
+    let task = try #require(app.library.sections(.inbox).first?.tasks[0])
+    func current() -> TaskItem? { app.library.task(task.id) }
+    app.setSchedule(Schedule(app.today.adding(days: 1)), of: task)
+    #expect(current()?.due == app.today.adding(days: 1))
+    app.undoToast()
+    #expect(current() == task)
+    app.setPriority(.high, of: task.id)
+    #expect(current()?.priority == .high && app.library.sections(.high)[0].tasks.contains { $0.id == task.id })
+    app.undoToast()
+    #expect(current() == task)
+    app.setProject("shop", of: task.id)
+    #expect(app.library.tasks(in: "shop").filter { !$0.isDone }.last?.id == task.id)
+    app.undoToast()
+    #expect(current() == task)
+    app.setTag("town", true, of: task.id)
+    app.setTag("town", true, of: task.id)
+    #expect(current()?.tags == task.tags + ["town"])
+    app.setTag("town", false, of: task.id)
+    #expect(current() == task)
+  }
+
+  @Test func scrollsWhileDragging() async throws {
+    app.show(.tasks)
+    app.taskList = .next7
+    try await settle(0.2)
+    let drag = try #require(Self.drag), task = app.library.sections(.next7)[1].tasks[0]
+    let row = try #require(drag.frames[task.id]), top = drag.list.minY
+    let start = CGPoint(x: drag.list.minX - 20, y: top + row.midY)
+    let place = NSPoint(x: start.x, y: window.contentView!.bounds.height - start.y)
+    func mouse(_ type: NSEvent.EventType) -> NSEvent {
+      NSEvent.mouseEvent(
+        with: type, location: place, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+        clickCount: 1, pressure: 1)!
+    }
+    let handle = try #require(window.contentView!.superview!.hitTest(place) as? TaskGrip.Handle, "The handle can be pressed before it shows")
+    handle.mouseDown(with: mouse(.leftMouseDown))
+    drag.move(to: CGPoint(x: start.x, y: drag.viewport.maxY - 5))
+    try await settle(0.8)
+    let clip = try #require(drag.scrollView?.contentView)
+    #expect(drag.list.minY < top && clip.bounds.maxY == clip.documentRect.maxY, "The list goes to its end")
+    #expect(drag.target?.section == app.library.sections(.next7).last)
+    drag.move(to: CGPoint(x: start.x, y: drag.viewport.minY + 5))
+    try await settle(0.8)
+    #expect(drag.list.minY == top && drag.target?.section.title == "Today")
+    drag.cancel()
+    #expect(drag.task == nil && drag.finish() == nil && app.library.task(task.id) == task)
+  }
+
+  // MARK: Projects
+
+  @Test func namesAProjectAtOnce() async throws {
+    app.newProject()
+    try await settle(0.3)
+    try await type("Paper boats")
+    try await returnKey()
+    try await settle(0.3)
+    let id = try #require(app.projectID)
+    #expect(app.library.project(id)?.name == "Paper boats" && app.overlay == nil)
+
+    // The form takes the cursor from the field behind it.
+    let behind = try field("Add a task to this project")
+    window.makeFirstResponder(behind)
+    try await settle()
+    app.editProject(id)
+    try await settle(0.3)
+    window.firstResponder?.tryToPerform(#selector(NSTextView.moveToEndOfDocument(_:)), with: nil)
+    try await type(" two")
+    #expect(behind.string.isEmpty)
+    try await key("\t", code: 48)
+    try await type("Fold ten")
+    #expect((window.firstResponder as? NSTextView)?.string == "Fold ten", "Tab goes on to the description")
+    try await key("\u{19}", code: 48)
+    try await returnKey()
+    try await settle(0.3)
+    #expect(app.library.project(id)?.name == "Paper boats two" && app.library.project(id)?.details == "Fold ten")
+  }
+
+  @Test func keepsTheCursorInSightInALongTask() async throws {
+    app.show(.tasks)
+    try await settle()
+    let line = try #require(fields().first)
+    window.makeFirstResponder(line)
+    try await type(String(repeating: "a long task title ", count: 12))
+    try await settle()
+    let length = (line.string as NSString).size(withAttributes: [.font: line.font!]).width
+    #expect(length > line.visibleRect.width && line.visibleRect.maxX >= length.rounded(.down), "\(length) in \(line.visibleRect)")
+    line.setSelectedRange(NSRange(location: 0, length: 0))
+    line.scrollRangeToVisible(line.selectedRange())
+    #expect(line.visibleRect.minX == 0)
+    try await returnKey()
+    try await settle()
+    #expect(app.library.tasks.contains { $0.title.hasPrefix("a long task title") })
+    #expect(line.string.isEmpty && line.visibleRect.minX == 0 && line.frame.width <= line.visibleRect.width + 1)
+
+    // All at once, as when pasting, which also makes room for the Add button.
+    line.insertText(String(repeating: "a pasted task title ", count: 12), replacementRange: line.selectedRange())
+    try await settle()
+    #expect(line.visibleRect.maxX >= line.frame.width - 1, "\(line.frame) in \(line.visibleRect)")
+  }
+
+  @Test func runsAProject() async throws {
+    app.newProject()
+    try await settle(0.3)
+    let form = try #require(app.editedProject)
+    #expect(app.overlay == .project)
+    var project = form
+    project.name = "Paint the hallway"
+    app.save(project)
+    try await settle(0.3)
+    #expect(app.overlay == nil && app.area == .projects && app.projectID == project.id)
+    window.makeFirstResponder(try field("Add a task to this project"))
+    try await type("Buy rollers tomorrow")
+    try await returnKey()
+    try await settle()
+    let task = try #require(app.library.tasks(in: project.id).first)
+    #expect(task.title == "Buy rollers" && task.due == app.today.adding(days: 1))
+    app.showsBoard = true
+    app.selectTask(task.id)
+    try await settle()
+    #expect(app.area == .projects && app.selectedTaskID == task.id, "Details open next to the board")
+    app.move(task, to: .doing)
+    app.move(try #require(app.library.task(task.id)), to: .done)
+    #expect(app.library.task(task.id)?.stage == .done)
+    app.undoToast()
+    #expect(app.library.task(task.id)?.stage == .doing)
+
+    app.askToDeleteProject(project.id)
+    #expect(app.projectBeingDeleted != nil && app.library.project(project.id) != nil, "It asks about the tasks first")
+    app.deleteProject(project.id, withTasks: false)
+    try await settle()
+    #expect(app.projectID == nil && app.library.task(task.id)?.projectID == nil)
+    app.undoToast()
+    #expect(app.library.task(task.id)?.projectID == project.id)
+  }
+
+  @Test func movesCardsOnTheBoard() async throws {
+    let task = try #require(app.library.tasks(in: "shop").first { $0.stage == .toDo })
+    let drag = BoardDrag()
+    drag.size = CGSize(width: 1100, height: 300)
+    drag.move(task, to: CGPoint(x: 550, y: 100), by: CGSize(width: 400, height: 10))
+    #expect(drag.id == task.id && drag.target == .doing)
+    #expect(drag.finish() == .doing && drag.id == nil)
+    drag.move(task, to: CGPoint(x: 100, y: 100), by: .zero)
+    #expect(drag.target == nil, "Its own column is not a move")
+    drag.move(task, to: CGPoint(x: 1000, y: 500), by: .zero)
+    #expect(drag.finish() == nil, "Neither is letting go below the board")
+    drag.move(task, to: CGPoint(x: 1000, y: 100), by: .zero)
+    drag.cancel()
+    drag.move(task, to: CGPoint(x: 1000, y: 100), by: .zero)
+    #expect(drag.finish() == nil, "Escape stops it")
+  }
+
+  // MARK: Calendar
+
+  /// The middle of a minute's place on a day.
+  private func point(_ day: Int, minute: Double) -> CGPoint {
+    let area = app.calendar.drag.hoursArea
+    return CGPoint(x: area.minX + (CGFloat(day) + 0.5) * area.width / 7, y: area.minY + CGFloat(minute) / 60 * app.calendar.hourHeight)
+  }
+  @Test func plansOnTheCalendar() async throws {
+    let monday = app.today.startOfWeek(1)
+    var event = TaskItem(title: "Studio visit")
+    (event.due, event.time, event.endTime) = (monday, Clock("10:00"), Clock("11:30"))
+    app.library.add(event)
+    event = try #require(app.library.task(event.id))
+    app.show(.calendar)
+    try await settle(0.3)
+    let drag = app.calendar.drag
+    #expect(drag.days.count == 7 && drag.hoursArea.height == 24 * 54 && drag.hoursInSight.height > 300)
+    #expect(abs(drag.allDayArea.minX - drag.hoursArea.minX) < 1 && abs(drag.allDayArea.width - drag.hoursArea.width) < 1, "Dates line up with their days")
+    func current() throws -> TaskItem { try #require(app.library.task(event.id)) }
+    func finish() { if let moved = drag.finish() { app.reschedule(moved.before, moved.after) } }
+
+    drag.scrollHours(-2000)
+    try await settle(0.2)
+    drag.scrollHours(9 * 54)
+    try await settle(0.2)
+    let scrolled = drag.hoursInSight.minY - drag.hoursArea.minY
+    #expect(scrolled == 9 * 54 || scrolled == drag.hoursArea.height - drag.hoursInSight.height, "Dragging can scroll")
+
+    let block = CalendarLayout.blocks([event], on: monday)[0]
+    drag.move(event, .block(block, grab: 20), to: point(0, minute: 620))
+    #expect(drag.preview == nil || drag.preview == event)
+    drag.move(event, .block(block, grab: 20), to: point(2, minute: 14 * 60 + 25))
+    #expect(try current() == event, "Nothing changes before letting go")
+    finish()
+    #expect(try current().when(monday) == "\(monday.adding(days: 2)!.name(today: monday)), 14:00 to 15:30")
+    app.undoToast()
+    #expect(try current() == event)
+
+    drag.move(event, .end(block), to: point(0, minute: 13 * 60 + 5))
+    finish()
+    #expect(try current().endTime == Clock("13:00"))
+
+    let top = CGPoint(x: point(4, minute: 0).x, y: drag.allDayArea.midY)
+    drag.move(try current(), .task, to: top)
+    finish()
+    #expect(try current().due == monday.adding(days: 4) && current().time == nil)
+
+    let before = try current()
+    drag.move(before, .task, to: point(5, minute: 12 * 60))
+    #expect(drag.preview?.time == Clock("12:00"))
+    drag.cancel()
+    drag.move(before, .task, to: point(5, minute: 12 * 60 + 30))
+    finish()
+    #expect(try current() == before, "Escape leaves the task where it was")
+    drag.move(before, .task, to: CGPoint(x: -50, y: -50))
+    finish()
+    #expect(try current() == before, "So does letting go outside")
+
+    app.calendar.view = .month
+    try await settle(0.3)
+    let month = drag.monthArea, rows = drag.days.count / 7
+    drag.move(event, .task, to: CGPoint(x: month.minX + month.width / 14, y: month.minY + month.height / CGFloat(rows) * 1.5))
+    finish()
+    #expect(try current().due == drag.days[7] && current().time == Clock("10:00"), "A month keeps the time")
+    #expect(drag.hoursArea.isNull)
+  }
+
+  @Test func addsATaskAtAClickedTime() async throws {
+    app.show(.calendar)
+    try await settle(0.3)
+    let day = app.today.startOfWeek(1).adding(days: 3)!
+    app.calendar.slot = .init(day: day, minute: 15 * 60 + 30)
+    try await settle(0.3)
+    app.calendar.move(by: 1)
+    try await settle(0.2)
+    #expect(app.calendar.slot == nil, "Moving on closes the box")
+    let composer = Composer(app.library, .init(schedule: (day, Clock("15:30"))))
+    composer.text = "Sketch"
+    let task = try #require(composer.submit())
+    #expect(task.due == day && task.time == Clock("15:30") && task.title == "Sketch")
+    composer.text = "Sketch 17:00"
+    #expect(composer.draft.time == Clock("17:00") && composer.draft.due == day, "A typed time wins and keeps the day")
+  }
+
+  // MARK: Habits
+
+  @Test func keepsHabits() async throws {
+    app.open("garden")
+    try await settle()
+    app.newHabit()
+    try await settle(0.3)
+    #expect(app.overlay == .habit && window.firstResponder is LineView, "The name takes the cursor")
+    try await type("Water the ferns")
+    try await returnKey()
+    try await settle(0.3)
+    let habit = try #require(app.library.habits.last)
+    #expect(habit.name == "Water the ferns" && app.overlay == nil && app.noteID == "garden", "Adding stays on the page")
+    app.undoToast()
+    #expect(app.library.habit(habit.id) == nil)
+
+    app.openHabit("morning")
+    try await settle()
+    #expect(app.area == .habits && app.noteID == nil && app.habitID == "morning")
+    let morning = try #require(app.library.habit("morning")), yesterday = app.today.adding(days: -1)!
+    let before = app.library.checkIn("morning", yesterday)
+    app.toggle(morning, on: yesterday)
+    #expect(app.library.checkIn("morning", yesterday).isDone != before.isDone && app.library.checkIn("morning", yesterday).note == before.note)
+    app.toggle(morning, on: app.today.adding(days: 1)!)
+    #expect(app.library.checkIn("morning", app.today.adding(days: 1)!) == CheckIn())
+
+    app.setArchived(true, morning)
+    #expect(app.habitID == nil && !app.library.habits(on: app.today).contains { $0.id == "morning" })
+    app.undoToast()
+    app.deleteHabit(morning)
+    app.undoToast()
+    #expect(app.library.habit("morning") == morning && app.library.checkIn("morning", yesterday).note == before.note)
+    app.showsActivity = true
+    try await settle()
+    app.selectTask("task-1")
+    app.openHabit("walk")
+    #expect(!app.showsActivity && app.habitID == "walk")
+  }
+  @Test func savesAHabitNoteOnceTypingPauses() async throws {
+    let day = app.today.adding(days: -2)!
+    app.openHabit("draw", on: day)
+    try await settle(0.3)
+    let editor = try #require(focusable(window.contentView).last, "The note can be typed in")
+    window.makeFirstResponder(editor)
+    try await settle()
+    let old = app.library.checkIn("draw", day).note
+    try await type(" and feet")
+    #expect(app.library.checkIn("draw", day).note == old, "Lists don't follow every key")
+    try await settle(0.7)
+    let new = app.library.checkIn("draw", day).note
+    #expect(new != old && new.contains("and feet"))
+    try await type(" too")
+    app.habitDay = app.today
+    try await settle(0.2)
+    #expect(app.library.checkIn("draw", day).note.contains("and feet too"), "Going to another day saves at once")
+    #expect(app.library.checkIn("draw", app.today).note == "The kettle, twice.")
+  }
+  private func focusable(_ view: NSView?) -> [NSView] {
+    guard let view else { return [] }
+    if view is NSTextField || view is NSTextView { return view is LineView ? [] : [view] }
+    return view.subviews.flatMap { focusable($0) }
+  }
+
+  // MARK: Notes
+
+  @Test func updatesListsOnceTypingPauses() async throws {
+    app.open("garden")
+    try await settle()
+    let note = try #require(app.note), before = try #require(app.library.note("garden"))
+    note.view.setSelectedRange(NSRange(location: 0, length: 0))
+    try await type("Frost ")
+    #expect(app.library.note("garden") == before, "Nothing outside the note changes while typing")
+    try await settle(0.8)
+    let after = try #require(app.library.note("garden"))
+    #expect(after.text.hasPrefix("Frost ") && after.updated > before.updated)
+    #expect(app.library.recentNotes.first?.id == "garden")
+
+    try await type("again ")
+    app.show(.tasks)
+    #expect(app.library.note("garden")?.text.hasPrefix("Frost again ") == true, "Leaving saves at once")
+    app.open("garden")
+    try await settle()
+    #expect(app.note === note && note.canUndo, "An open tab keeps its undo steps")
+    let updated = app.library.note("garden")?.updated
+    app.leaveNote()
+    #expect(app.library.note("garden")?.updated == updated, "Reading a note does not change it")
+  }
+
+  @Test func opensAndClosesTabs() async throws {
+    app.open("garden")
+    app.open("week", inNewTab: true)
+    app.open("soup", inNewTab: true)
+    try await settle()
+    #expect(app.tabs == ["garden", "week", "soup"])
+    app.open("small")
+    #expect(app.tabs == ["garden", "week", "small"], "Without a new tab the current one is reused")
+    app.open("garden")
+    #expect(app.tabs.count == 3 && app.noteID == "garden")
+    app.closeTab("garden")
+    #expect(app.noteID == "week")
+    app.trashNote("week")
+    #expect(app.noteID == "small" && app.library.note("week")?.isTrashed == true)
+    app.undoToast()
+    #expect(app.library.note("week")?.isTrashed == false)
+    app.closeTab("small")
+    #expect(app.note == nil && app.tabs.isEmpty)
+    try await settle()
+  }
+
+  @Test func dropsNotesNothingWasWrittenIn() async throws {
+    let count = app.library.notes.count
+    app.show(.notes)
+    app.scope = .notebook("work")
+    app.newNote()
+    try await settle()
+    #expect(app.library.notes.last?.notebookIDs == ["work"])
+    app.leaveNote()
+    #expect(app.library.notes.count == count)
+    app.newNote()
+    try await settle()
+    try await type("Plan")
+    try await settle()
+    app.leaveNote()
+    #expect(app.library.notes.count == count + 1 && app.library.notes.last?.title == "Plan")
+  }
+
+  // MARK: Home and search
+
+  @Test func startsFromHome() async throws {
+    window.makeFirstResponder(try field("Write a note"))
+    try await type("Call the framer tomorrow")
+    try await returnKey()
+    #expect(app.library.tasks.last?.title == "Call the framer", "A date makes it a task")
+    #expect(app.note == nil)
+    try await type("Ideas for the shed")
+    try await returnKey()
+    try await settle()
+    #expect(app.note?.title == "Ideas for the shed")
+  }
+
+  @Test func searchesEverything() async throws {
+    app.present(.search)
+    try await settle(0.3)
+    try await type("soup")
+    try await returnKey()
+    try await settle(0.3)
+    #expect(app.noteID == "soup" && app.overlay == nil)
+    #expect(window.firstResponder === app.note?.view)
+    app.present(.search)
+    try await settle(0.3)
+    try await type("go to ta")
+    try await returnKey()
+    #expect(app.area == .tasks && app.note == nil)
+    app.present(.search)  // Right away, while the last one still fades out.
+    try await settle(0.3)
+    try await type("new task")
+    try await returnKey()
+    try await settle(0.3)
+    #expect(app.overlay == .quickAdd && window.firstResponder is LineView)
+  }
+
+  // MARK: Storage
+
+  private static func folder() -> URL { .temporaryDirectory.appending(path: "stash-tests-\(UUID().uuidString)", directoryHint: .isDirectory) }
+
+  @Test func opensAndSavesStoredNotes() async throws {
+    let folder = Self.folder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var ids: [String] = []
+    func start(_ use: (AppModel) async throws -> Void) async throws {
+      let app = AppModel(library: Library())
+      // The one before closes once its last background call is done.
+      for _ in 0..<100 where app.storage == nil {
+        do { try await app.open(folder) } catch { try await Task.sleep(for: .milliseconds(20)) }
+      }
+      try #require(app.storage != nil)
+      try await use(app)
+      #expect(await app.save() && app.storage?.problem == nil)
+    }
+    try await start { app in
+      for name in ["First", "Second"] {
+        app.newNote(titled: name)
+        try #require(app.note).view.insertText("Body of \(name)")
+        ids.append(app.noteID!)
+      }
+      app.newNote()
+      let blank = app.noteID!
+      app.leaveNote()
+      #expect(app.library.note(blank) == nil)
+    }
+    try await start { app in
+      #expect(app.library.notes.count == 2 && app.library.notes.allSatisfy { $0.content == nil })
+      // Only the one asked for last opens.
+      ids.forEach { app.open($0) }
+      try await settle(0.3)
+      #expect(app.noteID == ids[1] && app.tabs == [ids[1]])
+      app.open(ids[0])
+      app.show(.tasks)
+      try await settle(0.3)
+      #expect(app.noteID == nil && app.area == .tasks)
+      app.open(ids[0])
+      try await settle(0.3)
+      let note = try #require(app.note)
+      note.view.selectAll(nil)
+      note.view.insertText("Changed")
+      #expect(app.library.note(ids[0])?.text == "Body of First")
+    }
+    try await start { app in
+      #expect(app.library.note(ids[0])?.text == "Changed" && app.library.note(ids[1])?.text == "Body of Second")
+      #expect(app.library.note(ids[0])?.title == "First")
+    }
+  }
+
+  // MARK: Speed
+
+  /// Prints how long the main thread is busy with a big library. Set `STASH_SPEED` to run it.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SPEED"] != nil))
+  func handlesThousandsOfNotes() async throws {
+    let samples = app.library.notes
+    for index in 0..<3000 {
+      var note = Note(
+        title: "Note \(index)", notebookIDs: samples[index % samples.count].notebookIDs,
+        content: samples[index % samples.count].content!, updated: Date().addingTimeInterval(-Double(index) * 600))
+      note.isPinned = index % 50 == 0
+      app.library.add(note)
+    }
+    try await settle(0.5)
+    func time(_ name: String, _ action: () -> Void) async throws {
+      let start = ContinuousClock.now
+      action()
+      window.contentView!.layoutSubtreeIfNeeded()
+      window.displayIfNeeded()
+      print("Speed: \(name) \(ContinuousClock.now - start)")
+      try await settle(0.3)
+    }
+    try await time("notes") { app.show(.notes) }
+    try await time("list layout") { app.showsCovers = false }
+    try await time("filter") { app.noteFilter.isPinned = true }
+    try await time("home") { app.show(.home) }
+    for index in 0..<3000 {
+      var task = TaskItem(title: "Task \(index)")
+      task.due = app.today.adding(days: index % 300 - 150)
+      task.time = index % 3 == 0 ? nil : Clock(minutes: index * 45 % 1440)
+      task.projectID = app.library.projects[index % 5].id
+      app.library.add(task)
+    }
+    try await settle(0.3)
+    try await time("projects") { app.show(.projects) }
+    try await time("project with 600 tasks") { app.openProject("shop") }
+    try await time("calendar") { app.show(.calendar) }
+    try await time("next week") { app.calendar.move(by: 1) }
+    try await time("month") { app.calendar.view = .month }
+    try await time("back to the week") { app.calendar.view = .week }
+    let dragged = app.library.tasks.last!, area = app.calendar.drag.hoursArea
+    try await time("drag starts") { app.calendar.drag.move(dragged, .task, to: CGPoint(x: area.midX, y: area.minY + 700)) }
+    try await time("drag moves") { app.calendar.drag.move(dragged, .task, to: CGPoint(x: area.midX, y: area.minY + 760)) }
+    _ = app.calendar.drag.finish()
+    for index in 0..<40 {
+      let habit = Habit(name: "Habit \(index)", tint: .teal, start: app.today.adding(days: -1500)!)
+      app.library.add(habit)
+      for ago in stride(from: 0, to: 1500, by: 2) { app.library.setCheckIn(habit.id, app.today.adding(days: -ago)!) { $0.isDone = true } }
+    }
+    try await time("40 habits over 4 years") { app.show(.habits) }
+    try await time("check a habit") { app.toggle(app.library.habits[0], on: app.today) }
+    try await time("activity") { app.showsActivity = true }
+    try await time("open note") { app.open("garden") }
+    try await time("switch note") { app.open("week") }
+    try await time("search panel") { app.present(.search) }
+    try await time("search") { _ = app.library.search("squash roast") }
+    app.dismissOverlay()
+    try await settle(0.3)
+    window.makeFirstResponder(app.note!.view)
+    try await time("type") { window.firstResponder!.insertText("a") }
+    try await time("settle after typing") { app.note!.settle() }
+  }
+
+  // MARK: Pictures
+
+  /// Draws every screen to PNG files for a visual check. Set `STASH_SNAPSHOTS` to a folder.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
+  func drawsEveryScreen() async throws {
+    let folder = URL(filePath: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"]!)
+    func draw(_ name: String, _ width: Double = 1240, _ height: Double = 860, dark: Bool = false, then: (AppModel, NSWindow) async throws -> Void = { _, _ in }, _ prepare: (AppModel) -> Void) async throws {
+      let app = AppModel.sample()
+      prepare(app)
+      let window = try await Self.window(app, NSSize(width: width, height: height), dark: dark)
+      try await settle(0.4)
+      try await then(app, window)
+      try await settle(0.05)
+      let view = window.contentView!
+      let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+      view.cacheDisplay(in: view.bounds, to: image)
+      try image.representation(using: .png, properties: [:])!.write(to: folder.appending(path: "\(name).png"))
+    }
+    let quick: (AppModel) -> Void = {
+      $0.show(.tasks)
+      $0.quickComposer.text = "Submit travel form by next Wed p1 #work"
+      $0.present(.quickAdd)
+    }
+    for (suffix, dark) in [("", false), ("-dark", true)] {
+      try await draw("home\(suffix)", dark: dark) { _ in }
+      try await draw("notes\(suffix)", dark: dark) { $0.show(.notes) }
+      try await draw("note\(suffix)", dark: dark) {
+        $0.open("garden")
+        $0.open("harbour", inNewTab: true)
+      }
+      try await draw("tasks\(suffix)", dark: dark) {
+        $0.show(.tasks)
+        $0.selectedTaskID = "task-1"
+      }
+      try await draw("quick\(suffix)", dark: dark, quick)
+      try await draw("search\(suffix)", dark: dark) { $0.present(.search) }
+      try await draw("projects\(suffix)", dark: dark) { $0.show(.projects) }
+      try await draw("project\(suffix)", dark: dark) {
+        $0.openProject("shop")
+        $0.showsBoard = true
+      }
+      try await draw("calendar\(suffix)", dark: dark) { $0.show(.calendar) }
+      try await draw("habits\(suffix)", dark: dark) {
+        $0.show(.habits)
+        $0.showsArchivedHabits = true
+        $0.library.add(Habit(name: "Water the ferns", tint: .blue, start: $0.today))
+      }
+      try await draw("habit\(suffix)", dark: dark) { $0.openHabit("draw") }
+      try await draw("habit-form\(suffix)", dark: dark) {
+        $0.show(.habits)
+        $0.newHabit()
+      }
+      try await draw("activity\(suffix)", dark: dark) {
+        $0.show(.habits)
+        $0.showsActivity = true
+      }
+      try await draw("calendar-day\(suffix)", dark: dark) {
+        $0.calendar.view = .day
+        $0.show(.calendar)
+      }
+      try await draw("project-form\(suffix)", dark: dark) { $0.editProject("shelf") }
+      try await draw("month\(suffix)", dark: dark) {
+        $0.calendar.view = .month
+        $0.show(.calendar)
+      }
+    }
+    for (suffix, dark) in [("", false), ("-dark", true)] {
+      try await draw("tasks-edit\(suffix)", dark: dark) {
+        $0.show(.tasks)
+        $0.taskList = .next7
+        $0.editTask("task-3")
+      }
+    }
+    for (suffix, dark) in [("", false), ("-dark", true)] {
+      let lift: (AppModel, NSWindow) async throws -> Void = { app, _ in
+        let drag = try #require(Self.drag), task = app.library.sections(.next7)[1].tasks[0], row = try #require(drag.frames[task.id])
+        let start = CGPoint(x: drag.list.minX - 20, y: drag.list.minY + row.midY)
+        drag.hold(task, at: start)
+        drag.move(to: CGPoint(x: start.x + 14, y: start.y + 122))
+      }
+      try await draw("tasks-drag\(suffix)", dark: dark, then: lift) {
+        $0.show(.tasks)
+        $0.taskList = .next7
+      }
+    }
+    for (suffix, dark) in [("", false), ("-dark", true)] {
+      func add(_ text: String, details: Bool = false) -> (AppModel, NSWindow) async throws -> Void {
+        { _, window in
+          let line = try #require(self.fields(window.contentView).first { $0.owner.placeholder.hasPrefix("Add a task") })
+          window.makeFirstResponder(line)
+          line.insertText(text, replacementRange: line.selectedRange())
+          if details { line.doCommand(by: #selector(NSResponder.moveDown(_:))) }
+          try await settle(0.3)
+        }
+      }
+      try await draw("tasks-add\(suffix)", dark: dark, then: add("")) { $0.show(.tasks) }
+      try await draw("tasks-add-full\(suffix)", dark: dark, then: add("Submit travel form tomorrow 3pm p1 #work", details: true)) { $0.show(.tasks) }
+      let schedule = Schedule(Day.today.adding(days: -2), Clock("15:30"), to: Clock("16:15"), repeats: .init(.week, on: [1, 3]))
+      let pages = [("calendar", SchedulePicker.Page.calendar), ("time", .time), ("repeat", .repeats)]
+        .map { name, page in (name, AnyView(SchedulePicker(schedule, page: page) { _ in })) }
+      for (name, page) in pages + [("options", AnyView(CalendarOptions(calendar: CalendarModel())))] {
+        let view = NSHostingView(rootView: page)
+        view.frame.size = view.fittingSize
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentView = view
+        try await settle(0.3)
+        let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+        view.cacheDisplay(in: view.bounds, to: image)
+        try image.representation(using: .png, properties: [:])!.write(to: folder.appending(path: "picker-\(name)\(suffix).png"))
+      }
+    }
+    try await draw("narrow-high", 720, 700) {
+      $0.show(.tasks)
+      $0.taskList = .high
+      $0.selectedTaskID = "task-1"
+    }
+    try await draw("narrow-edit", 720, 700) {
+      $0.show(.tasks)
+      $0.selectedTaskID = "task-1"
+      $0.editTask("task-1")
+    }
+    try await draw("home-edit") { $0.editTask("task-1") }
+    try await draw("project-list") {
+      $0.openProject("beds")
+      $0.selectedTaskID = "task-2"
+    }
+    for layout in [ProjectLayout.table, .timeline] {
+      try await draw("projects-\(layout)") {
+        $0.projectLayout = layout
+        $0.show(.projects)
+      }
+      try await draw("narrow-projects-\(layout)", 720, 700) {
+        $0.projectLayout = layout
+        $0.show(.projects)
+      }
+    }
+    try await draw("narrow-habits", 720, 700) { $0.show(.habits) }
+    try await draw("narrow-habit", 720, 1100) { $0.openHabit("walk") }
+    try await draw("narrow-activity", 720, 700) {
+      $0.show(.habits)
+      $0.showsActivity = true
+    }
+    try await draw("narrow-board", 720, 700) {
+      $0.openProject("shop")
+      $0.showsBoard = true
+    }
+    try await draw("calendar-task") {
+      $0.show(.calendar)
+      $0.selectedTaskID = "task-9"
+    }
+    try await draw("narrow-projects", 720, 700) { $0.show(.projects) }
+    try await draw("narrow-project", 720, 700) { $0.openProject("shop") }
+    try await draw("narrow-calendar", 720, 700) { $0.show(.calendar) }
+    try await draw("list") {
+      $0.show(.notes)
+      $0.showsCovers = false
+      $0.scope = .notebook("personal")
+    }
+    try await draw("next") {
+      $0.show(.tasks)
+      $0.taskList = .next7
+    }
+    try await draw("narrow-home", 720, 700) { _ in }
+    try await draw("narrow-notes", 720, 700) { $0.show(.notes) }
+    try await draw("narrow-note", 720, 700) { $0.open("garden") }
+    try await draw("narrow-tasks", 720, 700) { $0.show(.tasks) }
+  }
+
+  /// Draws what a new library looks like, and the message shown when saving fails.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
+  func drawsAnEmptyLibrary() async throws {
+    let output = URL(filePath: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"]!), folder = Self.folder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let app = AppModel(library: Library())
+    try await app.open(folder)
+    let window = try await Self.window(app, NSSize(width: 1240, height: 860))
+    func draw(_ name: String) async throws {
+      try await settle(0.4)
+      let view = window.contentView!, image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+      view.cacheDisplay(in: view.bounds, to: image)
+      try image.representation(using: .png, properties: [:])!.write(to: output.appending(path: "empty-\(name).png"))
+    }
+    for area in Area.allCases {
+      app.show(area)
+      try await draw(area.rawValue)
+    }
+    app.showsActivity = true
+    try await draw("activity")
+    app.present(.search)
+    try await draw("search")
+    app.dismissOverlay()
+    app.show(.tasks)
+    app.library.add(TaskItem(title: String(repeating: "Too long ", count: 60)))
+    #expect(await !app.save())
+    try await draw("problem")
+  }
+}

@@ -1,0 +1,143 @@
+import AppKit
+import StashEditor
+import SwiftUI
+
+/// The page of a note with its floating toolbar.
+struct NoteScreen: View {
+  let note: OpenNote
+
+  var body: some View {
+    NoteScrollView(note: note)
+      .id(note.id)
+      .overlay(alignment: .bottom) { Dock(note: note).padding(.bottom, 22) }
+      .overlay(alignment: .top) {
+        if let error = note.error {
+          HStack(spacing: 12) {
+            Text(error)
+            Button("Dismiss") { note.dismissError() }.buttonStyle(.plain).fontWeight(.semibold)
+          }
+          .padding(.horizontal, 16).padding(.vertical, 10)
+          .background(Color.fill, in: .capsule)
+          .padding(.top, 14)
+        }
+      }
+      .background(Color.paper)
+  }
+}
+
+/// The floating toolbar.
+private struct Dock: View {
+  let note: OpenNote
+
+  var body: some View {
+    HStack(spacing: 2) {
+      ForEach(BlockFormat.allCases) { format in
+        DockButton(title: format.title, symbol: format.symbol, isOn: note.active.contains(format)) {
+          note.apply(format)
+        }
+      }
+      Rectangle().fill(.white.opacity(0.2)).frame(width: 1, height: 20).padding(.horizontal, 5)
+      DockMenu(title: "Insert", symbol: "plus") { InsertItems(note: note) }
+      if note.isInTable { DockMenu(title: "Table", symbol: "tablecells") { TableItems(note: note) } }
+      DockButton(title: "Undo", symbol: "arrow.uturn.backward") { note.view.undo(nil) }.disabled(!note.canUndo)
+      DockButton(title: "Redo", symbol: "arrow.uturn.forward") { note.view.redo(nil) }.disabled(!note.canRedo)
+    }
+    .padding(5)
+    .background(Color(nsColor: .adaptive(0x0c0c0d, 0x2d2d31)), in: .capsule)
+    .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("Format")
+  }
+}
+
+private struct DockMenu<Items: View>: View {
+  let title: String
+  let symbol: String
+  @ViewBuilder let items: Items
+  @State private var isHovered = false
+
+  var body: some View {
+    Menu {
+      items
+    } label: {
+      Image(systemName: symbol)
+        .font(.system(size: 15, weight: .semibold))
+        .foregroundStyle(.white)
+        .frame(width: 40, height: 36)
+        .background(.white.opacity(isHovered ? 0.15 : 0), in: .capsule)
+        .contentShape(.capsule)
+    }
+    .menuStyle(.button)
+    .buttonStyle(.plain)
+    .menuIndicator(.hidden)
+    .fixedSize()
+    .onHover { isHovered = $0 }
+    .help(title)
+    .accessibilityLabel(title)
+  }
+}
+
+/// What can be added to a note. Shared by the toolbar and the menu bar.
+struct InsertItems: View {
+  let note: OpenNote
+  var body: some View {
+    Button("Table", systemImage: "tablecells") { note.insertTable() }
+    Button("Image…", systemImage: "photo") { note.chooseImages() }
+    Button("Divider", systemImage: "minus") { note.insertDivider() }
+  }
+}
+
+struct TableItems: View {
+  let note: OpenNote
+  var body: some View {
+    ForEach(TableCommand.allCases) { command in
+      if command.startsGroup { Divider() }
+      Button(command.title) { note.run(command) }
+        .disabled(!command.isEnabled(note.view.editor.state))
+    }
+    Divider()
+    Menu("Cell color") {
+      Button("None") { note.setCellColor(nil) }
+      ForEach(CellColor.allCases) { color in
+        Button(color.title) { note.setCellColor(color) }
+      }
+    }
+  }
+}
+
+private struct DockButton: View {
+  let title: String
+  let symbol: String
+  var isOn = false
+  let action: () -> Void
+  @Environment(\.isEnabled) private var isEnabled
+  @State private var isHovered = false
+
+  var body: some View {
+    Button(action: action) {
+      Image(systemName: symbol)
+        .font(.system(size: 15, weight: .semibold))
+        .foregroundStyle(isOn ? .black : .white.opacity(isEnabled ? 1 : 0.35))
+        .frame(width: 40, height: 36)
+        .background(isOn ? .white : .white.opacity(isHovered && isEnabled ? 0.15 : 0), in: .capsule)
+        .contentShape(.capsule)
+    }
+    .buttonStyle(.plain)
+    .focusable(false)
+    .onHover { isHovered = $0 }
+    .help(title)
+    .accessibilityLabel(title)
+    .accessibilityAddTraits(isOn ? .isSelected : [])
+  }
+}
+
+private struct NoteScrollView: NSViewRepresentable {
+  let note: OpenNote
+
+  /// The note keeps its own scroll view, so switching tabs keeps its place.
+  func makeNSView(context: Context) -> NSScrollView {
+    DispatchQueue.main.async { note.focus() }
+    return note.scroll
+  }
+  func updateNSView(_ view: NSScrollView, context: Context) {}
+}
