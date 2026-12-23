@@ -460,6 +460,27 @@ pub async fn configure_sync(
     .map_err(db_err)?
 }
 #[tauri::command]
+pub async fn sign_in_sync(
+    url: String,
+    username: String,
+    password: String,
+    service: tauri::State<'_, Arc<Service>>,
+) -> Result<sync::Status> {
+    let service = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let url = sync::validate_sync_url(&url)?;
+        let http = sync::http_client()?;
+        let device = service.access(|s| s.sync_device())?;
+        let token = sync::sign_in(&http, &url, &username, &password, &device)?;
+        let info = sync::fetch_server_info(&http, &url, &token)?;
+        service.access(|s| s.check_sync_pairing(&info.library_id))?;
+        service.credentials.save(&device, &token)?;
+        service.access(|s| s.save_sync_endpoint(&url, &info.library_id))
+    })
+    .await
+    .map_err(db_err)?
+}
+#[tauri::command]
 pub async fn sync_library(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
@@ -482,9 +503,7 @@ pub async fn sync_library(
         // and save-before-quit never stall behind a slow sync request.
         let token = service.credentials.load(&device)?;
         let http = sync::http_client()?;
-        let info = sync::fetch_server_info(&http, &url, &token).map_err(|_| {
-            "Sync server identity or protocol changed. Local notes were not uploaded.".to_string()
-        })?;
+        let info = sync::fetch_server_info(&http, &url, &token)?;
         if info.library_id != identity {
             return Err(
                 "Sync server identity or protocol changed. Local notes were not uploaded.".into(),

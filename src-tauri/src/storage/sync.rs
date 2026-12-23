@@ -110,7 +110,7 @@ pub(crate) fn http_client() -> Result<reqwest::blocking::Client> {
         .build()
         .map_err(|_| "Could not initialize the sync connection.".into())
 }
-pub(crate) fn validate_sync_config(url: &str, token: &str) -> Result<String> {
+pub(crate) fn validate_sync_url(url: &str) -> Result<String> {
     let parsed = reqwest::Url::parse(url.trim())
         .map_err(|_| "Enter a valid HTTPS server URL.".to_string())?;
     if parsed.scheme() != "https"
@@ -123,10 +123,60 @@ pub(crate) fn validate_sync_config(url: &str, token: &str) -> Result<String> {
     {
         return Err("Use an HTTPS origin, for example https://stash.example.com.".into());
     }
+    Ok(parsed.as_str().trim_end_matches('/').to_owned())
+}
+pub(crate) fn validate_sync_config(url: &str, token: &str) -> Result<String> {
+    let url = validate_sync_url(url)?;
     if token.trim().len() != 64 {
         return Err("Enter the complete device token.".into());
     }
-    Ok(parsed.as_str().trim_end_matches('/').to_owned())
+    Ok(url)
+}
+/// Exchanges the password for this device's token. Only the token is ever saved.
+pub(crate) fn sign_in(
+    http: &reqwest::blocking::Client,
+    url: &str,
+    username: &str,
+    password: &str,
+    device: &str,
+) -> Result<String> {
+    let name = match std::env::consts::OS {
+        "macos" => "Mac",
+        "android" => "Android",
+        other => other,
+    };
+    let request = http.post(format!("{url}/v1/login")).json(&json!({
+        "username": username,
+        "password": password,
+        "deviceId": device,
+        "deviceName": name,
+    }));
+    let res = request
+        .send()
+        .map_err(|_| "Could not reach the sync server. Check the URL and try again.".to_string())?;
+    let status = res.status();
+    if !status.is_success() {
+        return Err(sign_in_error(status.as_u16()));
+    }
+    let body: Value = res
+        .json()
+        .map_err(|_| "The server returned an unsupported sign-in response.".to_string())?;
+    body["token"]
+        .as_str()
+        .filter(|token| token.len() == 64)
+        .map(str::to_owned)
+        .ok_or_else(|| "The server returned an unsupported sign-in response.".into())
+}
+fn sign_in_error(status: u16) -> String {
+    match status {
+        401 => "Wrong username or password.".into(),
+        403 => "This server has no username and password yet. Set them on the server first.".into(),
+        404 | 405 => {
+            "This server doesn't support passwords yet. Update it, or use a device token.".into()
+        }
+        429 => "Too many sign-in attempts. Wait a minute, then try again.".into(),
+        _ => format!("Could not sign in: the sync server returned {status}. Try again later."),
+    }
 }
 pub(crate) fn fetch_server_info(
     http: &reqwest::blocking::Client,
@@ -185,7 +235,7 @@ fn response<T: serde::de::DeserializeOwned>(
     if !status.is_success() {
         return Err(match status.as_u16() {
             401 => {
-                "Device token is invalid or revoked. Open sync connection settings to replace it."
+                "This device is signed out of sync. Open Sync settings to sign in again."
                     .into()
             }
             400 | 409 | 422 => {
@@ -247,6 +297,11 @@ impl Store {
             return Err("Configure the sync connection first.".into());
         }
         Ok((url, device, library_id))
+    }
+    pub(crate) fn sync_device(&self) -> Result<String> {
+        self.conn
+            .query_row("SELECT device FROM sync_state WHERE id=1", [], |r| r.get(0))
+            .map_err(db_err)
     }
     pub(crate) fn check_sync_pairing(&self, identity: &str) -> Result<String> {
         let (old, device): (String, String) = self

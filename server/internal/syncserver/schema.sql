@@ -2,6 +2,7 @@ CREATE TABLE IF NOT EXISTS schema_version(version integer PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS library(id integer PRIMARY KEY CHECK(id=1), revision bigint NOT NULL DEFAULT 0, identity text NOT NULL);
 INSERT INTO library VALUES(1,0,gen_random_uuid()::text) ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS devices(id text PRIMARY KEY, name text NOT NULL, token_hash text UNIQUE NOT NULL, revoked boolean NOT NULL DEFAULT false);
+CREATE TABLE IF NOT EXISTS account(id integer PRIMARY KEY CHECK(id=1), username text NOT NULL, salt text NOT NULL, iterations integer NOT NULL, password_hash text NOT NULL);
 CREATE TABLE IF NOT EXISTS entities(kind text NOT NULL, id text NOT NULL, revision bigint NOT NULL, deleted boolean NOT NULL, data jsonb NOT NULL, PRIMARY KEY(kind,id));
 CREATE INDEX IF NOT EXISTS entities_note_notebooks ON entities USING GIN ((data->'notebookIds')) WHERE kind = 'note' AND NOT deleted;
 CREATE INDEX IF NOT EXISTS entities_notebook_parent ON entities ((data->>'parentId')) WHERE kind = 'notebook' AND NOT deleted;

@@ -25,7 +25,10 @@ import (
 //go:embed schema.sql
 var schema string
 
-type Server struct{ DB *pgxpool.Pool }
+type Server struct {
+	DB     *pgxpool.Pool
+	logins loginLimiter
+}
 type Entity struct {
 	Kind     string          `json:"kind"`
 	ID       string          `json:"id"`
@@ -153,6 +156,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, map[string]any{"libraryId": id, "protocolVersion": 3})
 	}))
+	mux.HandleFunc("POST /v1/login", s.login)
 	mux.HandleFunc("POST /v1/push", s.auth(s.push))
 	mux.HandleFunc("GET /v1/pull", s.auth(s.pull))
 	return withCompression(mux)

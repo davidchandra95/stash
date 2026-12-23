@@ -1477,6 +1477,7 @@ select {
 }
 .mobile-settings .sync-connection-actions .btn {
   width: 100%;
+  min-height: var(--target);
 }
 .mobile-settings .settings-empty {
   padding: 48px 0;

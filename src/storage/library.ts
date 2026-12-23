@@ -299,10 +299,14 @@ export class LibraryStore {
       this.publish({ syncError: String(error) })
     }
   }
-  configureSync = async (url: string, token: string) => {
+  configureSync = (url: string, token: string) =>
+    this.connectSync('configure_sync', { url, token })
+  signInSync = (url: string, username: string, password: string) =>
+    this.connectSync('sign_in_sync', { url, username, password })
+  private connectSync = async (command: string, args: Record<string, string>) => {
     if (this.state.syncing || this.state.converting)
       throw Error('Wait for the current operation to finish.')
-    const syncStatus = await this.command<SyncStatus>('configure_sync', { url, token })
+    const syncStatus = await this.command<SyncStatus>(command, args)
     this.publish({ syncStatus, syncError: '' })
   }
   setSyncProgress = (syncProgress: string) => {

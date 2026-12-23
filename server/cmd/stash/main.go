@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"stash/server/internal/syncserver"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -42,6 +44,19 @@ func run() error {
 				return e
 			}
 			fmt.Printf("%s\n%s\n", id, token)
+			return nil
+		case "set-password":
+			if len(os.Args) != 3 {
+				return fmt.Errorf("usage: stash set-password USERNAME (password on stdin)")
+			}
+			input, e := io.ReadAll(io.LimitReader(os.Stdin, 4096))
+			if e != nil {
+				return e
+			}
+			if e = s.SetPassword(ctx, os.Args[2], strings.TrimRight(string(input), "\r\n")); e != nil {
+				return e
+			}
+			fmt.Println("Password saved.")
 			return nil
 		case "revoke-device":
 			if len(os.Args) != 3 {

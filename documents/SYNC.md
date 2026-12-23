@@ -1,6 +1,6 @@
 # Optional self-hosted sync
 
-Stash is local-first. A new library stores notes in SQLite and does not contact a sync server. Sync stays inactive until a user explicitly saves both an HTTPS server URL and a device token under Settings → Sync. Saving the connection verifies the server identity but does not synchronize notes. Synchronization starts only when the user presses Sync.
+Stash is local-first. A new library stores notes in SQLite and does not contact a sync server. Sync stays inactive until a user connects it under Settings → Sync with an HTTPS server URL and either a username and password or a device token. Saving the connection verifies the server identity but does not synchronize notes. Synchronization starts only when the user presses Sync.
 
 The desktop app connects only to the HTTPS API. It never connects directly to PostgreSQL. The supplied server is a starting point for running one private library. Operators may replace the deployment layout, reverse proxy, and infrastructure as long as the API protocol remains compatible.
 
@@ -10,7 +10,7 @@ Ordinary notes, embedded data-URL images, notebooks and their hierarchy, body-de
 
 Excalidraw drawings in ordinary notes sync as part of the note JSON, including editable scene data, embedded images, and cached previews. Existing whole-note conflict copies retain each drawing version. Android displays previews; desktop can reopen and edit scenes. Older clients cannot open notes containing the new drawing node, so update editing clients first. The existing 64 MiB server request limit still applies to complete note operations, including embedded files and previews; an oversized upload fails visibly and leaves local data available.
 
-Each device has its own revocable bearer token. The server stores only the token's SHA-256 hash. macOS stores the token in Keychain, and Android stores it with Android Keystore. The server URL and remote library identity are stored in the local SQLite library. HTTPS certificate verification is required and redirects are not followed. This provides transport encryption, not end-to-end encrypted server storage.
+Each device has its own revocable bearer token, issued when it signs in with the password or created on the server. The password is never stored on a device, and the server keeps only a salted PBKDF2-SHA256 hash of it. The server stores only the token's SHA-256 hash. macOS stores the token in Keychain, and Android stores it with Android Keystore. The server URL and remote library identity are stored in the local SQLite library. HTTPS certificate verification is required and redirects are not followed. This provides transport encryption, not end-to-end encrypted server storage.
 
 After a connection is configured, one Sync action saves pending local edits, uploads queued operations, downloads remote changes, and applies them locally. Editing pauses during that operation. Failures leave local notes available and preserve the durable queue for a later retry.
 
@@ -61,7 +61,19 @@ Keep the previous API image available before an upgrade and take a database back
 
 ## Connect devices
 
-Create a separate device token for each client:
+Set one username and password for the library. The password needs at least 10 characters and is read from standard input, so it stays out of the command line and shell history. In Bash:
+
+```sh
+read -rsp 'New Stash password: ' STASH_PASSWORD && echo && printf '%s' "$STASH_PASSWORD" | \
+  docker compose --env-file /etc/stash/stash.env -f <deploy-directory>/compose.yaml \
+  exec -T api /stash set-password USERNAME; unset STASH_PASSWORD
+```
+
+Then enter the HTTPS origin, username and password in each app's Sync settings. Signing in gives that device its own token; signing in again on the same device replaces it. Run the command again to change the username or password. Connected devices stay connected, so revoke any that should lose access; a revoked device can return only with the current password.
+
+Password attempts are limited for the whole server: 10 wrong guesses, then one more each minute. While the limit is reached nobody can sign in, but connected devices keep syncing.
+
+A device token still works instead of a password, for example for scripted provisioning:
 
 ```sh
 docker compose --env-file /etc/stash/stash.env -f <deploy-directory>/compose.yaml \
@@ -97,7 +109,7 @@ Sync checks the remote library identity before uploading. A different library or
 
 ## Protocol
 
-The Go server provides `GET /healthz`, authenticated `GET /v1/info`, `POST /v1/push`, and `GET /v1/pull?after=N&target=M`.
+The Go server provides `GET /healthz`, `POST /v1/login`, authenticated `GET /v1/info`, `POST /v1/push`, and `GET /v1/pull?after=N&target=M`.
 
 Push accepts one note or notebook operation with a stable operation ID, base revision, deletion state, and record data. Reusing an operation ID with different content fails. Entity changes, operation receipts, change-log entries, and the library cursor commit in one PostgreSQL transaction.
 
@@ -131,4 +143,4 @@ Protocol version 2 adds projects and tasks. Update clients before the server: an
 - Create two test devices against an isolated test library and verify upload, download, conflict handling, revocation, restart recovery, and a repeated no-op sync.
 - Build the packaged app and confirm the connection survives an app restart without making Sync automatic.
 
-The ignored Rust integration test `two_sqlite_clients_through_real_http_service` exercises two SQLite stores through a real Go service. Supply `STASH_SYNC_TEST_DEVICE_FILE`, optionally set `STASH_SYNC_TEST_URL`, and run it only against an isolated test service. Never point it at a personal library.
+The ignored Rust integration test `two_sqlite_clients_through_real_http_service` exercises two SQLite stores through a real Go service. `a_password_signs_in_through_real_http_service` covers password sign-in and takes `STASH_SYNC_TEST_LOGIN_FILE`, with the username on line 1 and the password on line 2. For the others, supply `STASH_SYNC_TEST_DEVICE_FILE`. Optionally set `STASH_SYNC_TEST_URL`, and run it only against an isolated test service. Never point it at a personal library.

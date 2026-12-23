@@ -240,6 +240,7 @@ pub fn run() {
             show_startup_window,
             storage::bridge::sync_status,
             storage::bridge::configure_sync,
+            storage::bridge::sign_in_sync,
             storage::bridge::sync_library,
             storage::bridge::open_library,
             storage::bridge::window_library,
