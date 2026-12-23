@@ -161,7 +161,7 @@ private struct Board: View {
         VStack(alignment: .leading, spacing: 8) {
           HStack(spacing: 8) {
             Text(stage.label).font(.system(size: 15, weight: .bold))
-            Text("\(own.count)").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit()
+            if app.preferences.showsCounts { Text("\(own.count)").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit() }
           }
           .padding(.horizontal, 4).padding(.bottom, 4)
           .accessibilityElement(children: .combine)

@@ -29,7 +29,32 @@ final class BlockFragment: NSTextLayoutFragment {
       drawDecoration(CGPoint(x: point.x - layoutFragmentFrame.minX, y: point.y))
       NSGraphicsContext.restoreGraphicsState()
     }
+    drawMatches(point, context)
     super.draw(at: point, in: context)
+  }
+
+  /// Shades what was found in this paragraph. The current one stands out.
+  private func drawMatches(_ point: CGPoint, _ context: CGContext) {
+    guard let layout = textLayoutManager, let view = layout.textContainer?.textView as? BlockTextView, !view.root.matches.isEmpty else { return }
+    let projection = view.projection, base = view.base
+    let start = layout.offset(from: layout.documentRange.location, to: rangeInElement.location)
+    guard start < projection.textLength else { return }
+    let block = projection.blocks[projection.index(atText: start)]
+    let place = (base + block.docStart)...(base + block.docStart + block.docLength)
+    for (index, match) in view.root.matches.enumerated() where place.contains(match.from) && place.contains(match.to) {
+      let from = projection.textLocation(match.from - base) - start, to = projection.textLocation(match.to - base) - start
+      context.setFillColor((index == view.root.currentMatch ? Theme.currentMatch : Theme.highlight).cgColor)
+      for line in textLineFragments {
+        let first = max(from, line.characterRange.location), last = min(to, NSMaxRange(line.characterRange))
+        guard last > first else { continue }
+        let bounds = line.typographicBounds, left = line.locationForCharacter(at: first).x
+        let right = last < NSMaxRange(line.characterRange) ? line.locationForCharacter(at: last).x : bounds.maxX - bounds.minX
+        let size = Projection.fontSize(style), baseline = bounds.minY + line.glyphOrigin.y
+        let rect = CGRect(x: point.x + bounds.minX + left - 1, y: point.y + baseline - size * 1.02, width: right - left + 2, height: size * 1.34)
+        context.addPath(CGPath(roundedRect: rect, cornerWidth: 3, cornerHeight: 3, transform: nil))
+        context.fillPath()
+      }
+    }
   }
 
   /// The marker's area, measured from the text container's left edge and this fragment's top.

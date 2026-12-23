@@ -23,6 +23,12 @@ final class SaveQueue<Key: Hashable> {
   init(idle: Duration = .milliseconds(750), longest: Duration = .seconds(2), urgent: Key? = nil) {
     (self.idle, self.longest, self.urgent) = (idle, longest, urgent)
   }
+  /// What was changed and isn't being saved yet.
+  var keys: Set<Key> { Set(waiting.keys) }
+  func remove(_ key: Key) {
+    waiting[key] = nil
+    order.removeAll { $0 == key }
+  }
   /// Replaces what waits under the same key, and moves behind anything it may depend on.
   func add(_ key: Key, _ job: @escaping Job) {
     if waiting.updateValue(job, forKey: key) != nil { order.removeAll { $0 == key } }
@@ -57,10 +63,11 @@ final class SaveQueue<Key: Hashable> {
     status = .saving
     let task = Task { try await drain() }
     running = task
-    defer { running = nil }
     try await task.value
   }
   private func drain() async throws {
+    // Not left to whoever waits for it: something may be added before they get to run.
+    defer { running = nil }
     do {
       while let job = next() {
         failed = job

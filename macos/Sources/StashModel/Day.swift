@@ -109,6 +109,8 @@ public struct Clock: Hashable, Comparable, Codable, Sendable {
     guard parts.count == 2, let hour = parts[0], let minute = parts[1] else { return nil }
     self.init(hour: hour, minute: minute)
   }
+  /// Goes on after midnight. Nil without a length.
+  public func adding(minutes: Int?) -> Clock? { minutes.flatMap { Clock(minutes: (self.minutes + $0) % 1440) } }
   /// Leading zero for storage.
   public var text: String { String(format: "%02d:%02d", minutes / 60, minutes % 60) }
   /// As shown in lists: "9:30".

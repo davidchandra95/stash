@@ -12,17 +12,24 @@ public final class Storage {
   /// What was typed in an open note and isn't in the library yet.
   @ObservationIgnored public var draft: (String) -> (title: String, content: Node)? = { _ in nil }
 
-  private enum Key: Hashable { case notebooks, note(String), projects, habits, dayOrder }
-  private let file: LibraryFile
-  private let library: Library
-  @ObservationIgnored private let queue: SaveQueue<Key>
+  /// Everything about syncing is in Sync.swift.
+  public internal(set) var sync = SyncState()
+  /// Called right after synced changes were put into the library.
+  @ObservationIgnored public var onSynced: () -> Void = {}
+  @ObservationIgnored var automaticSync: Task<Void, Never>?
+  @ObservationIgnored var lastChange = ContinuousClock.now
+
+  enum Key: Hashable { case notebooks, note(String), projects, habits, dayOrder, synced, deleted }
+  let file: LibraryFile
+  let library: Library
+  @ObservationIgnored let queue: SaveQueue<Key>
 
   // What the library file holds, to build on it and to send only what changed.
-  @ObservationIgnored private var stored = Contents()
-  @ObservationIgnored private var changedProjects: Set<String> = []
-  @ObservationIgnored private var changedTasks: Set<String> = []
-  @ObservationIgnored private var changedHabits: Set<String> = []
-  @ObservationIgnored private var changedCheckIns: Set<CheckInKey> = []
+  @ObservationIgnored var stored = Contents()
+  @ObservationIgnored var changedProjects: Set<String> = []
+  @ObservationIgnored var changedTasks: Set<String> = []
+  @ObservationIgnored var changedHabits: Set<String> = []
+  @ObservationIgnored var changedCheckIns: Set<CheckInKey> = []
   /// Records the library refused, and why. Their next change, or trying again, saves them once more.
   @ObservationIgnored private var refused: [Refusal: String] = [:]
   private enum Refusal: Hashable { case notebooks, note(String), project(String), task(String), habit(String), checkIn(CheckInKey) }
@@ -41,12 +48,26 @@ public final class Storage {
     queue.onStatus = { [weak self] status in self?.statusChanged(status) }
     library.onChange = { [weak self] in self?.changed($0) }
   }
+  deinit { automaticSync?.cancel() }
 
   // MARK: Opening
 
   /// Opens the library in a folder, or makes a new one, and shows it.
   public static func open(_ folder: URL, in library: Library, idle: Duration = .milliseconds(750), longest: Duration = .seconds(2)) async throws -> Storage {
     let file = LibraryFile(folder: folder)
+    let (stored, loaded) = try await read(file, places: dayOrder(file))
+    let sync: SyncRecord = try await file.call("sync_status")
+    library.load(loaded.library())
+    let storage = Storage(file, library, stored, SaveQueue(idle: idle, longest: longest, urgent: .notebooks))
+    storage.showSync(sync)
+    storage.scheduleSync()
+    Task.detached(priority: .utility) {
+      let _: Bool? = try? await file.call("build_search_index")
+    }
+    return storage
+  }
+  /// Everything in the file, besides the contents of notes.
+  nonisolated static func read(_ file: LibraryFile, places: [String: Int]) async throws -> (Contents, Loaded) {
     let (main, appearance): (LibraryRecord, JSONValue) = try await file.call("library") { data in
       (try LibraryFile.decode(data), try JSONValue(data: data)["ok"]?["appearance"] ?? .null)
     }
@@ -54,16 +75,9 @@ public final class Storage {
     async let habits: HabitsRecord = file.call("habits")
     async let lists: [ChecklistRecord] = file.call("checklists")
     async let days: [ActivityRecord] = file.call("activity")
-    let places = await dayOrder(file)
-    let (stored, loaded) = try await read(main, appearance, projects, habits, lists, days, places)
-    library.load(loaded.library())
-    let storage = Storage(file, library, stored, SaveQueue(idle: idle, longest: longest, urgent: .notebooks))
-    Task.detached(priority: .utility) {
-      let _: Bool? = try? await file.call("build_search_index")
-    }
-    return storage
+    return try await read(main, appearance, projects, habits, lists, days, places)
   }
-  private struct Loaded {
+  struct Loaded {
     var notebooks: [Notebook], notes: [Note], projects: [Project], tasks: [TaskItem], habits: [Habit]
     var checkIns: [String: [Day: CheckIn]], days: [Day: Int]
     @MainActor func library() -> Library {
@@ -113,8 +127,13 @@ public final class Storage {
 
   /// Puts a note's content into the library, if it isn't there yet.
   public func load(_ id: String) async throws {
-    guard library.note(id)?.content == nil else { return }
-    let content = try await file.content(of: id)
+    var content: Node, revision: Int64?
+    repeat {
+      guard library.note(id)?.content == nil else { return }
+      revision = stored.notes[id]?.revision
+      content = try await file.content(of: id)
+      // A sync may have changed the note while it was being read.
+    } while revision != stored.notes[id]?.revision
     guard library.note(id)?.content == nil else { return }
     library.adopt(id) { $0.content = content }
     stored.notes[id]?.note?.content = content
@@ -137,6 +156,15 @@ public final class Storage {
     repeat { do { try await queue.flush() } catch { break } } while queue.status == .saving
     return problem == nil
   }
+  /// What was chosen in Settings.
+  public var preferences: Preferences {
+    get { Preferences(stored.appearance) }
+    set {
+      guard newValue != preferences else { return }
+      stored.appearance = newValue.written(over: stored.appearance.isNull ? Self.firstAppearance : stored.appearance)
+      changed(.notebooks)
+    }
+  }
   /// Tries again what could not be saved.
   @discardableResult
   public func retry() async -> Bool {
@@ -153,7 +181,8 @@ public final class Storage {
     return await save()
   }
 
-  private func changed(_ change: LibraryChange) {
+  func changed(_ change: LibraryChange) {
+    lastChange = .now
     switch change {
     case .notebooks: add(.notebooks, saveNotebooks)
     case .note(let id): add(.note(id)) { [weak self] in try await self?.saveNote(id, $0) }
@@ -246,7 +275,7 @@ public final class Storage {
     try await self.attempt([.notebooks], "Notebooks") {
       let (input, appearance) = (attempt.input as! Input, stored.appearance)
       let saved: Saved = try await file.call("save_preferences", {
-        // The settings belong to the current app and go back as they were read.
+        // With all the settings that only the current app has.
         var object = try JSONValue(data: JSONEncoder().encode(input)).object!
         object["appearance"] = appearance.isNull ? Self.firstAppearance : appearance
         return try JSONValue.object(object).data()
@@ -256,9 +285,9 @@ public final class Storage {
       for notebook in input.notebooks { stored.notebooks[notebook.id] = notebook }
     }
   }
-  /// The settings a library has to have, with the defaults of the current app.
-  private nonisolated static let firstAppearance = JSONValue.object([
-    "noteFont": .string("system"), "codeFont": .string("sf-mono"), "size": .int(15), "width": .int(80),
+  /// The settings a library has to have.
+  nonisolated static let firstAppearance = JSONValue.object([
+    "noteFont": .string("system"), "codeFont": .string("sf-mono"), "size": .int(17), "width": .int(80),
   ])
 
   private func saveProjects(_ attempt: Attempt) async throws {
@@ -282,7 +311,10 @@ public final class Storage {
     func send(_ input: Input) async throws {
       let saved: ProjectsRecord = try await file.call("save_projects", input)
       for record in saved.projects { stored.projects[record.id] = record }
-      for record in saved.tasks { stored.tasks[record.id] = record }
+      for record in saved.tasks {
+        stored.tasks[record.id] = record
+        library.adopt(task: record.id) { $0.workStart = record.workStart }
+      }
     }
     let input = attempt.input as! Input
     guard !input.projects.isEmpty || !input.tasks.isEmpty else { return }
@@ -375,7 +407,7 @@ public final class Storage {
 
 extension Note {
   /// Everything that is saved besides the content.
-  fileprivate func hasSameDetails(as other: Note) -> Bool {
+  func hasSameDetails(as other: Note) -> Bool {
     title == other.title && notebookIDs == other.notebookIDs && status == other.status && isPinned == other.isPinned
       && isQuickAccess == other.isQuickAccess && isTrashed == other.isTrashed
   }

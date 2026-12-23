@@ -58,7 +58,7 @@ struct CalendarScreen: View {
   private func tasks(_ days: [Day]) -> [Day: [TaskItem]] {
     let first = days[0].adding(days: -1) ?? days[0], last = days.last!
     var found: [Day: [TaskItem]] = [:]
-    for task in app.library.tasks where app.calendar.showsDone || !task.isDone {
+    for task in app.library.tasks where app.calendar.options.showsDone || !task.isDone {
       if let due = task.due, due >= first, due <= last { found[due, default: []].append(task) }
     }
     return found
@@ -69,11 +69,9 @@ struct CalendarOptions: View {
   @Bindable var calendar: CalendarModel
   var body: some View {
     VStack(spacing: 8) {
-      row("Week starts on") { Tabs("Week starts on", selection: $calendar.firstWeekday, [1: "Monday", 0: "Sunday"], isRaised: true) }
-      row("Hour height") { Tabs("Hour height", selection: $calendar.hourHeight, [40: "Small", 54: "Medium", 72: "Large"], isRaised: true) }
-      row("Completed tasks") {
-        Toggle("Completed tasks", isOn: $calendar.showsDone).toggleStyle(.switch).labelsHidden().controlSize(.small).tint(Color.accent)
-      }
+      row("Week starts on") { WeekStartTabs(options: $calendar.options) }
+      row("Hour height") { HourHeightTabs(options: $calendar.options) }
+      row("Completed tasks") { Toggle("Completed tasks", isOn: $calendar.options.showsDone).toggleStyle(SwitchStyle()) }
     }
     .font(.system(size: 14))
     .foregroundStyle(Color.ink)
@@ -89,6 +87,15 @@ struct CalendarOptions: View {
     }
     .frame(minHeight: 36)
   }
+}
+
+struct WeekStartTabs: View {
+  @Binding var options: Preferences.Calendar
+  var body: some View { Tabs("Week starts on", selection: $options.firstWeekday, [1: "Monday", 0: "Sunday"], isRaised: true) }
+}
+struct HourHeightTabs: View {
+  @Binding var options: Preferences.Calendar
+  var body: some View { Tabs("Hour height", selection: $options.hourHeight, [40: "Small", 54: "Medium", 72: "Large"], isRaised: true) }
 }
 
 /// Follows the pointer with the task's name, where no block shows it.
@@ -130,7 +137,7 @@ private struct HourGrid: View {
   @State private var barWidth: CGFloat = 0
 
   var body: some View {
-    let calendar = app.calendar, drag = calendar.drag, hour = calendar.hourHeight
+    let calendar = app.calendar, drag = calendar.drag, hour = CGFloat(calendar.options.hourHeight)
     VStack(spacing: 0) {
       HStack(spacing: 0) {
         Color.clear.frame(width: hourLabelWidth, height: 1)
@@ -451,8 +458,7 @@ private struct SlotForm: View {
   @State private var composer: Composer
   init(app: AppModel, slot: CalendarModel.Slot) {
     self.app = app
-    _composer = State(
-      initialValue: Composer(app.library, .init(schedule: (slot.day, slot.minute.flatMap { Clock(minutes: $0) }))))
+    _composer = State(initialValue: app.composer(.init(schedule: (slot.day, slot.minute.flatMap { Clock(minutes: $0) }))))
   }
   var body: some View {
     ComposerBox(
@@ -615,7 +621,7 @@ private struct MiniMonth: View {
   var body: some View {
     let calendar = app.calendar
     let month = calendar.view == .month ? calendar.date : shown[0]
-    let days = CalendarView.month.days(around: month, firstWeekday: calendar.firstWeekday)
+    let days = CalendarView.month.days(around: month, firstWeekday: calendar.options.firstWeekday)
     VStack(alignment: .leading, spacing: 8) {
       Text(Day.format(month, "MMMM yyyy")).font(.system(size: 16, weight: .bold)).accessibilityAddTraits(.isHeader)
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {

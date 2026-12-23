@@ -22,7 +22,7 @@ struct StashApp: App {
     }
     .defaultSize(width: 1240, height: 840)
     .windowStyle(.hiddenTitleBar)
-    .commands { if start.state == .ready { AppCommands(app: start.app) } }
+    .commands { AppCommands(app: start.app, isReady: start.state == .ready) }
   }
 }
 
@@ -34,11 +34,11 @@ final class StartModel {
   private(set) var state: State
   private let folder: URL
 
-  init(isSample: Bool = false, folder: URL = StartModel.folder) {
+  init(isSample: Bool = false, folder: URL = StartModel.folder, notifier: Notifier? = nil) {
     self.folder = folder
-    app = isSample ? .sample() : AppModel(library: Library())
+    app = isSample ? .sample() : AppModel(library: Library(), notifier: notifier)
     state = isSample ? .ready : .opening
-    if !isSample { open() }
+    if isSample { app.startReminders() } else { open() }
   }
   func open() {
     state = .opening
@@ -59,7 +59,10 @@ final class StartModel {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-  let start = StartModel(isSample: CommandLine.arguments.contains("-sample"))
+  let start = {
+    let isSample = CommandLine.arguments.contains("-sample")
+    return StartModel(isSample: isSample, notifier: isSample ? nil : SystemNotifier.make())
+  }()
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     Task {
@@ -119,19 +122,33 @@ extension AppModel {
 
 private struct AppCommands: Commands {
   let app: AppModel
+  /// Commands added later don't bring back a menu that was empty at the start.
+  let isReady: Bool
 
   var body: some Commands {
     CommandGroup(replacing: .newItem) {
-      Button("New Note") { app.newNote() }.keyboardShortcut("n")
-      Button("New Task") { app.present(.quickAdd) }.keyboardShortcut("n", modifiers: [.command, .shift])
-      Button("New Project…") { app.newProject() }
-      Button("New Habit…") { app.newHabit() }
+      Group {
+        Button("New Note") { app.newNote() }.keyboardShortcut("n")
+        Button("New Task") { app.present(.quickAdd) }.keyboardShortcut("n", modifiers: [.command, .shift])
+        Button("New Project…") { app.newProject() }
+        Button("New Habit…") { app.newHabit() }
+      }
+      .disabled(!isReady)
+    }
+    CommandGroup(replacing: .appSettings) {
+      Group {
+        Button("Settings…") { app.showSettings() }.keyboardShortcut(",")
+      }
+      .disabled(!isReady)
     }
     CommandGroup(replacing: .saveItem) {
       Button(app.noteID == nil ? "Close" : "Close Tab") {
         if let id = app.noteID { app.closeTab(id) } else { app.window?.performClose(nil) }
       }
       .keyboardShortcut("w")
+      Divider()
+      Button("Export All Notes…") { app.export(notebook: nil) }.disabled(!isReady)
+      Button("Sync Now") { app.sync() }.disabled(app.storage?.sync.isConnected != true || app.storage?.sync.isRunning == true)
     }
     CommandGroup(replacing: .undoRedo) {
       Button("Undo") { NSApp.sendAction(#selector(NoteTextView.undo(_:)), to: nil, from: nil) }
@@ -142,37 +159,52 @@ private struct AppCommands: Commands {
     CommandGroup(after: .pasteboard) {
       Divider()
       Button("Edit Task") { app.editTaskAtPointer() }.keyboardShortcut("e")
+      Divider()
+      Group {
+        Button("Find in Note…") { app.findInNote() }.keyboardShortcut("f")
+        Button("Find and Replace…") { app.findInNote(replacing: true) }.keyboardShortcut("f", modifiers: [.command, .option])
+        Button("Find Next") { app.moveMatch(1) }.keyboardShortcut("g")
+        Button("Find Previous") { app.moveMatch(-1) }.keyboardShortcut("g", modifiers: [.command, .shift])
+      }
+      .disabled(app.noteID == nil || app.overlay != nil)
     }
     CommandGroup(before: .toolbar) {
-      Button("Search Everything") { app.present(.search) }.keyboardShortcut("k")
-      Divider()
-      ForEach(Array(Area.allCases.enumerated()), id: \.element) { index, area in
-        Button(area.title) { app.show(area) }.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+      Group {
+        Button("Search Everything") { app.present(.search) }.keyboardShortcut("k")
+        Divider()
+        ForEach(Array(Area.allCases.enumerated()), id: \.element) { index, area in
+          Button(area.title) { app.show(area) }.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+        }
+        Divider()
+        Button("Back") { if app.noteID != nil { app.goBack() } else { app.closeProject() } }
+          .keyboardShortcut("[").disabled(app.noteID == nil && app.projectID == nil)
+        Button(app.showsNoteList ? "Hide Note List" : "Show Note List") { app.showsNoteList.toggle() }
+          .keyboardShortcut("\\").disabled(app.noteID == nil)
+        Button(app.notePane == .info ? "Hide Note Info" : "Show Note Info") { app.toggle(.info) }
+          .keyboardShortcut("i", modifiers: [.command, .option]).disabled(app.noteID == nil)
+        Button(app.isFocusMode ? "Leave Focus Mode" : "Focus Mode") { app.isFocusMode.toggle() }
+          .keyboardShortcut(".").disabled(app.noteID == nil)
+        Divider()
       }
-      Divider()
-      Button("Back") { if app.noteID != nil { app.leaveNote() } else { app.closeProject() } }
-        .keyboardShortcut("[").disabled(app.noteID == nil && app.projectID == nil)
-      Button(app.showsNoteList ? "Hide Note List" : "Show Note List") { app.showsNoteList.toggle() }
-        .keyboardShortcut("\\").disabled(app.noteID == nil)
-      Divider()
+      .disabled(!isReady)
     }
     CommandMenu("Format") {
       Group {
-        Button("Bold") { app.note?.view.toggleBold(nil) }.keyboardShortcut("b")
-        Button("Italic") { app.note?.view.toggleItalic(nil) }.keyboardShortcut("i")
-        Button("Underline") { app.note?.view.toggleUnderline(nil) }.keyboardShortcut("u")
+        Button("Bold") { app.writingNote?.view.toggleBold(nil) }.keyboardShortcut("b")
+        Button("Italic") { app.writingNote?.view.toggleItalic(nil) }.keyboardShortcut("i")
+        Button("Underline") { app.writingNote?.view.toggleUnderline(nil) }.keyboardShortcut("u")
         Divider()
         ForEach(BlockFormat.allCases) { format in
-          Button(format.title) { app.note?.apply(format) }
+          Button(format.title) { app.writingNote?.apply(format) }
         }
       }
       .disabled(app.note == nil)
     }
     CommandMenu("Insert") {
-      if let note = app.note { InsertItems(note: note) } else { Text("Open a note first") }
+      if let note = app.writingNote { InsertItems(note: note) } else { Text("Open a note first") }
     }
     CommandMenu("Table") {
-      if let note = app.note, note.isInTable { TableItems(note: note) } else { Text("Click in a table first") }
+      if let note = app.writingNote, note.isInTable { TableItems(note: note) } else { Text("Click in a table first") }
     }
   }
 }

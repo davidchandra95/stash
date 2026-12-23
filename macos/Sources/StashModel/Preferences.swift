@@ -1,0 +1,65 @@
+import Foundation
+
+/// What the user chose in Settings. It belongs to this Mac and doesn't sync.
+public struct Preferences: Equatable, Sendable {
+  public enum Mode: String, CaseIterable, Sendable { case system, light, dark }
+  public enum Accent: String, CaseIterable, Sendable { case blue, violet, teal, coral, pink }
+  public enum NoteFont: Sendable { case sans, serif, mono }
+  public enum TextSize: Sendable { case small, medium, large }
+  public enum WritingWidth: Sendable { case narrow, normal, wide }
+  public enum LineSpacing: Sendable { case tight, normal, airy }
+
+  public var mode = Mode.system
+  public var accent = Accent.blue
+  /// Lower rows in the lists of tasks and notes.
+  public var isCompact = false
+  /// Starts with the note that was open last instead of Home.
+  public var startsWithLastNote = false
+  public var lastNoteID: String?
+  public var showsCounts = true
+  public var hasMotion = true
+
+  public var noteFont = NoteFont.sans
+  public var textSize = TextSize.medium
+  public var writingWidth = WritingWidth.normal
+  public var lineSpacing = LineSpacing.normal
+  public var usesMarkdownShortcuts = true
+  public var checksSpelling = true
+  public var alwaysShowsToolbar = false
+  public var isTypewriter = false
+
+  /// Where a new note goes when no notebook is open.
+  public var noteNotebookID: String?
+  public var noteStatus: NoteStatus?
+
+  public struct NewTasks: Equatable, Sendable {
+    public var priority = Priority.none
+    /// In minutes, for a task with a time but no end. Nil gives it no end.
+    public var length: Int?
+    public init() {}
+  }
+  public var newTasks = NewTasks()
+
+  public var reminders = ReminderDefaults()
+  /// When the list of reminders was last looked at.
+  public var remindersSeen: Date?
+
+  public struct Calendar: Equatable, Sendable {
+    /// 0 is Sunday, 1 is Monday.
+    public var firstWeekday = 1
+    /// In points.
+    public var hourHeight = 54
+    public var showsDone = true
+    public init() {}
+  }
+  public var calendar = Calendar()
+
+  public init() {}
+}
+
+/// Minutes before a task, for tasks without reminders of their own. Nil is no reminder.
+public struct ReminderDefaults: Equatable, Sendable {
+  public var timed: Int? = 0
+  public var allDay: Int? = 0
+  public init(timed: Int? = 0, allDay: Int? = 0) { (self.timed, self.allDay) = (timed, allDay) }
+}

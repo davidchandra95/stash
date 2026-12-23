@@ -109,6 +109,8 @@ Sync checks the remote library identity before uploading. A different library or
 
 ## Protocol
 
+Each accepted upload becomes the base for later edits on that device as soon as the server confirms it. Writing during a sync, or after one that broke off, therefore doesn't conflict with the device's own upload.
+
 The Go server provides `GET /healthz`, `POST /v1/login`, authenticated `GET /v1/info`, `POST /v1/push`, and `GET /v1/pull?after=N&target=M`.
 
 Push accepts one note or notebook operation with a stable operation ID, base revision, deletion state, and record data. Reusing an operation ID with different content fails. Entity changes, operation receipts, change-log entries, and the library cursor commit in one PostgreSQL transaction.
@@ -142,5 +144,7 @@ Protocol version 2 adds projects and tasks. Update clients before the server: an
 - Confirm public `GET /healthz` returns 200 and unauthenticated `GET /v1/info` returns 401.
 - Create two test devices against an isolated test library and verify upload, download, conflict handling, revocation, restart recovery, and a repeated no-op sync.
 - Build the packaged app and confirm the connection survives an app restart without making Sync automatic.
+
+For the native macOS app, run `macos/test-sync.sh`. It starts a PostgreSQL container, the Go server and an HTTPS proxy on this Mac, syncs two libraries with made-up notes, and removes everything again. It needs Docker with the `postgres:17-alpine` image. Its storage is a debug build that trusts only the test certificate and never uses the Keychain.
 
 The ignored Rust integration test `two_sqlite_clients_through_real_http_service` exercises two SQLite stores through a real Go service. `a_password_signs_in_through_real_http_service` covers password sign-in and takes `STASH_SYNC_TEST_LOGIN_FILE`, with the username on line 1 and the password on line 2. For the others, supply `STASH_SYNC_TEST_DEVICE_FILE`. Optionally set `STASH_SYNC_TEST_URL`, and run it only against an isolated test service. Never point it at a personal library.

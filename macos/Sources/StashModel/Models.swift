@@ -176,6 +176,10 @@ public struct TaskItem: Identifiable, Equatable, Codable, Sendable {
   public var sort: Double?
   /// Its place on its day once that day was put in order by hand.
   public var dayOrder: Int?
+  /// Minutes before the task. Nil is the usual ones from Settings, none at all is off.
+  public var reminders: [Int]?
+  /// When work on it starts, where that isn't the date shown here. Only the storage sets it.
+  public var workStart: Date?
 
   public init(id: String = newID(), title: String, created: Date = Date()) {
     (self.id, self.title, self.created) = (id, title, created)

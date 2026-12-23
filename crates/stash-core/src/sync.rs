@@ -384,6 +384,15 @@ impl Store {
             )?;
         }
         if let Some(e) = receipt.current {
+            // What was accepted is now what this device builds on. Otherwise an edit made before the
+            // download finishes would conflict with this device's own upload.
+            if !receipt.conflict {
+                tx.execute(
+                    "INSERT INTO sync_versions VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET revision=excluded.revision",
+                    params![e.kind, e.id, e.revision],
+                )
+                .map_err(db_err)?;
+            }
             tx.execute(
                 "INSERT INTO sync_inbox VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET record=excluded.record",
                 params![e.kind, e.id, serde_json::to_string(&e).map_err(db_err)?],

@@ -13,14 +13,14 @@ final class CalendarModel {
   }
   var view = CalendarView.week
   var date = Day.today
-  /// 0 is Sunday, 1 is Monday.
-  var firstWeekday = 1
-  var hourHeight: CGFloat = 54
-  var showsDone = true
+  var options = Preferences.Calendar() { didSet { if options != oldValue { onOptions(options) } } }
+  /// Keeps the options, wherever they were changed.
+  @ObservationIgnored var onOptions: (Preferences.Calendar) -> Void = { _ in }
   var slot: Slot?
   let drag = CalendarDrag()
 
   var days: [Day] { view.days(around: date, firstWeekday: firstWeekday) }
+  private var firstWeekday: Int { options.firstWeekday }
   func move(by amount: Int) { date = view.shifted(date, by: amount, firstWeekday: firstWeekday) }
   func openDay(_ day: Day) { (date, view) = (day, .day) }
   var title: String {

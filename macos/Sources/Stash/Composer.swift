@@ -30,28 +30,40 @@ final class Composer {
 
   @ObservationIgnored private let library: Library
   @ObservationIgnored private let defaults: Defaults
+  @ObservationIgnored private let newTasks: () -> Preferences.NewTasks
   @ObservationIgnored private let isEditing: Bool
+  /// The draft before anything was typed or chosen.
+  @ObservationIgnored private var blank: TaskDraft
   @ObservationIgnored private var position = 0
   /// Start of the `@`, `#` or `!!` whose list was closed.
   @ObservationIgnored private var closedList: Int?
 
-  init(_ library: Library, _ defaults: Defaults = .init()) {
-    (self.library, self.defaults, isEditing) = (library, defaults, false)
-    draft = Self.fresh(defaults)
+  init(_ library: Library, _ defaults: Defaults = .init(), newTasks: @escaping () -> Preferences.NewTasks = { .init() }) {
+    (self.library, self.defaults, self.newTasks, isEditing) = (library, defaults, newTasks, false)
+    blank = Self.fresh(defaults, newTasks())
+    draft = blank
   }
   /// To change a task.
   init(_ library: Library, editing task: TaskItem) {
-    (self.library, defaults, isEditing) = (library, .init(), true)
-    draft = TaskDraft(editing: task)
+    (self.library, defaults, newTasks, isEditing) = (library, .init(), { .init() }, true)
+    blank = TaskDraft(editing: task)
+    draft = blank
     showsDetails = !task.details.isEmpty
   }
-  private static func fresh(_ defaults: Defaults) -> TaskDraft {
-    var draft = TaskDraft(due: defaults.isToday ? .today : nil, priority: defaults.priority, projectID: defaults.projectID)
-    if let schedule = defaults.schedule { draft.setSchedule(Schedule(schedule.day, schedule.time)) }
+  private static func fresh(_ defaults: Defaults, _ usual: Preferences.NewTasks) -> TaskDraft {
+    let priority = defaults.priority == .none ? usual.priority : defaults.priority
+    var draft = TaskDraft(due: defaults.isToday ? .today : nil, priority: priority, length: usual.length, projectID: defaults.projectID)
+    if let (day, time) = defaults.schedule { draft.setSchedule(Schedule(day, time, to: time?.adding(minutes: usual.length))) }
     return draft
   }
+  private func startOver() {
+    blank = Self.fresh(defaults, newTasks())
+    draft = blank
+  }
+  /// Takes on what was changed in Settings, unless something was typed already.
+  func refresh() { if isUntouched { startOver() } }
   func reset() {
-    draft = Self.fresh(defaults)
+    startOver()
     (showsDetails, detailsFocus, suggestions, highlighted, closedList, position) = (false, 0, [], 0, nil, 0)
   }
 
@@ -61,7 +73,7 @@ final class Composer {
       // The field may have been open since yesterday.
       if !isEditing, draft.isEmpty, draft.today != .today {
         let project = draft.projectID, details = draft.details
-        draft = Self.fresh(defaults)
+        startOver()
         (draft.projectID, draft.details) = (project, details)
       }
       draft.setText(newValue)
@@ -84,6 +96,7 @@ final class Composer {
     focusEnd()
   }
   func setTag(_ tag: String, _ isOn: Bool) { draft.setTag(tag, isOn) }
+  func setReminders(_ reminders: [Int]?) { draft.reminders = reminders }
   func removeTags() {
     for tag in draft.tags { draft.setTag(tag, false) }
     focusEnd()
@@ -100,7 +113,7 @@ final class Composer {
     cursorMoved(NSRange(location: cursor!, length: 0))
   }
   /// Nothing was typed or chosen yet.
-  var isUntouched: Bool { !isEditing && !showsDetails && draft == Self.fresh(defaults) }
+  var isUntouched: Bool { !isEditing && !showsDetails && draft == blank }
   func leave() { cursor = InputField.leave }
   func focusEnd() { cursor = (draft.text as NSString).length }
 
@@ -275,7 +288,9 @@ struct ComposerChips: View {
   @State private var showsMenu = false
   @State private var showsDate = false
   @State private var showsTags = false
+  @State private var showsReminders = false
   @State private var page = SchedulePicker.Page.calendar
+  @Environment(ReminderCenter.self) private var center: ReminderCenter?
 
   var body: some View {
     let draft = composer.draft
@@ -332,6 +347,17 @@ struct ComposerChips: View {
         .popover(isPresented: $showsTags, arrowEdge: .bottom) { TagPicker(library: library, tags: draft.tags, set: composer.setTag) }
         .onChange(of: showsTags) { if !showsTags { composer.focusEnd() } }
       }
+      if draft.due != nil, draft.reminders != nil || showsReminders {
+        let task = draft.task(), minutes = task.reminderMinutes(center?.defaults ?? .init())
+        ChipFrame(clear: draft.reminders == nil ? nil : ("Use the usual reminder", { composer.setReminders(nil) })) {
+          Button { showsReminders = true } label: {
+            Chip(title: Reminders.summary(minutes, isTimed: task.isTimed), symbol: minutes.isEmpty ? "bell.slash" : "bell", isClearable: draft.reminders != nil)
+          }
+          .buttonStyle(.plain)
+        }
+        .popover(isPresented: $showsReminders, arrowEdge: .bottom) { ReminderPicker(task: task) { composer.setReminders($0) } }
+        .onChange(of: showsReminders) { if !showsReminders { composer.focusEnd() } }
+      }
     }
     .lineLimit(1)
     .focusable(false)
@@ -346,6 +372,8 @@ struct ComposerChips: View {
         page = .repeats
         showsDate = true
       }
+      // Reminders count back from a date.
+      if composer.draft.due != nil { item("Reminders", "bell", nil) { showsReminders = true } }
     }
     .padding(6)
     .frame(width: 210)
@@ -543,7 +571,7 @@ struct AddTaskField: View {
 
   init(_ app: AppModel, _ placeholder: String, _ defaults: Composer.Defaults = .init()) {
     (self.app, self.placeholder) = (app, placeholder)
-    _composer = State(initialValue: Composer(app.library, defaults))
+    _composer = State(initialValue: app.composer(defaults))
   }
   var body: some View {
     ComposerBox(
@@ -554,6 +582,7 @@ struct AddTaskField: View {
     }
     .background { ComposerFrame(isOpen: isOpen) }
     .zIndex(1)
+    .onChange(of: app.preferences.newTasks) { composer.refresh() }
   }
   /// Stays open for the next task.
   private func submit() {

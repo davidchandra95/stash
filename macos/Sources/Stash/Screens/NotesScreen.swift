@@ -16,6 +16,12 @@ struct NotesScreen: View {
         HStack(spacing: 10) {
           PageTitle("Notes")
           Spacer()
+          if case .notebook(let id) = app.scope, let notebook = app.library.notebook(id) {
+            Menu { NotebookActions(app: app, notebook: notebook) } label: {
+              Image(systemName: "ellipsis").font(.system(size: 15, weight: .medium)).frame(width: 36, height: 36).contentShape(.rect)
+            }
+            .quietMenu().help("More for “\(notebook.name)”").accessibilityLabel("More for \(notebook.name)")
+          }
           Menu {
             Picker("Sort", selection: $app.noteSort) { ForEach(NoteSort.allCases) { Text($0.label).tag($0) } }
               .pickerStyle(.inline).labelsHidden()
@@ -99,9 +105,7 @@ private struct NotebookStrip: View {
         tile("Quick Access", .quickAccess) { symbol("bookmark.fill", Color.ink, Color.fill) }
         ForEach(app.library.children(of: nil)) { notebook in
           tile(notebook.name, .notebook(notebook.id)) { Thumbnail(tint: notebook.tint, seed: notebook.id, size: 52) }
-            .contextMenu {
-              Button("New Notebook in “\(notebook.name)”…") { app.newNotebook(in: notebook.id) }
-            }
+            .contextMenu { NotebookActions(app: app, notebook: notebook) }
         }
         Button { app.newNotebook() } label: {
           label("New", isOn: false) {
@@ -122,7 +126,7 @@ private struct NotebookStrip: View {
       if !children.isEmpty {
         HStack(spacing: 8) {
           pill("All of \(root.name)", root.id)
-          ForEach(children) { pill($0.name, $0.id) }
+          ForEach(children) { child in pill(child.name, child.id).contextMenu { NotebookActions(app: app, notebook: child) } }
         }
         .padding(.top, 14)
       }
@@ -242,16 +246,16 @@ struct NoteRow: View {
   let app: AppModel
   let note: Note
   var body: some View {
-    let notebook = app.library.notebook(of: note)
+    let notebook = app.library.notebook(of: note), isCompact = app.preferences.isCompact
     Button { app.openOrRestore(note) } label: {
       HStack(spacing: 14) {
-        Thumbnail(tint: notebook?.tint ?? .grey, seed: note.id, size: 44)
+        Thumbnail(tint: notebook?.tint ?? .grey, seed: note.id, size: isCompact ? 28 : 44)
         VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 6) {
             Text(note.displayTitle).font(.system(size: 16, weight: .semibold)).lineLimit(1)
             if note.isPinned { Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(Color.secondaryInk).accessibilityLabel("Pinned") }
           }
-          Text(note.text.isEmpty ? "No text yet" : note.text).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).lineLimit(1)
+          if !isCompact { Text(note.text.isEmpty ? "No text yet" : note.text).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).lineLimit(1) }
         }
         Spacer(minLength: 12)
         if let status = note.status { Badge(title: status.label, tint: status.tint) }
@@ -260,7 +264,7 @@ struct NoteRow: View {
           .frame(width: 88, alignment: .trailing)
       }
       .padding(.horizontal, 10)
-      .frame(height: 64)
+      .frame(height: isCompact ? 40 : 64)
     }
     .buttonStyle(RowButtonStyle(radius: 12))
     .padding(.horizontal, -10)
@@ -270,7 +274,12 @@ struct NoteRow: View {
 
 extension AppModel {
   /// A note in the trash has to come back before it can be edited.
-  func openOrRestore(_ note: Note) { note.isTrashed ? restoreNote(note.id) : open(note.id) }
+  func openOrRestore(_ note: Note) { note.isTrashed ? restoreNote(note.id) : openByClick(note) }
+  /// With the Command key in a new tab, with Option next to the open note.
+  func openByClick(_ note: Note) {
+    let keys = NSEvent.modifierFlags
+    if keys.contains(.option), noteID != nil { openBeside(note.id) } else { open(note.id, inNewTab: keys.contains(.command)) }
+  }
 }
 
 /// What can be done with a note, in its context menu and the More menu.
@@ -285,6 +294,7 @@ struct NoteItems: View {
       if !isOpen {
         Button("Open") { app.open(note.id) }
         Button("Open in New Tab") { app.open(note.id, inNewTab: true) }
+        if app.noteID != nil, app.noteID != note.id { Button("Open Beside") { app.openBeside(note.id) } }
         Divider()
       }
       Button(note.isPinned ? "Unpin" : "Pin") { app.library.updateNote(note.id) { $0.isPinned.toggle() } }
@@ -294,8 +304,38 @@ struct NoteItems: View {
       Menu("Status") { StatusItems(app: app, note: note) }
       Menu("Move to") { NotebookItems(app: app, note: note) }
       Divider()
+      if isOpen {
+        Button("Find in Note…") { app.note?.find() }
+        if app.storage != nil { Button("Version History") { app.notePane = .history } }
+        Menu("Open a Note Beside") {
+          ForEach(app.library.recentNotes.filter { $0.id != note.id }.prefix(12)) { other in
+            Button(other.displayTitle) { app.openBeside(other.id) }
+          }
+        }
+      }
+      Button("Copy Link") { app.copyLink(to: note.id) }
+      Button("Duplicate") { app.duplicate(note.id) }
+      Menu("Export as") {
+        Button("Markdown…") { app.export(note.id, asHTML: false) }
+        Button("HTML…") { app.export(note.id, asHTML: true) }
+      }
+      Divider()
       Button("Move to Trash", role: .destructive) { app.trashNote(note.id) }
     }
+  }
+}
+/// What can be done with a notebook.
+struct NotebookActions: View {
+  let app: AppModel
+  let notebook: Notebook
+  var body: some View {
+    Button("New Note Here") { app.newNote(in: notebook.id) }
+    Button("New Notebook in “\(notebook.name)”…") { app.newNotebook(in: notebook.id) }
+    Divider()
+    Button("Rename or Recolor…") { app.editNotebook(notebook.id) }
+    Button("Export…") { app.export(notebook: notebook) }
+    Divider()
+    Button("Delete…", role: .destructive) { app.askToDeleteNotebook(notebook.id) }
   }
 }
 struct StatusItems: View {

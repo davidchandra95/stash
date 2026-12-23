@@ -41,20 +41,45 @@ final class OpenNote: Identifiable {
   private(set) var isInTable = false
   private(set) var error: String?
   @ObservationIgnored var focusesTitle = false
+  /// Whether typing goes here as soon as the note is on screen.
+  @ObservationIgnored var takesFocus = true
 
   /// Called once typing pauses. Lists and counts wait for this, so they never slow typing down.
   @ObservationIgnored var onSettle: ((OpenNote) -> Void)?
   /// Called on every change, so that saving doesn't have to wait for a pause.
   @ObservationIgnored var onEdit: (() -> Void)?
   @ObservationIgnored private var settling: Task<Void, Never>?
-  @ObservationIgnored private var settledDoc: Node
+  /// The note when typing last paused, for what is shown about it elsewhere.
+  private(set) var settledDoc: Node
+  /// True while typing, and for a moment after. The toolbar steps back meanwhile.
+  private(set) var isTyping = false
+  @ObservationIgnored private var typedDoc: Node
+  @ObservationIgnored private var typing: Task<Void, Never>?
   static let pause = Duration.milliseconds(600)
 
-  init(id: String, title: String, doc: Node) throws {
+  /// Set while something is looked for in the note.
+  private(set) var finder: Finder?
+  // Links to other notes, see LinkPicker.swift.
+  @ObservationIgnored var linkOptions: ((String) -> [LinkPicker.Option])?
+  /// Makes a note to link to and returns its ID.
+  @ObservationIgnored var createLinked: ((String) -> String)?
+  @ObservationIgnored var picker: LinkPicker?
+  @ObservationIgnored var linkList: NSHostingView<LinkList>?
+  @ObservationIgnored var dismissedLink: Int?
+
+  convenience init(id: String, title: String, doc: Node) throws { self.init(id: id, title: title, try NoteEditor(doc)) }
+  /// The same note in the look that was chosen since. It keeps its undo steps.
+  convenience init(again old: OpenNote) {
+    self.init(id: old.id, title: old.title, old.view.editor)
+    takePlace(of: old)
+    refresh()
+  }
+  private init(id: String, title: String, _ editor: NoteEditor) {
     self.id = id
     self.title = title
-    view = NoteTextView(try NoteEditor(doc))
-    settledDoc = view.editor.state.doc
+    view = NoteTextView(editor)
+    settledDoc = editor.state.doc
+    typedDoc = editor.state.doc
     scroll.hasVerticalScroller = true
     scroll.backgroundColor = Theme.background
     scroll.automaticallyAdjustsContentInsets = false
@@ -129,6 +154,61 @@ final class OpenNote: Identifiable {
     view.focus()
   }
   func dismissError() { error = nil }
+  func jump(to heading: Node.Heading) {
+    // The headings are from the last pause, so look where this one is now.
+    let now = doc.outline, same = now.filter { $0.title == heading.title }
+    guard let place = same.min(by: { abs($0.position - heading.position) < abs($1.position - heading.position) }) else { return }
+    view.reveal(place.position, atTop: true)
+    view.editor.placeCursor(near: place.position)
+    view.focus()
+    view.reveal(place.position, atTop: true)
+  }
+  /// An edit like any other, which can be undone.
+  func replace(title: String, content: Node) throws {
+    view.editor.closeUndoGroup()
+    try view.editor.perform { try $0.replaceAll(with: content) }
+    view.editor.closeUndoGroup()
+    view.setTitle(title)
+  }
+  func find(replacing: Bool = false) {
+    let selected = view.editor.state.selection
+    if finder == nil { finder = Finder(view) }
+    guard let finder else { return }
+    if replacing { finder.replaces = true }
+    // A few selected words are what to look for.
+    if !selected.isEmpty, selected.kind == .text, selected.start.parent === selected.end.parent, selected.to - selected.from <= 100 {
+      let text = selected.start.parent.textContent as NSString, start = selected.start.parentOffset
+      if selected.start.parent.content.children.allSatisfy(\.isText) {
+        finder.query = text.substring(with: NSRange(location: start, length: selected.to - selected.from))
+      }
+    }
+    finder.focus()
+  }
+  func endFind() {
+    finder?.end()
+    finder = nil
+    view.focus()
+  }
+  /// Continues where another version of the same note was.
+  func takePlace(of old: OpenNote) {
+    let responder = old.view.window?.firstResponder as? NSView
+    takesFocus = responder?.isDescendant(of: old.view) == true
+    if view.editor !== old.view.editor { view.editor.placeCursor(near: old.view.editor.state.selection.head) }
+    let place = old.scroll.contentView.bounds.origin
+    old.closeLinks()
+    if let finder = old.finder {
+      find(replacing: finder.replaces)
+      self.finder?.replacement = finder.replacement
+      self.finder?.query = finder.query
+    }
+    // The text has its height once it is laid out in the window.
+    DispatchQueue.main.async { [scroll, view] in
+      scroll.layoutSubtreeIfNeeded()
+      if let manager = view.textLayoutManager { manager.ensureLayout(for: manager.documentRange) }
+      view.scroll(place)
+      scroll.reflectScrolledClipView(scroll.contentView)
+    }
+  }
 
   // MARK: Settling
 
@@ -152,6 +232,12 @@ final class OpenNote: Identifiable {
     onSettle?(self)
   }
 
+  /// Forgets what isn't handed over, because another version takes its place.
+  func discard() {
+    settling?.cancel()
+    settling = nil
+  }
+
   private func refresh() {
     let edit = view.editor.state.transaction
     var active = Set<BlockFormat>()
@@ -164,5 +250,18 @@ final class OpenNote: Identifiable {
     if canUndo != view.editor.canUndo { canUndo = view.editor.canUndo }
     if canRedo != view.editor.canRedo { canRedo = view.editor.canRedo }
     if doc !== settledDoc { changed() }
+    updateLinks(typed: doc !== typedDoc)
+    if doc !== typedDoc {
+      typedDoc = doc
+      typed()
+    }
+  }
+  private func typed() {
+    if !isTyping { isTyping = true }
+    typing?.cancel()
+    typing = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(1.2))
+      if !Task.isCancelled { self?.isTyping = false }
+    }
   }
 }

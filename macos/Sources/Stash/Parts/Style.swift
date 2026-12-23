@@ -18,7 +18,8 @@ extension Color {
   static let raisedLine = Color(nsColor: .adaptive(0xdcdce0, 0x3a3a40))
   /// The chosen one of some tabs.
   static let thumb = Color(nsColor: .adaptive(0xffffff, 0x404046))
-  static let accent = Color(nsColor: Theme.accent)
+  /// Read while drawing a view, so that it follows the setting.
+  static var accent: Color { Color(nsColor: Theme.accent) }
   static let late = Color(nsColor: .adaptive(0xc32414, 0xff8f7d))
 
   init(hex: UInt32) {
@@ -226,6 +227,23 @@ struct IconButton: View {
   }
 }
 
+/// On is black, as everything chosen. The label is only read out.
+struct SwitchStyle: ToggleStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    Button { configuration.isOn.toggle() } label: {
+      Capsule().fill(configuration.isOn ? Color.ink : Color(nsColor: .adaptive(0xc9c9cf, 0x46464d)))
+        .frame(width: 42, height: 26)
+        .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+          Circle().fill(configuration.isOn ? Color.paper : .white).shadow(color: .black.opacity(0.25), radius: 1, y: 1).padding(3)
+        }
+        .contentShape(.capsule)
+    }
+    .buttonStyle(.plain)
+    .animation(.easeOut(duration: 0.14), value: configuration.isOn)
+    .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+  }
+}
+
 /// A menu whose label looks like the buttons around it.
 extension View {
   func quietMenu() -> some View {
@@ -257,6 +275,11 @@ struct Flow: Layout {
   }
 }
 
+extension EnvironmentValues {
+  /// Whether headings and tabs say how much is in them.
+  @Entry var showsCounts = true
+}
+
 struct PageTitle: View {
   let title: String
   init(_ title: String) { self.title = title }
@@ -267,10 +290,11 @@ struct PageTitle: View {
 struct SectionHeading: View {
   let title: String
   var count: Int?
+  @Environment(\.showsCounts) private var showsCounts
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 9) {
       Text(title).font(.system(size: 19, weight: .bold))
-      if let count { Text("\(count)").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit() }
+      if showsCounts, let count { Text("\(count)").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit() }
     }
     .accessibilityElement(children: .combine)
     .accessibilityAddTraits(.isHeader)

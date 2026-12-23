@@ -4,12 +4,21 @@ import SwiftUI
 
 /// The page of a note with its floating toolbar.
 struct NoteScreen: View {
+  let app: AppModel
   let note: OpenNote
+  /// Otherwise the toolbar fades while typing.
+  private var keepsToolbar: Bool { app.preferences.alwaysShowsToolbar }
+  @State private var isAtToolbar = false
 
   var body: some View {
     NoteScrollView(note: note)
-      .id(note.id)
-      .overlay(alignment: .bottom) { Dock(note: note).padding(.bottom, 22) }
+      .id(ObjectIdentifier(note))
+      .overlay(alignment: .bottom) {
+        Dock(note: note).padding(.bottom, 22)
+          .opacity(note.isTyping && !keepsToolbar && !isAtToolbar ? 0.14 : 1)
+          .animation(.easeOut(duration: 0.3), value: note.isTyping)
+          .onHover { isAtToolbar = $0 }
+      }
       .overlay(alignment: .top) {
         if let error = note.error {
           HStack(spacing: 12) {
@@ -20,6 +29,9 @@ struct NoteScreen: View {
           .background(Color.fill, in: .capsule)
           .padding(.top, 14)
         }
+      }
+      .overlay(alignment: .topTrailing) {
+        if let finder = note.finder { FindBar(app: app, note: note, finder: finder).padding(.top, 10).padding(.horizontal, 18) }
       }
       .background(Color.paper)
   }
@@ -84,6 +96,7 @@ struct InsertItems: View {
     Button("Table", systemImage: "tablecells") { note.insertTable() }
     Button("Image…", systemImage: "photo") { note.chooseImages() }
     Button("Divider", systemImage: "minus") { note.insertDivider() }
+    Button("Link to a Note…", systemImage: "link") { note.startLink() }
   }
 }
 
@@ -136,7 +149,10 @@ private struct NoteScrollView: NSViewRepresentable {
 
   /// The note keeps its own scroll view, so switching tabs keeps its place.
   func makeNSView(context: Context) -> NSScrollView {
-    DispatchQueue.main.async { note.focus() }
+    DispatchQueue.main.async {
+      if note.takesFocus { note.focus() }
+      note.takesFocus = true
+    }
     return note.scroll
   }
   func updateNSView(_ view: NSScrollView, context: Context) {}

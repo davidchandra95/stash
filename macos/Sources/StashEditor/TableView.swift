@@ -44,6 +44,9 @@ final class TableAttachment: NSTextAttachment {
     return CGRect(x: 0, y: 0, width: width, height: view.contentHeight)
   }
 
+  /// The table's view, if it was made already.
+  var loadedView: TableView? { isLoaded ? view : nil }
+
   func place(in owner: NSView, _ rect: NSRect) {
     if scroller.superview !== owner { owner.addSubview(scroller) }
     if scroller.frame != rect { scroller.frame = rect }
@@ -360,7 +363,7 @@ final class CellTextView: BlockTextView {
   init(_ table: TableView, _ node: Node, _ style: CellStyle, offset: Int) {
     self.table = table
     self.offset = offset
-    super.init(table.root.editor, Projection(node, cell: style))
+    super.init(table.root.editor, Projection(node, cell: style, titles: table.root.referenceTitle))
     drawsBackground = false
     isVerticallyResizable = false
     textContainerInset = Self.padding
@@ -387,6 +390,7 @@ final class CellTextView: BlockTextView {
   // MARK: Keys
 
   override func doCommand(by selector: Selector) {
+    if root.onKey?(selector) == true { return }
     let edges: [Selector: (vertical: Bool, direction: Int, extends: Bool)] = [
       #selector(moveLeft(_:)): (false, -1, false), #selector(moveRight(_:)): (false, 1, false),
       #selector(moveUp(_:)): (true, -1, false), #selector(moveDown(_:)): (true, 1, false),
