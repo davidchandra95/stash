@@ -53,6 +53,8 @@ extension Tint {
   var waves: [Color] { hexes[1...3].map { Color(hex: $0) } }
   var coverInk: Color { Color(hex: hexes[4]) }
 
+  /// A habit on Home, still to do and done.
+  var softDot: Color { Color(light: Color.white.mix(with: cover, by: 0.4), dark: Color(hex: 0x141416).mix(with: waves[1], by: 0.45)) }
   func badgeFill(_ scheme: ColorScheme) -> Color {
     scheme == .dark
       ? Color(hex: 0x141416).mix(with: Color(hex: hexes[2]), by: 0.52)

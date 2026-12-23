@@ -205,13 +205,17 @@ extension String {
 
 struct StreakLabel: View {
   let stats: HabitStats
+  /// Only the number, for a narrow column.
+  var isPlain = false
   var body: some View {
     if stats.current > 0 {
-      HStack(spacing: 5) {
-        Icon("flame", size: 15).foregroundStyle(Tint.coral.waves[0])
-        Text(HabitStats.label(stats.current, stats.unit)).font(.system(size: 14, weight: .semibold)).monospacedDigit()
+      HStack(spacing: isPlain ? 3 : 5) {
+        Icon("flame", size: 15).foregroundStyle(isPlain ? Color.secondaryInk : Tint.coral.waves[0])
+        Text(isPlain ? "\(stats.current)" : HabitStats.label(stats.current, stats.unit))
+          .font(.system(size: 14, weight: isPlain ? .regular : .semibold)).monospacedDigit().foregroundStyle(isPlain ? Color.secondaryInk : .ink)
       }
       .fixedSize()
+      .help("Streak: \(HabitStats.label(stats.current, stats.unit))")
       .accessibilityElement(children: .ignore)
       .accessibilityLabel("Streak: \(HabitStats.label(stats.current, stats.unit))")
     }
@@ -225,6 +229,8 @@ struct HabitDay: View {
   let day: Day
   /// In a month the day shows its number.
   var showsNumber = false
+  /// The small dot in the list on Home.
+  var isSmall = false
   var isSelected = false
   var choose: () -> Void = {}
 
@@ -239,7 +245,10 @@ struct HabitDay: View {
       Hoverable { isHovered in
         let isLit = isHovered && canChange
         ZStack {
-          if checkIn.isDone {
+          if isSmall {
+            Circle().fill(checkIn.isDone ? habit.tint.waves[1] : habit.tint.softDot)
+            if checkIn.isDone || isLit { Icon("check", size: 13, stroke: 4).foregroundStyle(checkIn.isDone ? Color.white : .secondaryInk) }
+          } else if checkIn.isDone {
             Circle().fill(habit.tint.waves[0].opacity(isLit ? 0.8 : 1))
           } else if canChange && (isDue || isLit) {
             // Darker than the row when that is lit up.
@@ -249,16 +258,18 @@ struct HabitDay: View {
           if showsNumber {
             Text("\(day.day)").font(.system(size: 13, weight: checkIn.isDone || isToday ? .bold : .medium)).monospacedDigit()
               .foregroundStyle(checkIn.isDone ? habit.tint.coverInk : canChange && isDue ? Color.ink : .secondaryInk.opacity(canChange ? 1 : 0.55))
+          } else if isSmall {
+            EmptyView()
           } else if checkIn.isDone || isLit {
             Icon("check", size: 15, stroke: 3).foregroundStyle(checkIn.isDone ? habit.tint.coverInk : .secondaryInk)
           } else if canChange && !isDue {
             Circle().fill(Color.secondaryInk.opacity(0.45)).frame(width: 5, height: 5)
           }
         }
-        .frame(width: 30, height: 30)
+        .frame(width: isSmall ? 22 : 30, height: isSmall ? 22 : 30)
         .overlay { if isSelected { Circle().strokeBorder(Color.ink, lineWidth: 2).padding(-4) } }
         .overlay(alignment: .bottomTrailing) {
-          if checkIn.hasNote { Circle().fill(Color.ink).frame(width: 8, height: 8).overlay(Circle().strokeBorder(Color.paper, lineWidth: 1)) }
+          if checkIn.hasNote, !isSmall { Circle().fill(Color.ink).frame(width: 8, height: 8).overlay(Circle().strokeBorder(Color.paper, lineWidth: 1)) }
         }
         .frame(maxWidth: .infinity, minHeight: 38)
         .contentShape(.rect)
@@ -533,17 +544,18 @@ struct TodaysHabits: View {
         }
         .padding(.bottom, 8)
         ForEach(habits) { habit in
-          HStack(spacing: 7) {
-            HabitDay(app: app, habit: habit, day: app.today).frame(width: 30).padding(.leading, -5)
+          HStack(spacing: 12) {
+            HabitDay(app: app, habit: habit, day: app.today, isSmall: true).frame(width: 22)
             Button { app.openHabit(habit.id) } label: {
               Text(habit.name).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
+                .frame(maxWidth: .infinity, minHeight: app.preferences.isCompact ? 38 : 48, alignment: .leading).contentShape(.rect)
             }
             .buttonStyle(.plain)
-            StreakLabel(stats: HabitStats(habit, app.library.checkIns[habit.id] ?? [:], today: app.today))
+            StreakLabel(stats: HabitStats(habit, app.library.checkIns[habit.id] ?? [:], today: app.today), isPlain: true)
           }
           .padding(.trailing, 8)
           .contextMenu { HabitItems(app: app, habit: habit) }
+          Divider().overlay(Color.line)
         }
       }
     }

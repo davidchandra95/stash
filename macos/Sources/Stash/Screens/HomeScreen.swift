@@ -49,7 +49,7 @@ struct HomeScreen: View {
       .padding(.bottom, 14)
       if let first = notes.first {
         LeadCover(app: app, note: first).padding(.bottom, 10)
-        ForEach(notes.dropFirst()) { NoteRow(app: app, note: $0) }
+        ForEach(notes.dropFirst()) { NoteRow(app: app, note: $0, isPlain: true) }
       } else {
         EmptyMessage(title: "No notes yet", message: "Write your first one above.")
       }
@@ -77,7 +77,10 @@ struct HomeScreen: View {
       .frame(minHeight: 32)
       .padding(.bottom, 14)
       AddTaskField(app, "Add something for today", .init(isToday: true)).zIndex(1).padding(.bottom, 6)
-      ForEach(tasks) { TaskRow(app: app, task: $0, isCompact: true) }
+      ForEach(tasks) { task in
+        TaskRow(app: app, task: task, isCompact: true)
+        Divider().overlay(Color.line)
+      }
       if tasks.isEmpty {
         Text("Nothing planned. Enjoy it.").font(.system(size: 15)).foregroundStyle(Color.secondaryInk).padding(.vertical, 14)
       }

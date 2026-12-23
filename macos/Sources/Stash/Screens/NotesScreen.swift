@@ -263,11 +263,13 @@ struct NoteCard: View {
 struct NoteRow: View {
   let app: AppModel
   let note: Note
+  /// Without the status and time, as on Home.
+  var isPlain = false
   var body: some View {
     let notebook = app.library.notebook(of: note), isCompact = app.preferences.isCompact
     Button { app.openOrRestore(note) } label: {
       HStack(spacing: 14) {
-        Thumbnail(tint: notebook?.tint ?? .grey, seed: note.id, size: isCompact ? 28 : 44)
+        Thumbnail(tint: notebook?.tint ?? .grey, seed: note.id, size: isCompact ? 28 : isPlain ? 52 : 44)
         VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 6) {
             Text(note.displayTitle).font(.system(size: 16, weight: .semibold)).lineLimit(1)
@@ -276,13 +278,15 @@ struct NoteRow: View {
           if !isCompact { Text(note.text.isEmpty ? "No text yet" : note.text).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).lineLimit(1) }
         }
         Spacer(minLength: 12)
-        if let status = note.status { Badge(title: status.label, tint: status.tint) }
+        if let status = note.status, !isPlain { Badge(title: status.label, tint: status.tint) }
         if let notebook { Badge(title: notebook.name, tint: notebook.tint) }
-        Text(note.updated.ago()).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit()
-          .frame(width: 88, alignment: .trailing)
+        if !isPlain {
+          Text(note.updated.ago()).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit()
+            .frame(width: 88, alignment: .trailing)
+        }
       }
       .padding(.horizontal, 10)
-      .frame(height: isCompact ? 40 : 64)
+      .frame(height: isCompact ? 40 : isPlain ? 70 : 64)
     }
     .buttonStyle(RowButtonStyle(radius: 12))
     .padding(.horizontal, -10)
