@@ -41,6 +41,8 @@ final class OpenNote: Identifiable {
   private(set) var isInTable = false
   private(set) var error: String?
   @ObservationIgnored var focusesTitle = false
+  /// Whether typing goes here as soon as the note is on screen.
+  @ObservationIgnored var takesFocus = true
 
   /// Called once typing pauses. Lists and counts wait for this, so they never slow typing down.
   @ObservationIgnored var onSettle: ((OpenNote) -> Void)?
@@ -129,6 +131,20 @@ final class OpenNote: Identifiable {
     view.focus()
   }
   func dismissError() { error = nil }
+  /// Continues where another version of the same note was.
+  func takePlace(of old: OpenNote) {
+    let responder = old.view.window?.firstResponder as? NSView
+    takesFocus = responder?.isDescendant(of: old.view) == true
+    view.editor.placeCursor(near: old.view.editor.state.selection.head)
+    let place = old.scroll.contentView.bounds.origin
+    // The text has its height once it is laid out in the window.
+    DispatchQueue.main.async { [scroll, view] in
+      scroll.layoutSubtreeIfNeeded()
+      if let manager = view.textLayoutManager { manager.ensureLayout(for: manager.documentRange) }
+      view.scroll(place)
+      scroll.reflectScrolledClipView(scroll.contentView)
+    }
+  }
 
   // MARK: Settling
 
@@ -150,6 +166,12 @@ final class OpenNote: Identifiable {
     settling = nil
     settledDoc = doc
     onSettle?(self)
+  }
+
+  /// Forgets what isn't handed over, because another version takes its place.
+  func discard() {
+    settling?.cancel()
+    settling = nil
   }
 
   private func refresh() {

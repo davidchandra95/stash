@@ -2,16 +2,33 @@
 //! shape of the Tauri commands, so both apps rely on the same tested format. See include/stash.h.
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
-use stash_core::{credentials::SystemCredentials, service::Service, Result, SaveNote, Store};
+use stash_core::{credentials::CredentialStore, service::Service, Result, SaveNote, Store};
 use std::{
     ffi::{c_char, CStr},
     panic::{catch_unwind, AssertUnwindSafe},
+    path::Path,
     sync::Arc,
 };
 
 #[derive(Deserialize)]
 struct Id {
     id: String,
+}
+
+#[derive(Deserialize)]
+struct SignIn {
+    url: String,
+    username: String,
+    password: String,
+}
+#[derive(Deserialize)]
+struct DeviceToken {
+    url: String,
+    token: String,
+}
+#[derive(Deserialize)]
+struct Transferred {
+    protocol: i64,
 }
 
 fn call(service: &Service, name: &str, input: &[u8]) -> Result<Value> {
@@ -70,6 +87,20 @@ fn call(service: &Service, name: &str, input: &[u8]) -> Result<Value> {
             service.build_search_index();
             Ok(Value::Bool(true))
         }
+        "sync_status" => reply(service.access(|s| s.sync_status())?),
+        "sign_in_sync" => {
+            let input: SignIn = read(input)?;
+            reply(service.sign_in_sync(&input.url, &input.username, &input.password)?)
+        }
+        "configure_sync" => {
+            let input: DeviceToken = read(input)?;
+            reply(service.configure_sync(&input.url, &input.token)?)
+        }
+        "transfer_changes" => Ok(json!({ "protocol": service.transfer_changes()? })),
+        "apply_changes" => {
+            let input: Transferred = read(input)?;
+            reply(service.apply_changes(input.protocol)?)
+        }
         _ => Err(format!("Unknown storage call: {name}")),
     }
 }
@@ -86,6 +117,24 @@ fn check_unlinked(store: &mut Store, input: &SaveNote) -> Result<()> {
     Ok(())
 }
 
+#[cfg(not(feature = "sync-test"))]
+fn credentials(_folder: &Path) -> Arc<dyn CredentialStore> {
+    Arc::new(stash_core::credentials::SystemCredentials)
+}
+#[cfg(feature = "sync-test")]
+fn credentials(folder: &Path) -> Arc<dyn CredentialStore> {
+    struct TokenFile(std::path::PathBuf);
+    impl CredentialStore for TokenFile {
+        fn save(&self, _device: &str, token: &str) -> Result<()> {
+            std::fs::write(&self.0, token).map_err(|e| e.to_string())
+        }
+        fn load(&self, _device: &str) -> Result<String> {
+            std::fs::read_to_string(&self.0).map_err(|e| e.to_string())
+        }
+    }
+    Arc::new(TokenFile(folder.join("test-token")))
+}
+
 /// # Safety
 /// `folder` is a C string.
 #[no_mangle]
@@ -93,9 +142,10 @@ pub unsafe extern "C" fn stash_open(folder: *const c_char) -> *mut Service {
     let Ok(folder) = CStr::from_ptr(folder).to_str() else {
         return std::ptr::null_mut();
     };
+    let folder = Path::new(folder);
     Box::into_raw(Box::new(Service::with_credentials(
         folder.into(),
-        Arc::new(SystemCredentials),
+        credentials(folder),
     )))
 }
 /// # Safety
@@ -145,7 +195,7 @@ mod tests {
 
     fn service() -> (tempfile::TempDir, Service) {
         let dir = tempfile::tempdir().unwrap();
-        let service = Service::with_credentials(dir.path().into(), Arc::new(SystemCredentials));
+        let service = Service::with_credentials(dir.path().into(), credentials(dir.path()));
         (dir, service)
     }
     fn note(id: &str, revision: i64, operation: &str, books: Value) -> Vec<u8> {
@@ -189,6 +239,16 @@ mod tests {
         assert_eq!(call(&service, "save_note", &note("new", 0, "2", json!([book]))).unwrap_err(), LINKED);
         assert_eq!(std::fs::read_to_string(folder.join("Plan.md")).unwrap(), "Text\n");
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    }
+    #[test]
+    fn sync_needs_a_connection_and_https() {
+        let (_dir, service) = service();
+        let status = call(&service, "sync_status", &[]).unwrap();
+        assert_eq!(status["configured"], json!(false));
+        assert!(call(&service, "transfer_changes", &[]).is_err());
+        assert!(call(&service, "apply_changes", br#"{"protocol":3}"#).is_err());
+        let input = br#"{"url":"http://example.com","username":"a","password":"b"}"#;
+        assert!(call(&service, "sign_in_sync", input).unwrap_err().contains("HTTPS"));
     }
     #[test]
     fn a_panic_becomes_an_error() {

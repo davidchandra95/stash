@@ -8,7 +8,7 @@ struct NoteScreen: View {
 
   var body: some View {
     NoteScrollView(note: note)
-      .id(note.id)
+      .id(ObjectIdentifier(note))
       .overlay(alignment: .bottom) { Dock(note: note).padding(.bottom, 22) }
       .overlay(alignment: .top) {
         if let error = note.error {
@@ -136,7 +136,10 @@ private struct NoteScrollView: NSViewRepresentable {
 
   /// The note keeps its own scroll view, so switching tabs keeps its place.
   func makeNSView(context: Context) -> NSScrollView {
-    DispatchQueue.main.async { note.focus() }
+    DispatchQueue.main.async {
+      if note.takesFocus { note.focus() }
+      note.takesFocus = true
+    }
     return note.scroll
   }
   func updateNSView(_ view: NSScrollView, context: Context) {}

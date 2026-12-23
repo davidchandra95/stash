@@ -6,6 +6,7 @@ import Testing
 @testable import StashDocument
 @testable import StashEditor
 @testable import StashModel
+@testable import StashStorage
 
 /// Uses the whole app window with real key events, in a window that is never shown.
 @MainActor @Suite(.serialized)
@@ -767,6 +768,131 @@ struct ShellTests {
   // MARK: Storage
 
   private static func folder() -> URL { .temporaryDirectory.appending(path: "stash-tests-\(UUID().uuidString)", directoryHint: .isDirectory) }
+
+  @Test func openNotesFollowASync() async throws {
+    let folder = Self.folder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let app = AppModel(library: Library())
+    try await app.open(folder)
+    let storage = try #require(app.storage)
+    var ids: [String] = []
+    for name in ["Kept", "Changed", "Deleted"] {
+      app.newNote(titled: name)
+      try #require(app.note).view.insertText("Body of \(name)")
+      ids.append(app.noteID!)
+      if name != "Deleted" { app.leaveNote() }
+    }
+    ids.dropLast().forEach { app.open($0, inNewTab: true) }
+    #expect(await app.save())
+    app.open(ids[0])
+    let kept = try #require(app.note)
+    let window = try await Self.window(app, NSSize(width: 1100, height: 700), dark: false)
+    defer { window.close() }
+    try await settle(0.3)
+    // What an unsaved letter would be typed over.
+    app.open(ids[1])
+    try await settle(0.3)
+    let old = try #require(app.note)
+    old.view.insertText(" x")
+    let content = try Node(json: JSONValue(data: Data(#"{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"New"}]}]}"#.utf8)))
+    app.library.adopt(ids[1]) { ($0.title, $0.content) = ("From afar", content) }
+    storage.onSynced()
+    let new = try #require(app.note)
+    #expect(new !== old && new.title == "From afar" && new.doc == content)
+    try await settle(0.9)
+    #expect(app.library.note(ids[1])?.text == "New", "The old editor hands nothing over any more")
+    #expect(window.firstResponder === new.view, "Typing goes on in the new one")
+    new.view.insertText("er")
+    #expect(await app.save())
+    #expect(app.library.note(ids[1])?.title == "From afar")
+
+    app.open(ids[2])
+    app.library.adopt(ids[2]) { $0.isTrashed = true }
+    storage.onSynced()
+    #expect(!app.tabs.contains(ids[2]) && app.noteID != ids[2] && app.toast?.message.contains("Deleted") == true)
+    app.open(ids[0])
+    #expect(app.note === kept, "An unchanged note keeps its editor")
+  }
+
+  /// Only test-sync.sh starts a server for it.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SYNC_TEST_URL"] != nil))
+  func signsInWithTheForm() async throws {
+    let folder = Self.folder(), environment = ProcessInfo.processInfo.environment
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let login = try String(contentsOf: URL(filePath: environment["STASH_SYNC_TEST_DIR"]!).appending(path: "login"), encoding: .utf8).split(separator: "\n").map(String.init)
+    let app = AppModel(library: Library())
+    try await app.open(folder)
+    app.showSettings(.sync)
+    let window = try await Self.window(app, NSSize(width: 1100, height: 700), dark: false)
+    defer { window.close() }
+    try await settle(0.5)
+    for (index, text) in [environment["STASH_SYNC_TEST_URL"]!, login[0], login[1]].enumerated() {
+      let field = try #require(window.firstResponder as? NSTextView, "The field \(index) has the cursor")
+      field.insertText(text, replacementRange: field.selectedRange())
+      try await settle(0.1)
+      if index < 2 { field.insertTab(nil) } else { field.insertNewline(nil) }
+      try await settle(0.1)
+    }
+    for _ in 0..<50 where app.storage?.sync.isConnected != true { try await settle(0.05) }
+    #expect(app.storage?.sync.isConnected == true)
+  }
+
+  @Test func saysHowSyncingGoes() {
+    let now = Date()
+    var sync = SyncState()
+    #expect(sync.summary(now: now) == "Sync is off")
+    (sync.isConnected, sync.server) = (true, "https://stash.example.com")
+    #expect(sync.summary(now: now) == "Not synced yet" && sync.serverName == "stash.example.com")
+    (sync.lastSync, sync.pending) = (now.addingTimeInterval(-300), 1)
+    #expect(sync.summary(now: now) == "Synced 5 min ago" && sync.waiting == "1 change to send")
+    sync.lastSync = now
+    #expect(sync.summary(now: now) == "Synced just now")
+    sync.problem = "No"
+    #expect(sync.summary(now: now) == "Couldn’t sync")
+    sync.isRunning = true
+    #expect(sync.summary(now: now) == "Syncing…" && sync.waiting.isEmpty)
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
+  func drawsSettings() async throws {
+    let folder = URL(filePath: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"]!), data = Self.folder()
+    defer { try? FileManager.default.removeItem(at: data) }
+    let app = AppModel.sample()
+    try await app.open(data)
+    app.library.load(try Library.sample())
+    let storage = try #require(app.storage)
+    func draw(_ name: String, dark: Bool = false, _ content: some View, _ size: NSSize, _ sync: SyncState = SyncState()) async throws {
+      let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      window.contentView = NSHostingView(rootView: content)
+      window.orderFrontRegardless()
+      // The screen first asks the library, which isn't connected.
+      try await settle(0.3)
+      storage.sync = sync
+      try await settle(0.3)
+      let view = window.contentView!, image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+      view.cacheDisplay(in: view.bounds, to: image)
+      try image.representation(using: .png, properties: [:])!.write(to: folder.appending(path: "\(name).png"))
+      window.close()
+    }
+    var sync = SyncState()
+    (sync.isConnected, sync.server, sync.minutes) = (true, "https://stash.example.com", 5)
+    (sync.lastSync, sync.pending, sync.warnings) = (Date().addingTimeInterval(-300), 3, ["Garden plans: Both note versions were kept."])
+    let popover = SyncPopover(storage: storage, sync: {}, showSettings: {})
+    try await draw("sync-popover-off", popover, NSSize(width: 300, height: 170))
+    for dark in [false, true] {
+      let suffix = dark ? "-dark" : ""
+      app.showSettings(.sync)
+      try await draw("settings-off\(suffix)", dark: dark, MainWindow(app: app), NSSize(width: 1240, height: 800))
+      try await draw("settings-on\(suffix)", dark: dark, MainWindow(app: app), NSSize(width: 1240, height: 800), sync)
+      try await draw("sync-popover-on\(suffix)", dark: dark, popover, NSSize(width: 300, height: 330), sync)
+    }
+    sync.problem = "Could not reach the sync server. Check its URL and connection, then try again."
+    try await draw("settings-problem", MainWindow(app: app), NSSize(width: 1240, height: 800), sync)
+    app.showSettings(.shortcuts)
+    try await draw("settings-shortcuts", MainWindow(app: app), NSSize(width: 760, height: 560))
+  }
 
   @Test func opensAndSavesStoredNotes() async throws {
     let folder = Self.folder()

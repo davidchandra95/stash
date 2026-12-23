@@ -53,6 +53,7 @@ struct MainWindow: View {
                 if let project = app.editedProject { ProjectForm(app: app, project: project).padding(.top, window.size.height * 0.14) }
               case .habit:
                 if let habit = app.editedHabit { HabitForm(app: app, habit: habit).padding(.top, window.size.height * 0.16) }
+              case .settings: SettingsPanel(app: app).frame(maxHeight: min(640, window.size.height * 0.86)).padding(.top, window.size.height * 0.07)
               case .search: SearchPanel(app: app).padding(.top, window.size.height * 0.12)
               }
             }
@@ -175,6 +176,8 @@ private struct TopBar: View {
       .fixedSize()
       HStack(spacing: 6) {
         IconButton(title: "Search (⌘K)", symbol: "magnifyingglass") { app.present(.search) }
+        if let storage = app.storage { SyncButton(app: app, storage: storage) }
+        IconButton(title: "Settings (⌘,)", symbol: "gearshape") { app.showSettings() }
         Menu {
           Button("Note", systemImage: "square.and.pencil") { app.newNote() }
           Button("Task", systemImage: "checkmark.circle") { app.present(.quickAdd) }

@@ -72,7 +72,7 @@ struct CalendarOptions: View {
       row("Week starts on") { Tabs("Week starts on", selection: $calendar.firstWeekday, [1: "Monday", 0: "Sunday"], isRaised: true) }
       row("Hour height") { Tabs("Hour height", selection: $calendar.hourHeight, [40: "Small", 54: "Medium", 72: "Large"], isRaised: true) }
       row("Completed tasks") {
-        Toggle("Completed tasks", isOn: $calendar.showsDone).toggleStyle(.switch).labelsHidden().controlSize(.small).tint(Color.accent)
+        Toggle("Completed tasks", isOn: $calendar.showsDone).toggleStyle(SwitchStyle())
       }
     }
     .font(.system(size: 14))

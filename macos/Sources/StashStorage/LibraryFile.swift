@@ -21,6 +21,8 @@ public final class LibraryFile: @unchecked Sendable {
   public let folder: URL
   private let library: OpaquePointer
   private let queue = DispatchQueue(label: "local.upnote2.native.library", qos: .userInitiated)
+  /// For calls that wait for a server, so that saving goes on meanwhile.
+  private let network = DispatchQueue(label: "local.upnote2.native.sync", qos: .utility)
 
   public init(folder: URL) {
     self.folder = folder
@@ -31,15 +33,19 @@ public final class LibraryFile: @unchecked Sendable {
   deinit { stash_close(library) }
 
   /// Runs one call. The input is made and the reply read on the same background queue.
-  func call<Reply>(_ name: String, _ input: @escaping () throws -> Data = { Data() }, reply read: @escaping (Data) throws -> Reply) async throws -> Reply {
+  func call<Reply>(
+    _ name: String, _ input: @escaping () throws -> Data = { Data() }, usesNetwork: Bool = false, reply read: @escaping (Data) throws -> Reply
+  ) async throws -> Reply {
     try await withCheckedThrowingContinuation { continuation in
-      queue.async { [self] in continuation.resume(with: Result { try read(send(name, input())) }) }
+      (usesNetwork ? network : queue).async { [self] in continuation.resume(with: Result { try read(send(name, input())) }) }
     }
   }
-  func call<Reply: Decodable>(_ name: String, _ input: some Encodable) async throws -> Reply {
-    try await call(name, { try JSONEncoder().encode(input) }, reply: Self.decode)
+  func call<Reply: Decodable>(_ name: String, _ input: some Encodable, usesNetwork: Bool = false) async throws -> Reply {
+    try await call(name, { try JSONEncoder().encode(input) }, usesNetwork: usesNetwork, reply: Self.decode)
   }
-  func call<Reply: Decodable>(_ name: String) async throws -> Reply { try await call(name, reply: Self.decode) }
+  func call<Reply: Decodable>(_ name: String, usesNetwork: Bool = false) async throws -> Reply {
+    try await call(name, usesNetwork: usesNetwork, reply: Self.decode)
+  }
 
   private func send(_ name: String, _ input: Data) -> Data {
     var length = 0

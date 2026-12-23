@@ -24,6 +24,8 @@ public final class NoteEditor {
   public func select(_ anchor: Int, _ head: Int? = nil) {
     select(.text(state.doc, anchor, head))
   }
+  /// The closest place to a position, which may be outside of the document.
+  public func placeCursor(near position: Int) { select(.near(state.doc.resolve(min(max(0, position), state.doc.content.size)))) }
   public func select(_ selection: Selection) {
     let transaction = state.transaction
     transaction.setSelection(selection.normalized(in: state.doc) ?? selection)

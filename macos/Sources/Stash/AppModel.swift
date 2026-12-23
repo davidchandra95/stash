@@ -32,7 +32,7 @@ struct Toast: Identifiable {
 /// What the window shows, and the actions shared by its screens, menus and shortcuts.
 @MainActor @Observable
 final class AppModel {
-  enum Overlay { case quickAdd, search, project, habit }
+  enum Overlay { case quickAdd, search, project, habit, settings }
 
   let library: Library
   /// Nil for the sample, which isn't saved.
@@ -80,6 +80,8 @@ final class AppModel {
   /// The habit in the form.
   private(set) var editedHabit: Habit?
 
+  var settingsPage = SettingsPage.sync
+
   private(set) var overlay: Overlay?
   /// Counts openings, so that opening again never brings back a panel that is still fading out.
   private(set) var overlayNumber = 0
@@ -90,7 +92,7 @@ final class AppModel {
 
   @ObservationIgnored weak var window: NSWindow?
   @ObservationIgnored private weak var focusBeforeOverlay: NSResponder?
-  @ObservationIgnored private var openNotes: [String: OpenNote] = [:]
+  private var openNotes: [String: OpenNote] = [:]
   /// Reads the content of the note that was asked for last.
   @ObservationIgnored private var loading: Task<Void, Never>?
   @ObservationIgnored private var dayChanges: AnyCancellable?
@@ -109,6 +111,7 @@ final class AppModel {
   func open(_ folder: URL) async throws {
     let storage = try await Storage.open(folder, in: library)
     storage.draft = { [weak self] in self?.openNotes[$0]?.draft }
+    storage.onSynced = { [weak self] in self?.takeSyncedChanges() }
     self.storage = storage
   }
   /// Saves everything, including what was typed just now. False when something could not be saved.
@@ -116,6 +119,45 @@ final class AppModel {
   func save() async -> Bool {
     settle()
     return await storage?.save() ?? true
+  }
+  func sync() {
+    settle()
+    Task { await storage?.syncNow() }
+  }
+  func showSettings(_ page: SettingsPage? = nil) {
+    if let page { settingsPage = page }
+    present(.settings)
+  }
+  /// The library was changed by other devices. Whatever is open follows.
+  private func takeSyncedChanges() {
+    for (id, open) in openNotes {
+      guard let note = library.note(id), !note.isTrashed else {
+        removeOpenNote(id)
+        continue
+      }
+      guard let content = note.content, note.title != open.title || content !== open.doc && content != open.doc else { continue }
+      do {
+        let new = try editor(id, note.title, content)
+        new.takePlace(of: open)
+        open.discard()
+        openNotes[id] = new
+      } catch {
+        removeOpenNote(id)
+        couldNotOpen(note, error)
+      }
+    }
+    if let edit = taskEdit, library.task(edit.id) == nil { taskEdit = nil }
+    if case .notebook(let id) = scope, library.notebook(id) == nil { scope = .all }
+  }
+  private func removeOpenNote(_ id: String) {
+    guard let open = openNotes.removeValue(forKey: id) else { return }
+    open.discard()
+    let index = tabs.firstIndex(of: id)
+    tabs.removeAll { $0 == id }
+    guard noteID == id else { return }
+    noteID = nil
+    if let index, !tabs.isEmpty { self.open(tabs[min(index, tabs.count - 1)]) }
+    say("“\(open.title.isEmpty ? "Untitled" : open.title)” was deleted on another device")
   }
   func refreshActivity() async {
     do { try await storage?.refreshActivity() } catch { say("The activity could not be read. \(error.localizedDescription)") }
@@ -156,10 +198,7 @@ final class AppModel {
     if openNotes[id] == nil {
       do {
         guard let content = note.content else { return }
-        let open = try OpenNote(id: id, title: note.title, doc: content)
-        open.onSettle = { [weak self] in self?.save($0) }
-        open.onEdit = { [weak self] in self?.storage?.typed(in: id) }
-        openNotes[id] = open
+        openNotes[id] = try editor(id, note.title, content)
       } catch {
         return couldNotOpen(note, error)
       }
@@ -177,6 +216,12 @@ final class AppModel {
     }
     noteID = id
     selectedTaskID = nil
+  }
+  private func editor(_ id: String, _ title: String, _ content: Node) throws -> OpenNote {
+    let open = try OpenNote(id: id, title: title, doc: content)
+    open.onSettle = { [weak self] in self?.save($0) }
+    open.onEdit = { [weak self] in self?.storage?.typed(in: id) }
+    return open
   }
   func leaveNote() {
     loading?.cancel()

@@ -136,7 +136,7 @@ Build disposable code that answers the hardest questions first:
 - Create, rename, move, pin, Quick Access, trash, restore, search and command palette.
 - Port the save queue, revision conflicts, visible save errors, save-before-quit, crash recovery and window restoration.
 - Appearance settings, reading the existing preferences format.
-- Sync sign-in, manual sync, status and conflict copies.
+- Sync sign-in, manual sync, status and conflict copies. Done, also syncing by itself every 5 minutes. Tested only against a local server (`macos/test-sync.sh`).
 
 **Gate:** forced quits, full-disk errors, revision conflicts and offline sync lose no acknowledged edit. You can then use the app daily for ordinary notes as a separate sync device.
 

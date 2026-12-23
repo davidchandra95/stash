@@ -191,8 +191,38 @@ impl Service {
         self.access(|s| s.save_sync_endpoint(&url, &info.library_id))
     }
     pub fn sync_library(&self, progress: impl Fn(&str)) -> Result<sync::Outcome> {
-        let _running =
-            Running::start(&self.syncing).ok_or_else(|| "Sync is already in progress.".to_string())?;
+        let _running = self.start_sync()?;
+        let protocol = self.exchange_changes(&progress)?;
+        progress("Saving synced notes…");
+        self.access(|s| {
+            s.finish_sync()?;
+            s.record_protocol_warnings(protocol)?;
+            Ok(sync::Outcome {
+                library: s.library()?,
+                status: s.sync_status()?,
+            })
+        })
+    }
+    /// The slow half of a sync: uploads, and downloads without changing any record yet. Saves can
+    /// go on meanwhile. What they change stays local and is sent by the next sync.
+    /// Returns the server's protocol, for `apply_changes`.
+    pub fn transfer_changes(&self) -> Result<i64> {
+        let _running = self.start_sync()?;
+        self.exchange_changes(&|_| {})
+    }
+    /// The quick half: takes what was downloaded into the library, all at once.
+    pub fn apply_changes(&self, protocol: i64) -> Result<sync::Status> {
+        let _running = self.start_sync()?;
+        self.access(|s| {
+            s.finish_sync()?;
+            s.record_protocol_warnings(protocol)?;
+            s.sync_status()
+        })
+    }
+    fn start_sync(&self) -> Result<Running<'_>> {
+        Running::start(&self.syncing).ok_or_else(|| "Sync is already in progress.".to_string())
+    }
+    fn exchange_changes(&self, progress: &dyn Fn(&str)) -> Result<i64> {
         let (url, device, identity) = self.access(|s| s.sync_connection())?;
         let token = self.credentials.load(&device)?;
         let http = sync::http_client()?;
@@ -218,15 +248,7 @@ impl Service {
             let page = sync::pull_page(&http, &url, &token, after, target)?;
             self.access(|s| s.stage_page(page))?;
         }
-        progress("Saving synced notes…");
-        self.access(|s| {
-            s.finish_sync()?;
-            s.record_protocol_warnings(protocol)?;
-            Ok(sync::Outcome {
-                library: s.library()?,
-                status: s.sync_status()?,
-            })
-        })
+        Ok(protocol)
     }
 
     pub fn import_pdf(&self, path: &Path) -> Result<pdf::PdfDocument> {

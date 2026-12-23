@@ -9,6 +9,11 @@ workspace = "../../src-tauri"
 [lib]
 crate-type = ["staticlib", "lib"]
 
+[features]
+# Debug builds only, see macos/test-sync.sh: trusts the CA in STASH_SYNC_TEST_CA_FILE and nothing
+# else, and keeps the device token in the library folder instead of the Keychain.
+sync-test = ["stash-core/sync-test-ca"]
+
 [dependencies]
 stash-core = { path = "../stash-core" }
 serde = { version = "1", features = ["derive"] }
