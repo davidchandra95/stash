@@ -68,6 +68,7 @@ struct SettingsList {
       tabs("Open Stash on", \.startsWithLastNote, [false: "Home", true: "Last note"]),
       toggle("Show counts", \.showsCounts, "Beside headings and task lists"),
       toggle("Motion", \.hasMotion, "Panels and messages fade in. Follows Reduce Motion on your Mac."),
+      toggle("Menu bar icon", \.showsMenuBarIcon, "Today’s tasks, habits and quick notes from the menu bar. Stash stays there when you close its window."),
     ]
   }
   private var writing: [Setting] {
@@ -130,6 +131,7 @@ struct SettingsList {
       "Edit the task under the pointer": "⌘E", "Back": "⌘[", "Close tab": "⌘W", "Show or hide the note list": "⌘\\",
       "Find in the note, and replace": "⌘F, ⌥⌘F", "Next and previous match": "⌘G, ⇧⌘G", "Link to a note": "[[", "About the note": "⌥⌘I", "Focus mode": "⌘.",
       "Open a note in a new tab": "⌘-click", "Open a note beside the open one": "⌥-click",
+      "Move the note to its own window": "⇧⌘O",
       "Bold, italic, underline": "⌘B, ⌘I, ⌘U", "Undo, redo": "⌘Z, ⇧⌘Z", "Settings": "⌘,", "Close or cancel": "Esc",
     ]
     return all.map { title, keys in

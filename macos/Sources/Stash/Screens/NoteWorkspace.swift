@@ -68,7 +68,7 @@ private struct NoteBar: View {
       }
       IconButton(title: "About this note (⌥⌘I)", symbol: "info", isOn: app.notePane == .info) { app.toggle(.info) }
       IconButton(title: "Focus mode (⌘.)", symbol: "maximize-2") { app.isFocusMode = true }
-      Menu { NoteItems(app: app, note: note, isOpen: true) } label: {
+      Menu { NoteItems(app: app, note: note, place: .open) } label: {
         Icon("ellipsis").frame(width: 36, height: 36).contentShape(.rect)
       }
       .quietMenu().accessibilityLabel("More")

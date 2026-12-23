@@ -559,8 +559,9 @@ struct TagPicker: View {
 /// Behind the box, so that its lists are not crossed by the border.
 struct ComposerFrame: View {
   var isOpen = true
+  var isRaised = false
   var body: some View {
-    RoundedRectangle(cornerRadius: 12).fill(isOpen ? Color.raised : .fill)
+    RoundedRectangle(cornerRadius: 12).fill(isOpen ? Color.raised : isRaised ? .raisedFill : .fill)
       .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(isOpen ? Color.ink : .clear, lineWidth: 2))
   }
 }
@@ -569,11 +570,13 @@ struct ComposerFrame: View {
 struct AddTaskField: View {
   let app: AppModel
   let placeholder: String
+  /// On something that is as light as the closed field in the dark.
+  private let isRaised: Bool
   @State private var composer: Composer
   @State private var isOpen = false
 
-  init(_ app: AppModel, _ placeholder: String, _ defaults: Composer.Defaults = .init()) {
-    (self.app, self.placeholder) = (app, placeholder)
+  init(_ app: AppModel, _ placeholder: String, _ defaults: Composer.Defaults = .init(), isRaised: Bool = false) {
+    (self.app, self.placeholder, self.isRaised) = (app, placeholder, isRaised)
     _composer = State(initialValue: app.composer(defaults))
   }
   var body: some View {
@@ -583,7 +586,7 @@ struct AddTaskField: View {
     ) { isFocused in
       if isFocused { isOpen = true } else if composer.isUntouched { isOpen = false }
     }
-    .background { ComposerFrame(isOpen: isOpen) }
+    .background { ComposerFrame(isOpen: isOpen, isRaised: isRaised) }
     .zIndex(1)
     .onChange(of: app.preferences.newTasks) { composer.refresh() }
   }

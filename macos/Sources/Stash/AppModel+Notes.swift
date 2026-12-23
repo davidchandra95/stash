@@ -15,13 +15,12 @@ extension AppModel {
     let id = open.id
     open.view.noteTitle = { [weak self] in self?.library.note($0)?.displayTitle }
     open.view.onOpen = { [weak self] link, inNewTab in self?.follow(link, from: id, inNewTab: inNewTab) }
-    open.view.onFocus = { [weak self] in if self?.focusedNoteID != id { self?.focusedNoteID = id } }
+    open.view.onFocus = { [weak self] in if let self, focusedNoteID != id, noteWindows[id] == nil { focusedNoteID = id } }
     open.linkOptions = { [weak self] in self?.library.linkOptions(for: $0, from: id) ?? [] }
     open.tagOptions = { [weak self] in self?.library.tagOptions(for: $0) ?? [] }
     open.createLinked = { [weak self] title in
       guard let self else { return "" }
-      let note = library.addNote(titled: title, in: library.note(id)?.notebookIDs.first)
-      if let status = preferences.noteStatus { library.updateNote(note.id) { $0.status = status } }
+      let note = addNote(titled: title, in: library.note(id)?.notebookIDs.first)
       say("Created “\(title)”")
       return note.id
     }
@@ -43,6 +42,9 @@ extension AppModel {
           self?.library.updateNote(id) { $0.isTrashed = false }
           self?.open(id, inNewTab: inNewTab)
         }
+      } else if noteWindows[source] != nil, !tabs.contains(id) {
+        // From a window of its own the next note gets one as well.
+        openInWindow(id)
       } else if id != source {
         open(id, inNewTab: inNewTab, followedFrom: source == noteID && !inNewTab ? source : nil)
       }
@@ -67,6 +69,7 @@ extension AppModel {
   var besideNote: OpenNote? { if case .beside(let id) = notePane { openNote(id) } else { nil } }
   /// The note that the menus work on: the one typed in last.
   var writingNote: OpenNote? {
+    if let keyNoteID { return openNote(keyNoteID) }
     if let beside = besideNote, beside.id == focusedNoteID { return beside }
     return note
   }

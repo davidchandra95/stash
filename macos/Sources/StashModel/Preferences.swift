@@ -18,6 +18,7 @@ public struct Preferences: Equatable, Sendable {
   public var lastNoteID: String?
   public var showsCounts = true
   public var hasMotion = true
+  public var showsMenuBarIcon = true
 
   public var noteFont = NoteFont.sans
   public var textSize = TextSize.medium

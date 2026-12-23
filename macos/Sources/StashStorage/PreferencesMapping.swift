@@ -14,6 +14,7 @@ extension Preferences {
     isCompact = json["density"]?.string == "compact"
     showsCounts = json["sidebarCounts"]?.bool ?? showsCounts
     hasMotion = json["animationsEnabled"]?.bool ?? hasMotion
+    showsMenuBarIcon = json["showMenuBarIcon"]?.bool ?? showsMenuBarIcon
 
     switch json["noteFont"]?.string {
     case "georgia", "palatino": noteFont = .serif
@@ -71,6 +72,7 @@ extension Preferences {
     set("density", \.isCompact, in: &all) { .string($0 ? "compact" : "default") }
     set("sidebarCounts", \.showsCounts, in: &all) { .bool($0) }
     set("animationsEnabled", \.hasMotion, in: &all) { .bool($0) }
+    set("showMenuBarIcon", \.showsMenuBarIcon, in: &all) { .bool($0) }
     set("noteFont", \.noteFont, in: &all) { .string([.sans: "system", .serif: "georgia", .mono: "sf-mono"][$0]!) }
     set("size", \.textSize, in: &all) { .int([.small: 15, .medium: 17, .large: 19][$0]!) }
     set("width", \.writingWidth, in: &all) { .int([.narrow: 70, .normal: 80, .wide: 100][$0]!) }

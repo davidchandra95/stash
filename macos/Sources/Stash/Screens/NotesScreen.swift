@@ -308,17 +308,24 @@ extension AppModel {
 struct NoteItems: View {
   let app: AppModel
   let note: Note
-  var isOpen = false
+  enum Place { case list, open, window }
+  /// Where the menu is: in a list, or in the note itself.
+  var place = Place.list
   var body: some View {
     if note.isTrashed {
       Button("Restore") { app.restoreNote(note.id) }
     } else {
-      if !isOpen {
+      if place == .list {
         Button("Open") { app.open(note.id) }
         Button("Open in New Tab") { app.open(note.id, inNewTab: true) }
         if app.noteID != nil, app.noteID != note.id { Button("Open Beside") { app.openBeside(note.id) } }
-        Divider()
       }
+      if place == .window {
+        Button("Open in Main Window") { app.openInMainWindow(note.id) }
+      } else {
+        Button("Open in New Window") { app.openInWindow(note.id) }
+      }
+      Divider()
       Button(note.isPinned ? "Unpin" : "Pin") { app.library.updateNote(note.id) { $0.isPinned.toggle() } }
       Button(note.isQuickAccess ? "Remove from Quick Access" : "Add to Quick Access") {
         app.library.updateNote(note.id) { $0.isQuickAccess.toggle() }
@@ -326,8 +333,8 @@ struct NoteItems: View {
       Menu("Status") { StatusItems(app: app, note: note) }
       Menu("Move to") { NotebookItems(app: app, note: note) }
       Divider()
-      if isOpen {
-        Button("Find in Note…") { app.note?.find() }
+      if place != .list { Button("Find in Note…") { app.openNote(note.id)?.find() } }
+      if place == .open {
         if app.storage != nil { Button("Version History") { app.notePane = .history } }
         Menu("Open a Note Beside") {
           ForEach(app.library.recentNotes.filter { $0.id != note.id }.prefix(12)) { other in

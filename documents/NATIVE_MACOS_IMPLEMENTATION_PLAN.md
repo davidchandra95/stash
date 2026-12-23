@@ -148,7 +148,7 @@ Build disposable code that answers the hardest questions first:
 - Note and task references, slash menu, block handles and drag, and floating toolbar.
 - Image resizing and code highlighting.
 - Read-only drawing blocks, using the preview image already stored in the note.
-- Version history, backlinks, export and separate note windows. Done except separate windows; two notes can be open side by side. Notes link with `[[`. Export writes Markdown or HTML for one note, and Markdown folders for a notebook or everything.
+- Version history, backlinks, export and separate note windows. Done; two notes can be open side by side, and a note can move to its own window and back. Notes link with `[[`. Export writes Markdown or HTML for one note, and Markdown folders for a notebook or everything.
 
 **Gate:** no ordinary note in the library opens read-only, and the editor sections of [DESIGN.md](../DESIGN.md) pass review.
 
@@ -157,7 +157,7 @@ Build disposable code that answers the hardest questions first:
 - Move repeat, schedule, filter, reminder and smart-input rules into Rust with shared fixtures.
 - Task lists, details, checklists, board, timeline and filters.
 - Week calendar with drag, resize, all-day items, time zones and daylight-saving cases.
-- Habits, activity, reminders and the menu bar companion. Reminders are done in Swift ([TASK_REMINDERS.md](TASK_REMINDERS.md)); the menu bar companion is not.
+- Habits, activity, reminders and the menu bar companion. Reminders are done in Swift ([TASK_REMINDERS.md](TASK_REMINDERS.md)), and the menu bar icon opens a panel with today's tasks, habits and latest notes.
 
 **Gate:** shared rule fixtures match TypeScript, and both apps read and write the same task records.
 

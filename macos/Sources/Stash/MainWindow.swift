@@ -34,13 +34,7 @@ struct MainWindow: View {
       .clipped()
     }
     .overlay(alignment: .bottom) {
-      VStack(spacing: 10) {
-        if let toast = app.toast { ToastView(toast: toast, undo: app.undoToast).transition(.opacity) }
-        if let storage = app.storage, let problem = storage.problem {
-          ProblemView(problem: problem) { Task { await storage.retry() } }.transition(.opacity)
-        }
-      }
-      .padding(.bottom, app.note == nil ? 26 : 84)
+      Messages(app: app, place: .main).padding(.bottom, app.note == nil ? 26 : 84)
     }
     .overlay {
       if let overlay = app.overlay {
@@ -72,16 +66,14 @@ struct MainWindow: View {
     }
     .animation(.easeOut(duration: 0.12), value: app.overlayNumber)
     .animation(.easeOut(duration: 0.12), value: app.overlay)
-    .animation(.easeOut(duration: 0.15), value: app.toast?.id)
-    .animation(.easeOut(duration: 0.15), value: app.storage?.problem)
-    .transaction { if !app.preferences.hasMotion || reducesMotion { $0.animation = nil } }
+    .messageMotion(app, isOff: !app.preferences.hasMotion || reducesMotion)
     .environment(\.showsCounts, app.preferences.showsCounts)
     .environment(app.reminders)
     .foregroundStyle(Color.ink)
     .background(Color.paper)
     .tint(.accent)
     .ignoresSafeArea()
-    .background(WindowReader { app.window = $0 })
+    .background(WindowReader { app.window = $0 } close: { app.closeMain() })
     .alert(
       "New notebook",
       isPresented: Binding(get: { app.notebookBeingNamed != nil }, set: { if !$0 { app.notebookBeingNamed = nil } })
@@ -120,10 +112,15 @@ struct MainWindow: View {
 }
 
 /// Sets up the window: no title, and window buttons centered in the top bar.
-private struct WindowReader: NSViewRepresentable {
+struct WindowReader: NSViewRepresentable {
   let found: (NSWindow) -> Void
+  /// Instead of closing the window.
+  var close: (() -> Void)?
+  init(found: @escaping (NSWindow) -> Void, close: (() -> Void)? = nil) { (self.found, self.close) = (found, close) }
   final class Reader: NSView {
     var found: ((NSWindow) -> Void)?
+    var close: (() -> Void)?
+    @objc private func closeWindow() { close?() }
     override func viewDidMoveToWindow() {
       super.viewDidMoveToWindow()
       guard let window else { return }
@@ -133,19 +130,20 @@ private struct WindowReader: NSViewRepresentable {
       window.titleVisibility = .hidden
       window.titlebarAppearsTransparent = true
       window.styleMask.insert(.fullSizeContentView)
+      if close != nil, let button = window.standardWindowButton(.closeButton) { (button.target, button.action) = (self, #selector(closeWindow)) }
       found?(window)
     }
   }
   func makeNSView(context: Context) -> Reader {
     let view = Reader()
-    view.found = found
+    (view.found, view.close) = (found, close)
     return view
   }
   func updateNSView(_ view: Reader, context: Context) {}
 }
 
 /// Moves the window like a title bar does.
-private struct WindowHandle: NSViewRepresentable {
+struct WindowHandle: NSViewRepresentable {
   final class Handle: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) {
@@ -256,6 +254,27 @@ private struct ProblemView: View {
       Button("Try Again", action: retry).buttonStyle(.plain).fontWeight(.bold).focusable(false).fixedSize()
     }
     .pill()
+  }
+}
+
+/// What was just done, and what could not be saved.
+struct Messages: View {
+  let app: AppModel
+  let place: Toast.Place
+  var body: some View {
+    VStack(spacing: 10) {
+      if let toast = app.toast, toast.place == place { ToastView(toast: toast, undo: app.undoToast).transition(.opacity) }
+      if let storage = app.storage, let problem = storage.problem {
+        ProblemView(problem: problem) { Task { await storage.retry() } }.transition(.opacity)
+      }
+    }
+  }
+}
+extension View {
+  func messageMotion(_ app: AppModel, isOff: Bool) -> some View {
+    animation(.easeOut(duration: 0.15), value: app.toast?.id)
+      .animation(.easeOut(duration: 0.15), value: app.storage?.problem)
+      .transaction { if isOff { $0.animation = nil } }
   }
 }
 

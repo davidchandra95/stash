@@ -29,6 +29,9 @@ struct Toast: Identifiable {
   var undo: (() -> Void)?
   /// What the button is called.
   var action = "Undo"
+  /// It shows where it was asked for.
+  enum Place: Equatable { case main, note(String), menuBar }
+  var place = Place.main
 }
 
 /// What the window shows, and the actions shared by its screens, menus and shortcuts.
@@ -112,6 +115,19 @@ final class AppModel {
   private(set) var today = Day.today
 
   @ObservationIgnored weak var window: NSWindow?
+  /// Whether the main window was closed while the app goes on.
+  @ObservationIgnored private(set) var isMainClosed = false
+  /// The notes in windows of their own.
+  private(set) var noteWindows: [String: NoteWindow] = [:]
+  /// The note whose own window has the focus.
+  var keyNoteID: String?
+  @ObservationIgnored var menuBar: MenuBar?
+  /// The tests keep their windows out of sight.
+  @ObservationIgnored var bringForward: (NSWindow) -> Void = {
+    NSApp.activate()
+    if $0.isMiniaturized { $0.deminiaturize(nil) }
+    $0.makeKeyAndOrderFront(nil)
+  }
   @ObservationIgnored private weak var focusBeforeOverlay: NSResponder?
   private var openNotes: [String: OpenNote] = [:]
   /// Reads the content of the note that was asked for last.
@@ -141,15 +157,21 @@ final class AppModel {
     if new.mode != old.mode { NSApp?.appearance = new.mode.appearance }
     if calendar.options != new.calendar { calendar.options = new.calendar }
     if new.newTasks != old.newTasks { quickComposer.refresh() }
+    if new.showsMenuBarIcon != old.showsMenuBarIcon { menuBar?.update() }
     guard !new.looks(like: old) else { return }
     Look.current.follow(new)
     for (id, open) in openNotes {
-      open.settle()
-      let new = OpenNote(again: open)
-      connect(new)
+      let new = remake(open)
       if let view = focusBeforeOverlay as? NSView, view.isDescendant(of: open.view) { focusBeforeOverlay = new.view }
       openNotes[id] = new
     }
+  }
+  /// The same open note in new views, for another look or another window.
+  private func remake(_ open: OpenNote) -> OpenNote {
+    open.settle()
+    let new = OpenNote(again: open)
+    connect(new)
+    return new
   }
   /// A new task being typed, with what Settings says about new tasks.
   func composer(_ defaults: Composer.Defaults = .init()) -> Composer {
@@ -173,8 +195,7 @@ final class AppModel {
   }
   /// Shows the task of a reminder that was clicked.
   func openReminder(_ taskID: String) {
-    NSApp?.activate()
-    window?.makeKeyAndOrderFront(nil)
+    showMain()
     dismissOverlay()
     if let task = library.task(taskID) { reveal(task) } else { say("That task was deleted") }
   }
@@ -217,13 +238,16 @@ final class AppModel {
   private func removeOpenNote(_ id: String) {
     guard let open = openNotes.removeValue(forKey: id) else { return }
     open.discard()
+    let hadWindow = noteWindows[id] != nil
+    closeWindow(of: id)
+    defer { if hadWindow { say("“\(open.title.isEmpty ? "Untitled" : open.title)” was deleted on another device") } }
     for key in trails.keys { trails[key]?.removeAll { $0 == id } }
     if notePane == .beside(id) { notePane = nil }
     let index = tabs.firstIndex(of: id)
     tabs.removeAll { $0 == id }
     guard noteID == id else { return }
     noteID = nil
-    if let index, !tabs.isEmpty { self.open(tabs[min(index, tabs.count - 1)]) }
+    showTab(near: index)
     say("“\(open.title.isEmpty ? "Untitled" : open.title)” was deleted on another device")
   }
   func refreshActivity() async {
@@ -249,6 +273,7 @@ final class AppModel {
   // MARK: Moving around
 
   func show(_ area: Area) {
+    comeForward()
     loading?.cancel()
     finishEdit()
     leaveNote()
@@ -277,7 +302,12 @@ final class AppModel {
   }
   /// With a note it was followed from, there is a way back to that one.
   func open(_ id: String, inNewTab: Bool = false, followedFrom source: String? = nil) {
+    if let own = noteWindows[id] {
+      menuBar?.hide()
+      return bringForward(own.window)
+    }
     guard prepare(id, { [weak self] in self?.open(id, inNewTab: inNewTab, followedFrom: source) }) else { return }
+    comeForward()
     loading?.cancel()
     finishEdit()
     let previous = noteID
@@ -316,6 +346,7 @@ final class AppModel {
   }
   /// Opens a second note to the right of the open one.
   func openBeside(_ id: String) {
+    if let own = noteWindows[id] { return bringForward(own.window) }
     guard let noteID, id != noteID, prepare(id, { [weak self] in self?.openBeside(id) }) else { return }
     loading?.cancel()
     notePane = .beside(id)
@@ -351,19 +382,95 @@ final class AppModel {
     let trail = trails.removeValue(forKey: id) ?? []
     if noteID == id {
       noteID = nil
-      if let index, !tabs.isEmpty { open(tabs[min(index, tabs.count - 1)]) } else { (notePane, isFocusMode) = (nil, false) }
+      if !showTab(near: index) { (notePane, isFocusMode) = (nil, false) }
     }
     (trail + [id]).forEach(close)
+  }
+  /// Shows the tab that took the place of a closed one.
+  @discardableResult
+  private func showTab(near index: Int?) -> Bool {
+    guard let index, !tabs.isEmpty else { return false }
+    let id = tabs[min(index, tabs.count - 1)]
+    guard prepare(id, { [weak self] in self?.open(id) }) else { return false }
+    show(id)
+    return true
   }
   /// Closes a note everywhere, because it is going away.
   func forget(_ id: String) {
     for key in trails.keys { trails[key]?.removeAll { $0 == id } }
     if notePane == .beside(id) { notePane = nil }
+    closeWindow(of: id)
     if tabs.contains(id) { closeTab(id) } else { close(id) }
+  }
+
+  // MARK: Windows
+
+  /// Moves a note to a window of its own, with its place and its undo steps.
+  func openInWindow(_ id: String) {
+    if let own = noteWindows[id] { return bringForward(own.window) }
+    guard prepare(id, { [weak self] in self?.openInWindow(id) }), let open = openNotes[id] else { return }
+    loading?.cancel()
+    let new = remake(open)
+    new.takesFocus = true
+    let own = NoteWindow(self, id, from: keyNoteID.flatMap { noteWindows[$0]?.window } ?? window)
+    // Before it leaves the main window, so that it isn't let go of.
+    noteWindows[id] = own
+    for key in trails.keys { trails[key]?.removeAll { $0 == id } }
+    if notePane == .beside(id) { notePane = nil }
+    if tabs.contains(id) { closeTab(id) }
+    openNotes[id] = new
+    bringForward(own.window)
+  }
+  func openInMainWindow(_ id: String) {
+    guard let own = noteWindows.removeValue(forKey: id), let open = openNotes[id] else { return }
+    let new = remake(open)
+    new.takesFocus = true
+    openNotes[id] = new
+    if keyNoteID == id { keyNoteID = nil }
+    own.window.close()
+    showMain()
+    self.open(id, inNewTab: noteID != nil)
+  }
+  func noteWindowClosed(_ id: String) {
+    guard noteWindows.removeValue(forKey: id) != nil else { return }
+    if keyNoteID == id { keyNoteID = nil }
+    close(id)
+  }
+  /// Leaves the note itself to the caller.
+  private func closeWindow(of id: String) {
+    guard let own = noteWindows.removeValue(forKey: id) else { return }
+    if keyNoteID == id { keyNoteID = nil }
+    own.window.close()
+  }
+  func showMain() {
+    menuBar?.hide()
+    isMainClosed = false
+    window.map(bringForward)
+  }
+  /// For what was asked for somewhere else and shows in the main window.
+  private func comeForward() {
+    if isMainClosed || keyNoteID != nil || menuBar?.isShown == true { showMain() }
+  }
+  /// The app goes on in the menu bar or in the windows of notes. Without any of them it quits.
+  func closeMain() {
+    guard let window else { return }
+    guard menuBar?.isInstalled == true || !noteWindows.isEmpty else { return window.close() }
+    settle()
+    isMainClosed = true
+    guard window.styleMask.contains(.fullScreen) else { return window.orderOut(nil) }
+    // A window that is ordered out in full screen leaves an empty space behind.
+    var exit: NSObjectProtocol?
+    exit = NotificationCenter.default.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated {
+        exit.map(NotificationCenter.default.removeObserver)
+        if self?.isMainClosed == true { self?.window?.orderOut(nil) }
+      }
+    }
+    window.toggleFullScreen(nil)
   }
   /// Lets go of a note's editor, unless it is still shown or a way back leads to it.
   private func close(_ id: String) {
-    guard !tabs.contains(id), notePane != .beside(id), !trails.values.contains(where: { $0.contains(id) }) else { return }
+    guard !tabs.contains(id), noteWindows[id] == nil, notePane != .beside(id), !trails.values.contains(where: { $0.contains(id) }) else { return }
     openNotes[id]?.settle()
     let blank = isBlank(id)
     openNotes[id] = nil
@@ -408,13 +515,24 @@ final class AppModel {
   func newNote(titled title: String = "", in notebookID: String? = nil) {
     let notebook: String? =
       if let notebookID { notebookID }
-      else if let noteID { library.note(noteID)?.notebookIDs.first }
+      else if let noteID = keyNoteID ?? noteID { library.note(noteID)?.notebookIDs.first }
       else if area == .notes, case .notebook(let id) = scope { id }
       else { library.notebook(preferences.noteNotebookID)?.id }
-    let note = library.addNote(titled: title, in: notebook)
-    if let status = preferences.noteStatus { library.updateNote(note.id) { $0.status = status } }
+    let note = addNote(titled: title, in: notebook)
     open(note.id, inNewTab: noteID != nil)
     if title.isEmpty { self.note?.focusesTitle = true }
+  }
+  func addNote(titled title: String, in notebookID: String?) -> Note {
+    let note = library.addNote(titled: title, in: notebookID)
+    if let status = preferences.noteStatus { library.updateNote(note.id) { $0.status = status } }
+    return note
+  }
+  /// Adds a note without opening it.
+  func keepNote(titled title: String) {
+    let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !title.isEmpty else { return }
+    let note = addNote(titled: title, in: library.notebook(preferences.noteNotebookID)?.id)
+    say("Note added", action: "Open") { [weak self] in self?.open(note.id) }
   }
   func trashNote(_ id: String) {
     guard let note = library.note(id) else { return }
@@ -672,6 +790,7 @@ final class AppModel {
   // MARK: Overlays and messages
 
   func present(_ overlay: Overlay) {
+    comeForward()
     if self.overlay == nil { focusBeforeOverlay = window?.firstResponder }
     if self.overlay != overlay { overlayNumber += 1 }
     self.overlay = overlay
@@ -684,7 +803,8 @@ final class AppModel {
     focusBeforeOverlay = nil
   }
   func say(_ message: String, action: String = "Undo", undo: (() -> Void)? = nil) {
-    let toast = Toast(message: message, undo: undo, action: action)
+    let place: Toast.Place = menuBar?.isShown == true ? .menuBar : keyNoteID.map { .note($0) } ?? .main
+    let toast = Toast(message: message, undo: undo, action: action, place: place)
     self.toast = toast
     NSAccessibility.post(
       element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: message])

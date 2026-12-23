@@ -13,7 +13,7 @@ final class PreferencesTests {
   private static let changed = {
     var all = Preferences()
     (all.mode, all.accent, all.isCompact, all.startsWithLastNote, all.lastNoteID) = (.dark, .coral, true, true, "note")
-    (all.showsCounts, all.hasMotion) = (false, false)
+    (all.showsCounts, all.hasMotion, all.showsMenuBarIcon) = (false, false, false)
     (all.noteFont, all.textSize, all.writingWidth, all.lineSpacing) = (.serif, .large, .wide, .airy)
     (all.usesMarkdownShortcuts, all.checksSpelling, all.alwaysShowsToolbar, all.isTypewriter) = (false, false, true, true)
     (all.noteNotebookID, all.noteStatus, all.newTasks.priority, all.newTasks.length) = ("home", .active, .medium, 90)
