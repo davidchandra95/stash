@@ -50,6 +50,8 @@ The app is generated at `src-tauri/target/release/bundle/macos/Stash.app`.
 
 The native macOS app in `macos/` is a preview with its own library. Build it with `macos/build-app.sh`. Before the first `swift build` or `swift test` there, and after every change in `crates/`, run `macos/build-core.sh`, which builds the shared Rust storage.
 
+The native Android app in `android/` is at an early stage and has no storage yet. With `ANDROID_HOME` set, run `./gradlew :model:test :document:test` or `./gradlew :app:assembleDebug` there. It installs beside the current app as Stash Preview.
+
 ## Working prototype
 
 - Three-pane workspace with notebook, tag, date, checklist, pinned, and trash filters.
