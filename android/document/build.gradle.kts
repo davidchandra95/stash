@@ -17,3 +17,8 @@ tasks.test {
     inputs.dir(fixtures)
     systemProperty("stash.fixtures", fixtures.path)
 }
+
+// The note format has one copy, generated from the TipTap editor.
+tasks.processResources {
+    from(fixtures.resolve("editor/schema.json")) { into("stash") }
+}

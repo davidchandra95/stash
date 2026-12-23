@@ -126,7 +126,12 @@ Phases 1 and 2 are independent of each other. Neither needs the shared storage.
 - Port the document rules, then the task and calendar rules.
 - Read the shared fixtures. Add fixtures for repeats, filters and reminders, generated from the TypeScript code.
 
-**So far:** the project in `android/` has all four modules. `model` has schedules and repeats, `document` reads and writes note JSON, and `app` has the five tabs with empty pages and runs on an Android 15 emulator. `editor` is empty.
+**So far:** the project in `android/` has all four modules. `model` has schedules and repeats, `document` has the full rules for editing a note, and `app` has the five tabs with empty pages and runs on an Android 15 emulator. `editor` is empty.
+
+`document` gives the same result as the current editor for all 449 recorded notes (4,024 edits), on the Mac and on Android 15. A private run with new seeds covered 86,302 more edits. Three differ, and the two that were also replayed in Swift differ there in the same way:
+
+- Web addresses do not become links while typing (two cases). Neither native app has this yet.
+- Deleting a column that holds a nested table can leave the caret in the cell before instead of the cell after (one case).
 
 **Gate:** Kotlin gives the same result as TypeScript for every fixture.
 
@@ -158,7 +163,7 @@ Disposable code, run with both text view candidates on a physical phone:
 ### Phase 4: Usable notes app
 
 - Home, Notes, notebooks, search, note page, trash, Quick Access and status.
-- Editor basics: headings, marks, links, mixed lists, checkboxes, quotes, code and images.
+- Editor basics: headings, marks, links (also while typing an address), mixed lists, checkboxes, quotes, code and images.
 - Appearance settings, sync sign-in, manual and automatic sync, conflict copies.
 
 **Gate:** you can use it daily for ordinary notes, as a separate sync device.
@@ -222,9 +227,8 @@ Approved 23 December 2026:
 
 ## First tasks
 
-1. Port the document rules and run them against the fixtures.
-2. Port the remaining task and calendar rules.
-3. Measure the current app and run the editor test on a physical phone.
+1. Port the remaining task and calendar rules.
+2. Measure the current app and run the editor test on a physical phone.
 
 ## Sources
 
