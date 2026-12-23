@@ -1,9 +1,9 @@
 import { checkboxAriaChecked, checkboxGlyph, nextCheckboxState } from './checkbox'
 import { isMarkdownEditor } from './markdownContext'
-import { Node, InputRule, mergeAttributes, type Editor } from '@tiptap/core'
+import { Node, InputRule, commands, mergeAttributes, type Editor } from '@tiptap/core'
 import { Fragment, Slice, type Node as DocumentNode } from '@tiptap/pm/model'
 import { NodeSelection, Plugin, type EditorState, type Transaction } from '@tiptap/pm/state'
-import { ReplaceAroundStep, ReplaceStep, canJoin } from '@tiptap/pm/transform'
+import { ReplaceAroundStep, ReplaceStep, canJoin, joinPoint } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 export type ListKind = 'bullet' | 'number' | 'task'
 
@@ -444,6 +444,22 @@ export const MixedListItem = Node.create({
       }
       update(node)
       return { dom, contentDOM, update }
+    }
+  },
+  addCommands() {
+    return {
+      // Tiptap's Delete handler for lists joins at the nearest joinable ancestor, which can be
+      // the table cell itself. Stop at isolating nodes, as ProseMirror's joinForward does.
+      joinItemForward: () => (props) => {
+        const { $from } = props.state.selection
+        const point = joinPoint(props.state.doc, $from.pos, 1)
+        for (let depth = $from.depth; depth > 0; depth--) {
+          if (!$from.node(depth).type.spec.isolating) continue
+          if (point != null && point >= $from.after(depth)) return false
+          break
+        }
+        return commands.joinItemForward()(props)
+      },
     }
   },
   addProseMirrorPlugins() {

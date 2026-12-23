@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import { writingExtensions } from './extensions'
@@ -350,4 +350,92 @@ it('Enter on a whitespace-only nested item outdents with the parent kind and the
   key(e, 'Enter')
   expect(e.isActive('mixedListItem')).toBe(false)
   expect(e.state.selection.$from.depth).toBe(1)
+})
+
+const list = (...texts: string[]) =>
+  `<ul>${texts.map((text) => `<li><p>${text}</p></li>`).join('')}</ul>`
+const table = (...rows: string[][]) =>
+  `<table>${rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`).join('')}</table>`
+const nestedList = '<ul><li><p>Parent</p><ul><li><p>Caret</p></li></ul></li></ul>'
+const deleteKeys: [string, KeyboardEventInit][] = [
+  ['Delete', {}],
+  ['Mod-Delete', { ctrlKey: true }],
+  ['Alt-Delete', { altKey: true }],
+]
+const cells = (e: Editor) => {
+  const result: unknown[] = []
+  e.state.doc.descendants((node) => {
+    if (node.type.name === 'tableCell') result.push(node.toJSON())
+  })
+  return result
+}
+// Alt-Delete is only bound on macOS, which Tiptap detects when the editor is created.
+const makeOnMac = (content: string) => {
+  const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')
+  const e = make(content)
+  platform.mockRestore()
+  return e
+}
+describe.each(deleteKeys)('%s at the end of a list in a table cell', (_name, extra) => {
+  it.each([
+    ['a list in the next cell', table([list('One', 'Caret'), list('Next', 'Last')])],
+    ['a paragraph in the next cell', table([list('One', 'Caret'), '<p>Next</p>'])],
+    ['a nested list before a list', table([nestedList, list('Next', 'Last')])],
+    ['a nested list before a paragraph', table([nestedList, '<p>Next</p>'])],
+    ['the last cell of a row', table([list('One'), list('Caret')], [list('Next'), list('Last')])],
+    ['the last cell of a table', table([list('Caret')]) + table([list('Next')])],
+  ])('changes nothing: %s', (_case, html) => {
+    const e = makeOnMac(html)
+    e.commands.setTextSelection(pos(e, 'Caret') + 5)
+    const before = e.getJSON()
+    key(e, 'Delete', extra)
+    expect(e.getJSON()).toEqual(before)
+  })
+  it.each([
+    ['a list', '<p>Tail</p>', list('Next')],
+    ['a paragraph', '<p>Tail</p>', '<p>Next</p>'],
+    ['a list after a later list', `<p>Tail</p>${list('Later')}`, list('Next')],
+  ])('pulls in the following paragraph but not the next cell: %s', (_case, tail, next) => {
+    const e = makeOnMac(table([list('One', 'Caret') + tail, next]))
+    const outside = makeOnMac(list('One', 'Caret') + tail)
+    const nextCell = cells(e)[1]
+    for (const editor of [e, outside]) {
+      editor.commands.setTextSelection(pos(editor, 'Caret') + 5)
+      key(editor, 'Delete', extra)
+    }
+    expect(cells(e)).toHaveLength(2)
+    expect(cells(e)[1]).toEqual(nextCell)
+    expect(e.state.doc.firstChild!.firstChild!.firstChild!.firstChild!.toJSON()).toEqual(
+      outside.state.doc.firstChild!.toJSON(),
+    )
+    expect(items(e).length).toBeGreaterThanOrEqual(3)
+  })
+  it('still joins the next item of the same cell', () => {
+    const e = makeOnMac(table([list('Caret', 'Two'), list('Next')]))
+    const nextCell = cells(e)[1]
+    e.commands.setTextSelection(pos(e, 'Caret') + 5)
+    key(e, 'Delete', extra)
+    expect(e.state.doc.firstChild!.firstChild!.firstChild!.textContent).toBe('CaretTwo')
+    expect(cells(e)[1]).toEqual(nextCell)
+  })
+})
+it.each([
+  ['Backspace', {}],
+  ['Mod-Backspace', { ctrlKey: true }],
+  ['Alt-Backspace', { altKey: true }],
+])('%s at the start of a cell never changes the previous cell', (_name, extra) => {
+  for (const previous of [list('One', 'Two'), '<p>One</p>'])
+    for (const current of [list('Caret', 'After'), nestedList, '<p>Caret</p>'])
+      for (const html of [table([previous, current]), table([previous], [current])]) {
+        const e = makeOnMac(html)
+        const previousCell = cells(e)[0]
+        // Keep pressing: lifting the item out of its list must not lead into the other cell.
+        e.commands.setTextSelection(pos(e, 'Caret'))
+        for (let press = 0; press < 4; press++) {
+          key(e, 'Backspace', extra)
+          expect(cells(e)).toHaveLength(2)
+          expect(cells(e)[0]).toEqual(previousCell)
+        }
+        expect(e.state.doc.textContent).toContain('Caret')
+      }
 })
