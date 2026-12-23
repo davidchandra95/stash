@@ -1,3 +1,4 @@
+import ChoiceField from '../components/ChoiceField'
 import { useState, type CSSProperties } from 'react'
 import AppTooltip from '../components/AppTooltip'
 import { Check } from '../icons'
@@ -180,23 +181,20 @@ export function FrequencyEditor({
         </div>
       )}
       {value.kind === 'weekly' && (
-        <select
+        <ChoiceField
           className="field habit-times"
-          aria-label="Times a week"
+          label="Times a week"
           value={value.times}
           disabled={disabled}
-          onChange={(event) => {
-            const next = Number(event.target.value)
-            setTimes(next)
-            onChange({ kind: 'weekly', times: next })
+          options={[1, 2, 3, 4, 5, 6, 7].map((n) => ({
+            value: n,
+            label: n === 1 ? 'Once a week' : `${n} times a week`,
+          }))}
+          onChange={(times) => {
+            setTimes(times)
+            onChange({ kind: 'weekly', times })
           }}
-        >
-          {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-            <option key={n} value={n}>
-              {n === 1 ? 'Once a week' : `${n} times a week`}
-            </option>
-          ))}
-        </select>
+        />
       )}
     </div>
   )

@@ -92,7 +92,7 @@ async function tab(name: string) {
   expect(button, name).toBeTruthy()
   await act(async () => button.click())
 }
-/** Opens the sheet under the page title, from a tab's own list. */
+/** Opens the menu under the page title, from a tab's own list. */
 async function browse() {
   const button = document.querySelector<HTMLElement>('.mobile-title-button')!
   expect(button, 'title button').toBeTruthy()
@@ -201,21 +201,16 @@ it('opens settings categories as pages, preserves values, and hides desktop-only
   await click('Settings')
   expect(document.querySelector('[aria-label="Theme"]')).toBeNull()
   await click('Typography')
-  const picker = document.querySelector<HTMLSelectElement>('[aria-label="Note font"]')!
-  expect([...picker.options].map((o) => o.textContent)).toEqual([
+  await click('Note font')
+  expect([...document.querySelectorAll('.mobile-popup button')].map((o) => o.textContent)).toEqual([
     'System sans',
     'System serif',
     'System monospace',
   ])
-  await act(async () => {
-    picker.value = 'system'
-    picker.dispatchEvent(new Event('change', { bubbles: true }))
-  })
+  await click('System serif')
   await click('Back')
   await click('Typography')
-  expect(document.querySelector<HTMLSelectElement>('[aria-label="Note font"]')!.value).toBe(
-    'system',
-  )
+  expect(document.querySelector('[aria-label="Note font"]')?.textContent).toBe('System serif')
   await click('Back')
   await click('Editor')
   expect(document.querySelector('[aria-label="Cursor style"]')).toBeNull()
@@ -291,7 +286,7 @@ it('restores an offscreen virtual list and its focusable note after Android Back
   }))
   await act(async () => library.setNotes(notes))
   const pane = document.querySelector<HTMLElement>('.mobile-list')!
-  const offset = 500 * 44
+  const offset = 500 * 52
   await act(async () => {
     pane.scrollTop = offset
     pane.dispatchEvent(new Event('scroll'))
@@ -315,7 +310,7 @@ it('marks the shell with the saved checkbox side', async () => {
   await act(async () => library.setAppearance(appearance))
 })
 
-it('takes color mode from the document root and mirrors the desktop sidebar in the browse sheet', async () => {
+it('takes color mode from the document root and mirrors the desktop sidebar in the browse menu', async () => {
   const appearance = library.getSnapshot().appearance
   expect(document.documentElement.dataset.palette).toBeUndefined()
   expect(document.documentElement.dataset.theme).toMatch(/^(light|dark)$/)
@@ -330,7 +325,7 @@ it('takes color mode from the document root and mirrors the desktop sidebar in t
   await act(async () => library.setAppearance(appearance))
 })
 
-it('says what an empty list is, and points at the + only where there is one', async () => {
+it('shows an inline create action only on empty pages that accept new items', async () => {
   const empty = () => document.querySelector('.mobile-empty')?.textContent
   await browse()
   await click('Trash')
@@ -339,7 +334,7 @@ it('says what an empty list is, and points at the + only where there is one', as
   await browse()
   await click('Status')
   await click('On Hold')
-  expect(empty()).toBe('No notes hereTap the plus to write one.')
+  expect(empty()).toBe('No notes hereNew note')
   expect(document.querySelector('.mobile-compose')).toBeTruthy()
 })
 
@@ -348,7 +343,7 @@ it('opens note actions from a long-press, and keeps a button for keyboard and sc
   const longPress = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
   await act(async () => row.querySelector('.mobile-note-label')!.dispatchEvent(longPress))
   expect(longPress.defaultPrevented).toBe(true)
-  expect(document.querySelector('.mobile-sheet h2')?.textContent).toBe('Direct note')
+  expect(document.querySelector('.mobile-popup')?.getAttribute('aria-label')).toBe('Direct note')
   expect(
     [...document.querySelectorAll('.mobile-sheet-tiles button')].map((b) => [
       b.getAttribute('aria-label') ?? b.textContent,
@@ -362,13 +357,13 @@ it('opens note actions from a long-press, and keeps a button for keyboard and sc
   ])
   expect(document.querySelector('.mobile-sheet-value')?.textContent).toBe('Parent')
   await androidBack()
-  expect(document.querySelector('.mobile-sheet')).toBeNull()
+  expect(document.querySelector('.mobile-popup')).toBeNull()
   await click('Actions for Direct note')
   await click('Pin to top')
   expect(library.getSnapshot().notes.find((n) => n.id === 'Direct note')?.pinned).toBe(true)
 })
 
-it('sets a note status from its actions and lists status views in the browse sheet', async () => {
+it('sets a note status from its actions and lists status views in the browse menu', async () => {
   const sheet = await browse()
   await click('Status')
   expect(
@@ -382,7 +377,7 @@ it('sets a note status from its actions and lists status views in the browse she
   await click('Actions for Direct note')
   expect(find('Status').textContent).toBe('StatusNone')
   await click('Status')
-  expect(document.querySelector('.mobile-sheet h2')?.textContent).toBe('Status')
+  expect(document.querySelector('.mobile-popup')?.getAttribute('aria-label')).toBe('Status')
   await act(async () =>
     [...document.querySelectorAll<HTMLLabelElement>('.mobile-membership')]
       .find((label) => label.textContent === 'On Hold')!
@@ -458,15 +453,13 @@ async function openList(name: string) {
   expect(row, name).toBeTruthy()
   await act(async () => row.click())
 }
-/** Adds a task from the page's + button, then closes the sheet. */
+/** Adds a task from the page's + button and waits for the sheet to close. */
 async function addTask(text: string) {
   await click('Add task')
   const field = document.querySelector<HTMLInputElement>('.mobile-add-task .new-task-input')!
   await setText(field, text)
   await act(async () => field.form!.requestSubmit())
-  await vi.waitFor(() => expect(field.value).toBe(''))
-  await androidBack()
-  expect(document.querySelector('.mobile-add-task')).toBeNull()
+  await vi.waitFor(() => expect(document.querySelector('.mobile-add-task')).toBeNull())
 }
 async function openTaskRow(title: string) {
   await act(async () => taskRow(title).querySelector<HTMLElement>('.mobile-task-label')!.click())
@@ -538,11 +531,34 @@ it('switches tabs, keeping an open project, and leaves the app only from Notes',
   expect(tauriCore.invoke).toHaveBeenCalledWith('mobile_background')
 })
 
+it('keeps a failed task draft for retry, then closes on success', async () => {
+  await tab('Tasks')
+  await click('Add task')
+  const field = document.querySelector<HTMLInputElement>('.mobile-add-task .new-task-input')!
+  await setText(field, 'Retry this task')
+  const save = vi.spyOn(projectStore, 'save').mockRejectedValueOnce(Error('Disk full'))
+  try {
+    await act(async () => field.form!.requestSubmit())
+    expect(document.querySelector('.mobile-add-task [role="alert"]')?.textContent).toContain('Disk full')
+    expect(field.value).toBe('Retry this task')
+  } finally {
+    save.mockRestore()
+  }
+  await act(async () => field.form!.requestSubmit())
+  await vi.waitFor(() => expect(document.querySelector('.mobile-add-task')).toBeNull())
+  expect(storedTask('Retry this task')).toBeTruthy()
+})
+
 it('fills in the page and the picked date when adding from the sheet', async () => {
   await tab('Calendar')
   localStorage.removeItem('stash-calendar-date')
   await click('Add task')
+  const priorityPress = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+  document.querySelector('.add-task-chips [data-priority]')!.dispatchEvent(priorityPress)
+  expect(priorityPress.defaultPrevented).toBe(true)
   await click('Priority: None')
+  expect(document.querySelector('.mobile-popup')?.getAttribute('aria-label')).toBe('Priority')
+  await click('Low')
   const chip = () => document.querySelector<HTMLElement>('.add-task-buttons .is-date')!
   expect(chip().textContent).toContain('Today')
   await act(async () => chip().click())
@@ -554,7 +570,9 @@ it('fills in the page and the picked date when adding from the sheet', async () 
   await click('Add time')
   const field = document.querySelector<HTMLInputElement>('.mobile-add-task .new-task-input')!
   await setText(field, 'Picked in the sheet')
-  // Pressing send must not take focus from the field, or the keyboard closes between tasks.
+  const description = document.querySelector<HTMLTextAreaElement>('.mobile-draft-description')!
+  await setText(description, '  Gate 12\nBring tickets  ')
+  // Pressing send must not take focus from the field, while the save is pending.
   const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
   document.querySelector('.add-task-submit')!.dispatchEvent(press)
   expect(press.defaultPrevented).toBe(true)
@@ -563,9 +581,8 @@ it('fills in the page and the picked date when adding from the sheet', async () 
   expect(effectiveDueDate(storedTask('Picked in the sheet'))).toBe(addDays(today(), 1))
   expect(storedTask('Picked in the sheet').schedule?.kind).toBe('point')
   expect(storedTask('Picked in the sheet').priority).toBe(1)
-  expect(document.querySelector('.mobile-add-task-note')?.textContent).toContain(
-    'Picked in the sheet',
-  )
+  expect(storedTask('Picked in the sheet').description).toBe('Gate 12\nBring tickets')
+  expect(document.querySelector('.mobile-add-task')).toBeNull()
 })
 
 it('schedules a task from smart input and lists it under Next 7 Days with its project', async () => {
@@ -578,7 +595,7 @@ it('schedules a task from smart input and lists it under Next 7 Days with its pr
   )
   await act(async () => input.form!.requestSubmit())
   await vi.waitFor(() => expect(storedTask('Call vendor').schedule?.kind).toBe('point'))
-  await androidBack()
+  expect(document.querySelector('.mobile-add-task')).toBeNull()
   await openList('Next 7 Days')
   expect(page().querySelector('.mobile-heading-title')!.textContent).toBe('Next 7 Days')
   expect(taskRow('Call vendor').textContent).toContain('Inbox')
@@ -610,7 +627,7 @@ it('switches a project to Board columns and the project list to a Timeline', asy
   expect(columns[0].textContent).toContain('Card')
 })
 
-it('offers PDFs in the browse sheet', async () => {
+it('offers PDFs in the browse menu', async () => {
   await browse()
   await click('PDFs')
   expect(document.querySelector('nav[aria-label="PDFs"]')).toBeTruthy()
@@ -619,9 +636,10 @@ it('offers PDFs in the browse sheet', async () => {
 
 it('opens the project store and waits for task saves when the library flushes', async () => {
   expect(projectStore.getSnapshot().ready).toBe(true)
-  const register = vi.spyOn(library, 'registerFlush')
+  const flush = vi.spyOn(projectStore, 'flush')
   await act(async () => root.render(<MobileApp key="again" />))
-  expect(register).toHaveBeenCalledWith(projectStore.flush)
+  await act(async () => library.flush())
+  expect(flush).toHaveBeenCalledTimes(1)
 })
 
 it('walks project list, project, task and back with Android Back', async () => {
@@ -640,9 +658,9 @@ it('walks project list, project, task and back with Android Back', async () => {
   )
   expect(document.querySelector('.mobile-header-context')?.textContent).toBe('Website relaunch')
   await click('Task actions')
-  expect(document.querySelector('.mobile-sheet')).toBeTruthy()
+  expect(document.querySelector('.mobile-popup')).toBeTruthy()
   await androidBack()
-  expect(document.querySelector('.mobile-sheet')).toBeNull()
+  expect(document.querySelector('.mobile-popup')).toBeNull()
   expect(document.querySelector('[aria-label="Task title"]')).toBeTruthy()
   await androidBack()
   expect(document.querySelector('.mobile-header h1')?.textContent).toBe('Website relaunch')
@@ -754,7 +772,7 @@ it('renders, toggles and opens task mentions in the mobile editor', async () => 
   expect(document.querySelector('.task-ref')).toBeTruthy()
 })
 
-it('creates, edits, duplicates and deletes a task filter from the browse sheet, with undo', async () => {
+it('creates, edits, duplicates and deletes a task filter from the browse menu, with undo', async () => {
   try {
     await tab('Tasks')
     await browse()
@@ -841,7 +859,7 @@ it('sets the date, time, repeat and reminders in one sheet, with Back leaving in
   await act(async () => document.querySelector<HTMLElement>('.mobile-when-parsed')!.click())
   expect(effectiveDueDate(task())).toBe(addDays(today(), 1))
   expect(task().schedule?.kind).toBe('point')
-  expect(page().querySelector('.detail-chip.is-date')?.textContent).toContain('3:00 PM')
+  expect(page().querySelector('#mobile-task-date')?.textContent).toContain('3:00 PM')
 
   const row = (label: string) =>
     act(async () =>
@@ -888,10 +906,10 @@ it('keeps a separate deadline until the date changes, and moves projects from th
     } as Partial<Task>)
   })
   const before = storedTask('Write homepage copy').schedule
-  const deadline = [...page().querySelectorAll<HTMLElement>('.detail-chip')].find((b) =>
+  const deadline = [...page().querySelectorAll<HTMLElement>('.mobile-task-value')].find((b) =>
     b.textContent?.startsWith('Deadline'),
   )!
-  await act(async () => page().querySelector<HTMLElement>('.detail-chip.is-date')!.click())
+  await act(async () => page().querySelector<HTMLElement>('#mobile-task-date')!.click())
   expect(document.querySelector('.mobile-when-hint.is-warning')?.textContent).toContain('deadline')
   // Tapping the day already chosen changes nothing.
   await act(async () =>
@@ -907,7 +925,7 @@ it('keeps a separate deadline until the date changes, and moves projects from th
   await act(async () =>
     document.querySelector<HTMLElement>('.mobile-header-context button')!.click(),
   )
-  expect(document.querySelector('.mobile-sheet h2')?.textContent).toBe('Move to project')
+  expect(document.querySelector('.mobile-popup')?.getAttribute('aria-label')).toBe('Move to project')
 })
 
 it('moves a task up and down within its status group from the project task actions', async () => {
@@ -1110,6 +1128,51 @@ describe('board drag', () => {
   })
 })
 
+it('closes the date picker before the habit draft on Android Back', async () => {
+  await tab('Habits')
+  await click('New habit')
+  const field = document.querySelector<HTMLInputElement>('.habit-dialog input')!
+  await setText(field, 'Read before bed')
+  await act(async () => document.querySelector<HTMLButtonElement>('.habit-dialog .date-field')!.click())
+  expect(document.querySelector('.date-picker')).toBeTruthy()
+  await androidBack()
+  expect(document.querySelector('.date-picker')).toBeNull()
+  expect(field.isConnected).toBe(true)
+  expect(field.value).toBe('Read before bed')
+  await androidBack()
+  expect(document.querySelector('.habit-dialog')).toBeNull()
+})
+
+it('commits a focused habit log and name when Android Back or app pause flushes the library', async () => {
+  await tab('Habits')
+  const open = async () => {
+    const habit = document.querySelector<HTMLButtonElement>('.mobile-habit-name')!
+    await act(async () => habit.click())
+  }
+  const note = () => document.querySelector<HTMLTextAreaElement>('.habit-log-input')!
+  const name = () => document.querySelector<HTMLInputElement>('[aria-label="Habit name"]')!
+  await open()
+  const before = note().value
+  const previousName = name().value
+  await act(async () => note().focus())
+  await setText(note(), 'Five pages before bed')
+  // Back has already hidden the keyboard. The WebView still has a focused textarea.
+  await androidBack()
+  await open()
+  expect(note().value).toBe('Five pages before bed')
+  await act(async () => name().focus())
+  await setText(name(), 'Read before bed')
+  await act(async () => library.flush())
+  await androidBack()
+  await open()
+  expect(name().value).toBe('Read before bed')
+  await act(async () => name().focus())
+  await setText(name(), previousName)
+  await act(async () => note().focus())
+  await setText(note(), before)
+  await androidBack()
+})
+
 it('shows habits as one week grid where any day can be checked off', async () => {
   await tab('Habits')
   const row = () =>
@@ -1156,29 +1219,61 @@ describe('calendar', () => {
   beforeEach(() => stored.forEach((key) => localStorage.removeItem(key)))
   afterEach(() => stored.forEach((key) => localStorage.removeItem(key)))
 
-  it('chooses among the desktop views from a sheet and remembers the choice', async () => {
+  it('chooses a calendar view from a popup and remembers the choice', async () => {
     await openList('Calendar')
     expect(view()).toBe('Day')
     await act(async () => trigger().click())
-    expect(sheet()).toBeTruthy()
-    for (const name of ['Day', 'Multi-Day · 3 days', 'Week', 'Month', 'Year', 'Agenda'])
+    expect(document.querySelector('.mobile-popup')?.getAttribute('aria-label')).toBe('Calendar view')
+    expect(sheet()).toBeNull()
+    for (const name of ['Day', '3 Days', 'Week', 'Month', 'Year', 'Agenda'])
       expect(find(name), name).toBeTruthy()
     await click('Week')
-    expect(sheet()).toBeNull()
+    expect(document.querySelector('.mobile-popup')).toBeNull()
     expect(view()).toBe('Week')
     expect(document.querySelectorAll('.calendar-day-headings > div').length).toBe(7)
     expect(localStorage.getItem('stash-calendar-view-mobile')).toBe('week')
 
     await act(async () => trigger().click())
     await click('More days')
-    await click('Multi-Day · 4 days')
+    await click('4 Days')
     expect(view()).toBe('4 Days')
     expect(document.querySelectorAll('.calendar-day-headings > div').length).toBe(4)
     // The desktop view setting is left alone.
     expect(localStorage.getItem('stash-calendar-view')).not.toBe('days')
   })
 
-  it('opens a day from the year, month and week headings', async () => {
+  it('keeps a month day open under a task and uses Back to return to the month', async () => {
+    const date = addDays(today(), 3)
+    const title = 'Check a booking from Month'
+    localStorage.setItem('stash-calendar-date', date)
+    localStorage.setItem('stash-calendar-view-mobile', 'month')
+    await openList('Calendar')
+    const rows = () => document.querySelectorAll('.mobile-month .calendar-board-week')
+    const list = () => document.querySelector('.mobile-month-list')
+    expect(rows().length).toBeGreaterThan(1)
+    await click(`Show ${date}`)
+    expect(rows()).toHaveLength(1)
+    expect(document.querySelector('.is-picked')?.getAttribute('data-calendar-day')).toBe(date)
+    await addTask(title)
+    expect(effectiveDueDate(storedTask(title))).toBe(date)
+    const task = [...list()!.querySelectorAll<HTMLButtonElement>('.mobile-month-open')].find(
+      (button) => button.textContent?.includes(title),
+    )!
+    await act(async () => task.click())
+    expect(document.querySelector('.mobile-task-page')).toBeTruthy()
+    await androidBack()
+    expect(list()?.textContent).toContain(title)
+    await act(async () => trigger().click())
+    await androidBack()
+    expect(list()).toBeTruthy()
+    expect(document.querySelector('.mobile-popup')).toBeNull()
+    await androidBack()
+    expect(list()).toBeNull()
+    expect(rows().length).toBeGreaterThan(1)
+    expect(view()).toBe('Month')
+  })
+
+  it('opens a day from the year and week headings', async () => {
     await openList('Calendar')
     await act(async () => trigger().click())
     await click('Year')
@@ -1209,13 +1304,16 @@ describe('calendar', () => {
 
     await click('Calendar actions')
     await click('Go to a date…')
-    expect(sheet()?.textContent).toContain('Go to a date')
+    expect(document.querySelector('.mobile-popup')?.getAttribute('aria-label')).toBe('Go to a date')
     await androidBack()
-    expect(sheet()).toBeNull()
+    expect(document.querySelector('.mobile-popup')).toBeNull()
     await click('Calendar actions')
     await click('Arrange tasks')
     expect(sheet()).toBeNull()
     expect(document.querySelector('.calendar-workspace')?.classList).toContain('has-arrange')
+    await androidBack()
+    expect(document.querySelector('.calendar-arrange')).toBeNull()
+    expect(view()).toBe('Day')
 
     await act(async () => trigger().click())
     await click('Week')
@@ -1393,8 +1491,10 @@ describe('calendar', () => {
       document.querySelector<HTMLElement>('button[aria-label^="Add all-day task on"]')!.click(),
     )
     await setText(document.querySelector<HTMLInputElement>('input[aria-label="Calendar task title"]')!, 'Sheet task')
+    await setText(sheet()!.querySelector<HTMLTextAreaElement>('.mobile-draft-description')!, 'Meet at gate 4')
     await act(async () => sheet()!.querySelector<HTMLFormElement>('form')!.requestSubmit())
     await vi.waitFor(() => expect(storedTask('Sheet task').schedule?.kind).toBe('allDay'))
+    expect(storedTask('Sheet task').description).toBe('Meet at gate 4')
     expect(sheet()).toBeNull()
   })
 })

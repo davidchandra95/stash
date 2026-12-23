@@ -1,8 +1,8 @@
 import { Copy, Pencil, Trash2 } from '../icons'
 import type { TaskFilter } from '../projects/filters'
 
-/** The bottom sheet of a saved filter's page: edit, duplicate, delete. */
-export function FilterActionsSheet({
+/** Actions in the menu on a saved filter's page. */
+export function FilterActionsMenu({
   filter,
   disabled,
   canDuplicate,

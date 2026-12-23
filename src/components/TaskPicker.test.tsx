@@ -10,6 +10,7 @@ import { noteMentionsTask } from '../projects/mentions'
 import { defaultAppearance } from '../storage/library'
 import { today } from '../projects/model'
 import { addDays } from '../projects/schedule'
+import { platform } from '../platform'
 import TaskPicker from './TaskPicker'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -73,6 +74,7 @@ beforeAll(() => projectStore.open())
 
 afterEach(async () => {
   if (root) await act(async () => root!.unmount())
+  platform.mobile = false
   root = undefined
   editor?.destroy()
   host?.remove()
@@ -149,11 +151,11 @@ it('keeps the task popover open while using the nested date options popover', as
 
   const trigger = picker()!.querySelector<HTMLButtonElement>('.smart-task-date-trigger')!
   await act(async () => trigger.click())
-  const optionsPopover = document.querySelector<HTMLElement>('.smart-task-options')
+  const optionsPopover = document.querySelector<HTMLElement>('.smart-date-popover')
   expect(optionsPopover).not.toBeNull()
 
   const todayButton = [...optionsPopover!.querySelectorAll<HTMLButtonElement>('button')].find(
-    (btn) => btn.textContent === 'Today',
+    (btn) => btn.querySelector('.smart-date-preset-name')?.textContent === 'Today',
   )!
   await act(async () => todayButton.click())
   expect(picker()).not.toBeNull()
@@ -170,6 +172,31 @@ it('keeps the task popover open while using the nested date options popover', as
     projectId: null,
     dueDate: today(),
   })
+})
+
+it('opens the mobile task sheet from /task, picks a day and inserts one reference', async () => {
+  platform.mobile = true
+  await mount()
+  await typeInEditor('Next: /task')
+  await act(async () => {
+    await editorKey('Enter')
+    await import('../mobile/MobileTaskPicker')
+  })
+  expect(picker()).toBeNull()
+  const sheet = document.querySelector<HTMLElement>('.mobile-sheet')!
+  const input = sheet.querySelector<HTMLInputElement>('.new-task-input')!
+  await setInputValue(input, 'Pay invoice')
+  await act(async () => sheet.querySelector<HTMLButtonElement>('.is-date')!.click())
+  const button = [...sheet.querySelectorAll<HTMLButtonElement>('.mobile-when-presets button')]
+    .find((option) => option.textContent?.startsWith('Tomorrow'))!
+  await act(async () => button.click())
+  await act(async () => input.form!.requestSubmit())
+  expect(document.querySelector('.mobile-sheet')).toBeNull()
+  const references = mentions(editor)
+  expect(references).toHaveLength(1)
+  const task = projectStore.getSnapshot().tasks.find((t) => t.id === references[0].taskId)
+  expect(task).toMatchObject({ title: 'Pay invoice', dueDate: addDays(today(), 1) })
+  expect(editor.getText()).toBe('Next: Pay invoice ')
 })
 
 it('does not open in a read-only editor', async () => {

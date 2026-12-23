@@ -162,9 +162,9 @@ for (const mobile of [false, true]) {
       el.scrollTop = 0
     })
     if (mobile) {
-      await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
+      await page.locator('.mobile-title-button').click()
       await page
-        .locator('.mobile-drawer .mobile-book-label')
+        .locator('.mobile-browse .mobile-book-label')
         .filter({ hasText: 'Personal' })
         .click()
     } else {
@@ -173,7 +173,7 @@ for (const mobile of [false, true]) {
     await expect(page.locator('.note-list-notebook')).toHaveCount(0)
     await expect(page.locator(previewLine).first()).toBeVisible()
     if (mobile) {
-      await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
+      await page.locator('.mobile-title-button').click()
       await page.getByRole('button', { name: /All notes/ }).click()
     } else
       await page

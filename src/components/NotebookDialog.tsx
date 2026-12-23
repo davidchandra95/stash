@@ -5,6 +5,7 @@ import { FolderOpen, X } from '../icons'
 import { isTauri } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { library } from '../storage/useLibrary'
+import { platform } from '../platform'
 import type { Notebook, NotebookIcon } from '../model'
 import { isNotebookIcon, NotebookIconGlyph } from '../notebookIcons'
 import NotebookIconPicker from './NotebookIconPicker'
@@ -185,7 +186,9 @@ export default function NotebookDialog({
               </Dialog.Title>
               <Dialog.Description className="dialog-description">
                 {editing
-                  ? `Change how ${notebook?.name} looks in the sidebar.`
+                  ? platform.mobile
+                    ? 'Change the name, color, or icon.'
+                    : `Change how ${notebook?.name} looks in the sidebar.`
                   : parent
                     ? `Inside ${parent.name}.`
                     : 'A home for a collection of notes.'}

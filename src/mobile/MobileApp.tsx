@@ -28,6 +28,9 @@ import {
   type NoteListMode,
 } from '../noteListPresentation'
 import MobileSheet from './MobileSheet'
+import MobilePopup, { usePopupAnchor } from './MobilePopup'
+import MobileCollection from './MobileCollection'
+import { useMobileMotion } from './useMobileMotion'
 import { addPluginListener, invoke, isTauri } from '@tauri-apps/api/core'
 import { platform } from '../platform'
 import { onBackButtonPress } from '@tauri-apps/api/app'
@@ -48,7 +51,6 @@ import {
   CalendarDays,
   ChevronDown,
   ChevronRight,
-  Feather,
   FilePlus2,
   Files,
   FolderPlus,
@@ -124,6 +126,7 @@ import {
 } from './navigation'
 import RecentReminders, { useRecentReminders } from '../projects/RecentReminders'
 import { useTaskReminders } from '../projects/reminderService'
+import { TaskRowsMotion } from '../projects/useTaskToggle'
 import { projectStore, useProjects } from '../projects/store'
 import { setRepeatNotify, type Notify } from '../projects/actions'
 import {
@@ -149,7 +152,7 @@ import {
 } from '../projects/filters'
 import { deleteTaskFilter, saveTaskFilter } from '../projects/filterActions'
 import { newId } from '../projects/store'
-import { FilterActionsSheet } from './MobileFilters'
+import { FilterActionsMenu } from './MobileFilters'
 import ProjectDialog from '../projects/ProjectDialog'
 import DeleteProjectDialog from '../projects/DeleteProjectDialog'
 import { taskLink } from '../editor/taskReferences'
@@ -204,7 +207,7 @@ const categoryNames = {
 }
 type BrowsePage = 'status' | 'tags' | 'pdfs' | 'filters'
 const browseTitles = { status: 'Status', tags: 'Tags', pdfs: 'PDFs', filters: 'Filters' }
-const tabs: { id: MobileTab; label: string; Icon: IconComponent }[] = [
+const tabs: { id: MobileTab; label: string; Icon: typeof FileText }[] = [
   { id: 'notes', label: 'Notes', Icon: FileText },
   { id: 'tasks', label: 'Tasks', Icon: ListTodo },
   { id: 'calendar', label: 'Calendar', Icon: CalendarDays },
@@ -238,9 +241,20 @@ export default function MobileApp() {
   const { notes, notebooks, appearance } = state
   const projectData = useProjects(state.ready)
   const habitData = useHabits(state.ready)
-  useEffect(() => library.registerFlush(habitStore.flush), [])
   const [habitDialog, setHabitDialog] = useState<{ habit?: Habit } | null>(null)
-  useEffect(() => library.registerFlush(projectStore.flush), [])
+  useEffect(
+    () =>
+      library.registerFlush(async () => {
+        // Android Back and app pause can leave the last field focused. Let its blur handler
+        // commit the draft before taking the snapshot of outstanding saves.
+        const field = document.activeElement
+        if (field instanceof HTMLElement && field.matches('.mobile-task-page :is(input, textarea)')) {
+          field.blur()
+        }
+        await Promise.all([habitStore.flush(), projectStore.flush()])
+      }),
+    [],
+  )
   const pdfs = usePdfs(state.ready)
   useEffect(() => library.registerFlush(pdfStore.flush), [])
   const pdfInput = useRef<HTMLInputElement>(null)
@@ -251,6 +265,11 @@ export default function MobileApp() {
   const routes = currentRoutes(navigation)
   const route = routes.at(-1)!
   const [overlay, setOverlay] = useState<Overlay | null>(null)
+  const popup = usePopupAnchor()
+  const OverlayPanel =
+    overlay?.kind === 'add-task' || overlay?.kind === 'task-when' || overlay?.kind === 'project-dates'
+      ? MobileSheet
+      : MobilePopup
   const [bookDialog, setBookDialog] = useState<{ parent?: Notebook; notebook?: Notebook } | null>(
     null,
   )
@@ -260,6 +279,26 @@ export default function MobileApp() {
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null)
   const [projectNotice, setProjectNotice] = useState<Parameters<Notify>[0]>(null)
   useEffect(() => setRepeatNotify(setProjectNotice), [])
+  const notice = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const element = notice.current
+    if (!projectNotice || !element) return
+    // An Undo action focused by a keyboard user must stay available.
+    let timer: number
+    const pause = () => window.clearTimeout(timer)
+    const resume = () => {
+      pause()
+      timer = window.setTimeout(() => setProjectNotice(null), 6000)
+    }
+    if (!element.contains(document.activeElement)) resume()
+    element.addEventListener('focusin', pause)
+    element.addEventListener('focusout', resume)
+    return () => {
+      pause()
+      element.removeEventListener('focusin', pause)
+      element.removeEventListener('focusout', resume)
+    }
+  }, [projectNotice])
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
   const [findOpen, setFindOpen] = useState(false)
   const [contentsOpen, setContentsOpen] = useState(false)
@@ -299,15 +338,19 @@ export default function MobileApp() {
     }
     setOverlay(null)
   }
-  useMotionPreference(appearance.animationsEnabled)
+  const [nativeReduced, setNativeReduced] = useState(false)
+  useMotionPreference(appearance.animationsEnabled, nativeReduced)
 
   useEffect(() => {
     const element = document.documentElement
     const pointer = () => {
       element.dataset.mobileFocusInput = 'pointer'
     }
-    const keyboard = () => {
-      element.dataset.mobileFocusInput = 'keyboard'
+    const keyboard = (event: KeyboardEvent) => {
+      // Typing on an Android keyboard is still touch input. Show rings for keyboard navigation.
+      if (event.key === 'Tab' || event.key.startsWith('Arrow')) {
+        element.dataset.mobileFocusInput = 'keyboard'
+      }
     }
     document.addEventListener('pointerdown', pointer, true)
     document.addEventListener('keydown', keyboard, true)
@@ -363,14 +406,32 @@ export default function MobileApp() {
         `${Math.max(0, window.innerHeight - (viewport?.height ?? window.innerHeight) - (viewport?.offsetTop ?? 0))}px`,
       )
     }
+    const resize = () => {
+      // A focus scroll can arrive while the keyboard is still moving. Only a
+      // resize makes the WebView's own height authoritative again.
+      document.documentElement.style.removeProperty('--mobile-keyboard-edge')
+      update()
+    }
     update()
-    viewport?.addEventListener('resize', update)
+    // The keyboard may already be open for the notebook name. Reveal results on focus
+    // as well as on resize, even when switching fields leaves the viewport unchanged.
+    const revealIconResults = () => {
+      const field = document.activeElement
+      if (field?.matches('.notebook-icon-picker input[type="search"]')) {
+        field.closest('.field-shell')?.scrollIntoView({ block: 'start' })
+      }
+    }
+    document.addEventListener('focusin', revealIconResults)
+    viewport?.addEventListener('resize', resize)
+    viewport?.addEventListener('resize', revealIconResults)
     viewport?.addEventListener('scroll', update)
-    window.addEventListener('resize', update)
+    window.addEventListener('resize', resize)
     return () => {
-      viewport?.removeEventListener('resize', update)
+      document.removeEventListener('focusin', revealIconResults)
+      viewport?.removeEventListener('resize', revealIconResults)
+      viewport?.removeEventListener('resize', resize)
       viewport?.removeEventListener('scroll', update)
-      window.removeEventListener('resize', update)
+      window.removeEventListener('resize', resize)
     }
   }, [])
   useEffect(() => {
@@ -395,6 +456,9 @@ export default function MobileApp() {
                 : `${route.kind}:${route.id}`
   // Two tabs can show the same page; each keeps its own scroll.
   const routeKey = `${navigation.tab}/${pageKey}`
+  const tabIndex = tabs.findIndex(({ id }) => id === navigation.tab)
+  const layout = route.kind === 'project' ? taskLayout : route.kind === 'projects' ? projectsLayout : ''
+  useMobileMotion(root, `${routeKey}/${layout}`, tabIndex, routes.length)
   // A note that goes away while focused sends no focusout.
   useEffect(() => {
     setWriting(!!document.activeElement?.closest('.tiptap, .writing-dock'))
@@ -665,7 +729,7 @@ export default function MobileApp() {
     }
     return false
   }
-  /** Leaves a page inside a sheet for the sheet's first page; any other sheet closes. */
+  /** Return to the first page of a date form or the list menu. */
   const overlayBack = () =>
     setOverlay(
       overlay?.kind === 'task-when' && overlay.inner
@@ -691,6 +755,15 @@ export default function MobileApp() {
   }
   const back = () => {
     if (blocked) return
+    if (overlay?.kind === 'browse' && overlay.page) {
+      overlayBack()
+      return
+    }
+    const popup = document.querySelector('.mobile-popup')
+    if (popup) {
+      popup.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      return
+    }
     if (closeKeyboard()) return
     if (document.querySelector('.rich-menu')) {
       active &&
@@ -703,9 +776,13 @@ export default function MobileApp() {
       return
     }
     // Let nested Radix controls dismiss before their owning sheet.
-    const nestedMenu = document.querySelector('[role="menu"]')
-    if (nestedMenu) {
-      nestedMenu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    const nested = document.querySelector('[role="menu"], .popover[role="dialog"]')
+    if (nested) {
+      nested.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      return
+    }
+    if (habitDialog) {
+      setHabitDialog(null)
       return
     }
     if (bookDialog || deleteBook || projectDialog || filterDialog || projectToDelete) {
@@ -716,14 +793,30 @@ export default function MobileApp() {
       setProjectToDelete(null)
       return
     }
-    if (overlay) {
+    if (overlay?.kind === 'task-when' && overlay.inner) {
       overlayBack()
       return
     }
-    // A sheet owned by a screen (the calendar's view menu and new-task draft) closes itself.
-    const owned = document.querySelector('[role="dialog"].mobile-sheet')
+    // Let the active sheet run its dismissal, including on Android Back.
+    const owned = document.querySelector('[role="dialog"]:is(.mobile-sheet, .dialog)')
     if (owned) {
       owned.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      return
+    }
+    const closePanel = root.current?.querySelector<HTMLButtonElement>(
+      '.mobile-arrange-close, [aria-label="Close PDF search"], .pdf-outline-header .icon-btn',
+    )
+    if (closePanel) {
+      closePanel.click()
+      return
+    }
+    if (route.kind === 'calendar' && route.monthDetail) {
+      dispatch({ type: 'replace', route: { kind: 'calendar', scroll: 0 } })
+      return
+    }
+    if (route.kind === 'list' && (searchOpen || route.query)) {
+      dispatch({ type: 'replace', route: { ...route, query: '' } })
+      setSearchOpen(false)
       return
     }
     if (findOpen || contentsOpen) {
@@ -744,10 +837,23 @@ export default function MobileApp() {
   }, [])
   useEffect(() => {
     if (!isTauri() || platform.platform !== 'android') return
-    const registration = addPluginListener<{ visible: boolean }>(
+    const lifecycle = addPluginListener<{ reduceMotion?: boolean }>(
+      'stash-platform',
+      'lifecycle',
+      ({ reduceMotion }) => {
+        if (reduceMotion !== undefined) setNativeReduced(reduceMotion)
+      },
+    )
+    const registration = addPluginListener<{ visible: boolean; targetHeight?: number }>(
       'stash-platform',
       'keyboard',
       (event) => {
+        const edge = (event.targetHeight ?? 0) / window.devicePixelRatio
+        if (edge > 0 && edge < window.innerHeight - 1) {
+          document.documentElement.style.setProperty('--mobile-keyboard-edge', `${edge}px`)
+        } else {
+          document.documentElement.style.removeProperty('--mobile-keyboard-edge')
+        }
         keyboardVisible.current = event.visible
         setKeyboardOpen(event.visible)
         // Closing the keyboard leaves the caret in the note, but the typing is over. A hardware
@@ -756,6 +862,8 @@ export default function MobileApp() {
       },
     )
     return () => {
+      document.documentElement.style.removeProperty('--mobile-keyboard-edge')
+      void lifecycle.then((listener) => listener.unregister())
       void registration.then((listener) => listener.unregister())
     }
   }, [])
@@ -806,18 +914,38 @@ export default function MobileApp() {
     routes.length === 1 && (navigation.tab === 'notes' || navigation.tab === 'tasks')
       ? navigation.tab
       : undefined
-  const showTabs = !['note', 'task', 'pdf'].includes(route.kind) && !keyboardOpen
+  // Keep the page behind quick add in place until Android restores the WebView,
+  // which can happen after the form has already closed.
+  const [backdrop, setBackdrop] = useState<{ width: number; height: number } | null>(null)
+  const composing = overlay?.kind === 'add-task'
+  useEffect(() => {
+    if (!backdrop) return
+    const release = () => {
+      if (window.innerWidth !== backdrop.width || (!composing && window.innerHeight >= backdrop.height))
+        setBackdrop(null)
+    }
+    release()
+    window.addEventListener('resize', release)
+    const fallback = composing ? undefined : window.setTimeout(() => setBackdrop(null), 750)
+    return () => {
+      window.removeEventListener('resize', release)
+      window.clearTimeout(fallback)
+    }
+  }, [backdrop, composing])
+  const showTabs = !['note', 'task', 'pdf'].includes(route.kind) && (!keyboardOpen || !!backdrop)
   const addTask = (defaults: AddTaskDefaults) => ({
     label: 'Add task',
     disabled: !projectData.ready,
     run: () => {
+      if (!keyboardVisible.current)
+        setBackdrop({ width: window.innerWidth, height: window.innerHeight })
       setOverlay({ kind: 'add-task', defaults })
       // Android shows the keyboard for a focused field only after a tap on it.
       if (isTauri())
         void invoke('set_mobile_keyboard', { visible: true }).catch((e) => setError(String(e)))
     },
   })
-  /** What the round + button makes on this page. */
+  /** The same action appears inline on an empty page and as a floating + on a full page. */
   const add = (() => {
     switch (route.kind) {
       case 'list':
@@ -845,9 +973,21 @@ export default function MobileApp() {
         return null
     }
   })()
+  const compose = add && (
+    <button
+      className="mobile-compose"
+      aria-label={add.label}
+      disabled={blocked || add.disabled}
+      onClick={add.run}
+    >
+      <Plus aria-hidden="true" />
+      <span>{add.label}</span>
+    </button>
+  )
   const routeTask =
     route.kind === 'task' ? projectData.tasks.find((t) => t.id === route.id) : undefined
   const variables = {
+    '--task-backdrop': backdrop ? `${backdrop.height}px` : undefined,
     '--title-font': fontFamily(appearance.titleFont),
     '--note-font': fontFamily(appearance.noteFont),
     '--code-font': fontFamily(appearance.codeFont),
@@ -917,7 +1057,7 @@ export default function MobileApp() {
               })
             }
           >
-            {collapsed.has(book.id) ? <ChevronRight size={20} /> : <ChevronDown size={20} />}
+            <ChevronRight size={20} aria-hidden="true" />
           </button>
         )}
         <button
@@ -952,7 +1092,7 @@ export default function MobileApp() {
   }
   const inboxOpen = route.kind === 'project' && route.id === 'inbox'
   const noteTags = [...new Set(notes.filter((n) => !n.trashed).flatMap((n) => n.tags))].sort()
-  /** Opens a longer group as a page inside the browse sheet. */
+  /** Open a longer group as a page inside the browse menu. */
   const browseRow = (page: BrowsePage, icon: ReactNode, total = 0) => (
     <button
       onClick={() => {
@@ -1052,9 +1192,13 @@ export default function MobileApp() {
       <div
         className="mobile-app"
         ref={root}
+        onPointerDownCapture={popup.capture}
+        onClickCapture={popup.capture}
+        onContextMenuCapture={popup.capture}
         style={variables}
         data-checkbox-side={appearance.mobileCheckboxSide}
         data-tabs={showTabs || undefined}
+        data-root-page={routes.length === 1 || undefined}
         data-writing={writing || undefined}
       >
         <input
@@ -1110,6 +1254,7 @@ export default function MobileApp() {
                     className="mobile-title-button"
                     aria-haspopup="dialog"
                     aria-description="Choose what to show"
+                    aria-expanded={overlay?.kind === 'browse'}
                     onClick={() => setOverlay({ kind: 'browse', tab: browseTab })}
                   >
                     <span className="mobile-heading-title">{title || 'Stash'}</span>
@@ -1237,7 +1382,27 @@ export default function MobileApp() {
                 </button>
               </label>
             )}
-            <div className="mobile-list" ref={scroll} key={routeKey}>
+            <MobileCollection
+              key={routeKey}
+              className="mobile-list"
+              scrollRef={scroll}
+              compose={route.query ? null : compose}
+              empty={!listNotes.length && {
+                kind: route.query ? 'search' : route.view === 'trash' ? 'trash' : 'notes',
+                title: route.query
+                  ? 'No matching notes'
+                  : route.view === 'trash'
+                    ? 'Trash is empty'
+                    : route.view === 'all'
+                      ? 'Your first note'
+                      : 'No notes here',
+                help: route.query
+                  ? 'Try a different word or phrase.'
+                  : route.view === 'all'
+                    ? 'Write down an idea, a list, or something to remember.'
+                    : undefined,
+              }}
+            >
               {children.length > 0 && (
                 <section aria-label="Sub-notebooks" className="mobile-subnotebooks">
                   {children.map((b) => bookRow(b, false))}
@@ -1250,7 +1415,7 @@ export default function MobileApp() {
                   initialOffset={route.scroll}
                   retainedIds={[overlay?.kind === 'note-actions' ? overlay.id : undefined]}
                   // Row heights from mobile.css; the notebook context shares the title line.
-                  estimatedSize={noteListMode === 'preview' ? 54 : 44}
+                  estimatedSize={noteListMode === 'preview' ? 68 : 52}
                   geometryKey={`${noteListMode}:${route.view}`}
                   renderRow={(n) => {
                     const context =
@@ -1319,31 +1484,8 @@ export default function MobileApp() {
                   }}
                 />
               </section>
-              {!listNotes.length && (
-                <div className="mobile-empty">
-                  <Feather aria-hidden="true" className="mobile-empty-icon" />
-                  <h2>
-                    {route.query
-                      ? 'No matching notes'
-                      : route.view === 'trash'
-                        ? 'Trash is empty'
-                        : route.view === 'all'
-                          ? 'A little space for a new thought'
-                          : 'No notes here'}
-                  </h2>
-                  {(route.query || route.view !== 'trash') && (
-                    <p>
-                      {route.query
-                        ? 'Try another search.'
-                        : route.view === 'all'
-                          ? 'Tap the plus to write your first note.'
-                          : 'Tap the plus to write one.'}
-                    </p>
-                  )}
-                </div>
-              )}
               {state.preview && <p className="mobile-preview">Browser preview · session only</p>}
-            </div>
+            </MobileCollection>
           </>
         )}
         {route.kind === 'note' && (
@@ -1445,6 +1587,7 @@ export default function MobileApp() {
         {route.kind === 'reminders' && <RecentReminders onOpen={openTask} />}
         {route.kind === 'habits' && (
           <MobileHabitList
+            compose={compose}
             habits={habitData.habits}
             checkins={habitData.checkins}
             disabled={blocked}
@@ -1486,20 +1629,30 @@ export default function MobileApp() {
             notify={setProjectNotice}
             mobile
             mobileHeader={calendarHeader}
+            monthDetail={{
+              expanded: !!route.monthDetail,
+              list: scroll,
+              compose,
+              onExpand: (monthDetail) =>
+                dispatch({ type: 'replace', route: { kind: 'calendar', monthDetail, scroll: 0 } }),
+            }}
           />
         )}
         {route.kind === 'tasks' && (
-          <TaskDateList
-            key={routeKey}
-            view={route.view}
-            projects={projectData.projects}
-            tasks={projectData.tasks}
-            appearance={appearance}
-            disabled={blocked}
-            scrollRef={scroll}
-            onOpenTask={openTask}
-            onSheet={setOverlay}
-          />
+          <TaskRowsMotion.Provider value={animateRows}>
+            <TaskDateList
+              compose={compose}
+              key={routeKey}
+              view={route.view}
+              projects={projectData.projects}
+              tasks={projectData.tasks}
+              appearance={appearance}
+              disabled={blocked}
+              scrollRef={scroll}
+              onOpenTask={openTask}
+              onSheet={setOverlay}
+            />
+          </TaskRowsMotion.Provider>
         )}
         {route.kind === 'pdf' &&
           (routePdf ? (
@@ -1536,6 +1689,7 @@ export default function MobileApp() {
           ))}
         {route.kind === 'projects' && (
           <ProjectList
+            compose={compose}
             key={routeKey}
             projects={projectData.projects}
             tasks={projectData.tasks}
@@ -1548,25 +1702,28 @@ export default function MobileApp() {
           />
         )}
         {route.kind === 'project' && (
-          <ProjectPage
-            key={routeKey}
-            id={route.id}
-            projects={projectData.projects}
-            tasks={projectData.tasks}
-            ready={projectData.ready}
-            disabled={blocked}
-            collapsed={route.collapsed}
-            layout={taskLayout}
-            scrollRef={scroll}
-            onCollapsed={(collapsed) =>
-              dispatch({
-                type: 'replace',
-                route: { ...route, collapsed, scroll: scroll.current?.scrollTop ?? route.scroll },
-              })
-            }
-            onOpenTask={openTask}
-            onSheet={setOverlay}
-          />
+          <TaskRowsMotion.Provider value={taskLayout === 'list' ? animateRows : null}>
+            <ProjectPage
+              compose={compose}
+              key={routeKey}
+              id={route.id}
+              projects={projectData.projects}
+              tasks={projectData.tasks}
+              ready={projectData.ready}
+              disabled={blocked}
+              collapsed={route.collapsed}
+              layout={taskLayout}
+              scrollRef={scroll}
+              onCollapsed={(collapsed) =>
+                dispatch({
+                  type: 'replace',
+                  route: { ...route, collapsed, scroll: scroll.current?.scrollTop ?? route.scroll },
+                })
+              }
+              onOpenTask={openTask}
+              onSheet={setOverlay}
+            />
+          </TaskRowsMotion.Provider>
         )}
         {route.kind === 'task' && (
           <TaskPage
@@ -1582,32 +1739,27 @@ export default function MobileApp() {
             onSheet={setOverlay}
           />
         )}
-        {add && (
-          <button
-            className="mobile-compose"
-            aria-label={add.label}
-            disabled={blocked || add.disabled}
-            onClick={add.run}
-          >
-            <Plus aria-hidden="true" />
-          </button>
-        )}
+        {route.kind === 'calendar' && !route.monthDetail && compose}
         {showTabs && (
-          <nav className="mobile-tabs" aria-label="Main">
+          <nav
+            className="mobile-tabs"
+            aria-label="Main"
+            style={{ '--active-tab': tabIndex } as CSSProperties}
+          >
             {tabs.map(({ id, label, Icon }) => (
               <button
                 key={id}
                 aria-current={navigation.tab === id ? 'page' : undefined}
                 onClick={() => selectTab(id)}
               >
-                <Icon aria-hidden="true" />
+                <Icon aria-hidden="true" filled={navigation.tab === id} />
                 {label}
               </button>
             ))}
           </nav>
         )}
         {projectNotice && (
-          <div className="notices">
+          <div className="notices" ref={notice}>
             <div className="notice" role="status" aria-live="polite">
               <span>
                 {projectNotice.message}
@@ -1641,7 +1793,8 @@ export default function MobileApp() {
           </div>
         )}
         {overlay && (
-          <MobileSheet
+          <OverlayPanel
+            anchor={popup.anchor}
             title={
               isProjectSheet(overlay)
                 ? projectSheetTitle(
@@ -1686,7 +1839,7 @@ export default function MobileApp() {
               <div className="mobile-browse">
                 {!overlay.page && overlay.tab === 'notes' && (
                 <>
-                  <nav aria-label="Notes navigation" className="is-grid">
+                  <nav aria-label="Notes navigation">
                     {Object.entries(viewNames)
                       .filter(([key]) => key !== 'trash')
                       .map(([key, label]) => viewRow(key as View, label))}
@@ -1708,7 +1861,7 @@ export default function MobileApp() {
                     {notebooks.filter((b) => !b.parentId).map((b) => bookRow(b, true))}
                   </nav>
                   <div className="mobile-section-label">More</div>
-                  <nav aria-label="More" className="is-grid">
+                  <nav aria-label="More">
                     {browseRow('status', <CircleCheck aria-hidden="true" />)}
                     {browseRow('tags', <Hash aria-hidden="true" />)}
                     {browseRow('pdfs', <FileText aria-hidden="true" />, pdfs.documents.length)}
@@ -1757,7 +1910,7 @@ export default function MobileApp() {
                     </button>
                   </nav>
                   <div className="mobile-section-label">More</div>
-                  <nav aria-label="More" className="is-grid">
+                  <nav aria-label="More">
                     {browseRow('tags', <Hash aria-hidden="true" />)}
                     {browseRow('filters', <ListFilter aria-hidden="true" />)}
                     {taskViewRow('summary', <FileText aria-hidden="true" />)}
@@ -1899,7 +2052,9 @@ export default function MobileApp() {
               </div>
             ) : overlay.kind === 'add-task' ? (
               <AddTaskSheet
+                keyboardOpen={isTauri() && platform.platform === 'android' ? keyboardOpen : undefined}
                 defaults={overlay.defaults}
+                onCreated={() => setOverlay((current) => (current === overlay ? null : current))}
                 disabled={blocked}
                 appearance={appearance}
                 onAppearance={state.setAppearance}
@@ -1932,7 +2087,7 @@ export default function MobileApp() {
                   />
                 )}
                 {overlay.kind === 'filter-actions' && (
-                  <FilterActionsSheet
+                  <FilterActionsMenu
                     filter={appearance.taskFilters.find((f) => f.id === overlay.id)}
                     disabled={blocked}
                     canDuplicate={canAddFilter}
@@ -2223,7 +2378,7 @@ export default function MobileApp() {
                 )}
               </div>
             )}
-          </MobileSheet>
+          </OverlayPanel>
         )}
         {bookDialog && (
           <NotebookDialog

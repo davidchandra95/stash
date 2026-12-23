@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, type PointerEvent, type ReactNode } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { ArrowLeft, X } from '../icons'
 import { animate, motion } from '../motion'
@@ -26,6 +26,44 @@ export default function MobileSheet({
   done?: boolean
 }) {
   const content = useRef<HTMLDivElement>(null)
+  const scrim = useRef<HTMLDivElement>(null)
+  const closing = useRef(false)
+  const previous = useRef(title)
+  useLayoutEffect(() => {
+    if (previous.current === title) return
+    previous.current = title
+    const body = content.current?.lastElementChild
+    if (!(body instanceof HTMLElement)) return
+    body.scrollTop = 0
+    const animation = animate(
+      body,
+      [
+        { opacity: 0.4, translate: '0 8px' },
+        { opacity: 1, translate: '0 0' },
+      ],
+      motion.row,
+    )
+    return () => animation?.cancel()
+  }, [title])
+  const dismiss = (distance = 0) => {
+    const element = content.current
+    if (!element || closing.current) return
+    closing.current = true
+    element.setAttribute('inert', '')
+    element.style.animation = 'none'
+    if (scrim.current) {
+      animate(scrim.current, [{ opacity: 1 }, { opacity: 0 }], motion.press, undefined, 'forwards')
+    }
+    animate(
+      element,
+      [{ transform: `translateY(${distance}px)` }, { transform: 'translateY(100%)' }],
+      motion.press,
+      () => {
+        if (element.isConnected) close()
+      },
+      'forwards',
+    )
+  }
   const drag = useRef<{ id: number; start: number; at: number; time: number; speed: number }>(
     undefined,
   )
@@ -35,9 +73,15 @@ export default function MobileSheet({
     content.current!.style.transform = value ? `translateY(${value}px)` : ''
   }
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
-    if (!event.isPrimary || (event.target as Element).closest('button')) return
+    if (closing.current || !event.isPrimary || (event.target as Element).closest('button')) return
     event.currentTarget.setPointerCapture(event.pointerId)
-    drag.current = { id: event.pointerId, start: event.clientY, at: 0, time: event.timeStamp, speed: 0 }
+    drag.current = {
+      id: event.pointerId,
+      start: event.clientY,
+      at: 0,
+      time: event.timeStamp,
+      speed: 0,
+    }
     content.current!.style.animation = 'none'
   }
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {
@@ -45,7 +89,7 @@ export default function MobileSheet({
     if (!current || current.id !== event.pointerId) return
     const at = offset(event)
     const elapsed = event.timeStamp - current.time
-    if (elapsed > 0) current.speed = Math.abs(at - current.at) / elapsed
+    if (elapsed > 0) current.speed = (at - current.at) / elapsed
     current.at = at
     current.time = event.timeStamp
     place(at)
@@ -56,20 +100,15 @@ export default function MobileSheet({
     drag.current = undefined
     const element = content.current!
     const size = element.offsetHeight
-    const distance = Math.abs(current.at)
+    const distance = current.at
     const from = { transform: `translateY(${current.at}px)` }
     place(0)
     if (
       event.type === 'pointerup' &&
-      (distance > size * dismissFraction || (distance > 24 && current.speed > flickSpeed))
+      (distance > size * dismissFraction ||
+        (distance > 24 && event.timeStamp - current.time < 100 && current.speed > flickSpeed))
     ) {
-      element.style.transform = `translateY(${size}px)`
-      animate(
-        element,
-        [from, { transform: `translateY(${size}px)` }],
-        motion.sheet,
-        close,
-      )
+      dismiss(distance)
     } else if (distance) {
       animate(element, [from, { transform: 'translateY(0)' }], motion.sheet)
     }
@@ -78,11 +117,11 @@ export default function MobileSheet({
     <Dialog.Root
       open
       onOpenChange={(open) => {
-        if (!open) close()
+        if (!open) dismiss()
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="mobile-scrim" />
+        <Dialog.Overlay ref={scrim} className="mobile-scrim" />
         <Dialog.Content
           ref={content}
           className="mobile-sheet"
@@ -112,9 +151,7 @@ export default function MobileSheet({
               </Dialog.Close>
             )}
           </header>
-          <Dialog.Description className="sr-only">
-            {`${title} options`}
-          </Dialog.Description>
+          <Dialog.Description className="sr-only">{`${title} options`}</Dialog.Description>
           {children}
         </Dialog.Content>
       </Dialog.Portal>

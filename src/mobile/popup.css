@@ -1,0 +1,245 @@
+/* Short decisions float by the control that opened them. No page-wide dimmer. */
+.mobile-popup {
+  --row: 36px;
+  --icon: 17px;
+  display: flex;
+  flex-direction: column;
+  min-width: min(156px, calc(100vw - 20px));
+  width: max-content;
+  max-width: min(322px, calc(100vw - 20px));
+  max-height: min(
+    var(--radix-popover-content-available-height),
+    calc(var(--mobile-height, 100dvh) - 20px)
+  );
+  padding: 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg-elevated-solid);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  outline: none;
+  transform-origin: var(--radix-popover-content-transform-origin);
+}
+.mobile-popup:has(.mobile-browse, .mobile-sheet-tiles, .mobile-list-modes, .note-information) {
+  width: min(310px, calc(100vw - 24px));
+}
+.mobile-popup:has(.mobile-calendar-span) {
+  width: 232px;
+}
+.mobile-popup .mobile-calendar-span > .mobile-choice {
+  padding-inline-end: 0;
+  gap: var(--space-4);
+  white-space: nowrap;
+}
+.mobile-popup:has(.mobile-calendar-jump) {
+  width: min(354px, calc(100vw - 20px));
+  max-width: calc(100vw - 20px);
+}
+.mobile-month-navigation {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+}
+.mobile-month-navigation > button:not(.icon-btn) {
+  flex: 1;
+  min-height: var(--target);
+  color: var(--accent-text);
+  font-weight: var(--weight-semibold);
+}
+/* Leave a partial row visible on long lists, so it is clear there is more to scroll. */
+.mobile-popup > .mobile-sheet-actions:has(.mobile-select-label) {
+  max-height: calc(7.5 * var(--row));
+}
+.mobile-popup .mobile-sheet-actions > button:where(:not(.mobile-select)) {
+  min-height: var(--row);
+  gap: 9px;
+  padding: 3px 9px;
+  border-radius: 8px;
+}
+.mobile-popup .mobile-sheet-actions > .mobile-choice > .mobile-choice-check {
+  width: 16px;
+  height: 16px;
+}
+.mobile-popup .mobile-choice[aria-pressed='true'] {
+  background: transparent;
+  color: var(--accent-text);
+}
+.mobile-popup :is(.mobile-choice, .mobile-sheet-actions > button):active {
+  background: var(--fill-2);
+}
+.mobile-popup .mobile-sheet-value {
+  max-width: 142px;
+}
+.mobile-popup-back {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-5);
+  min-height: var(--target);
+  padding: 0 var(--space-5);
+  font-weight: var(--weight-semibold);
+  border-bottom: 1px solid var(--line);
+}
+.mobile-popup .mobile-browse-footer {
+  padding-bottom: var(--space-2);
+}
+.mobile-popup .mobile-sheet-tiles {
+  padding-inline: 0;
+  gap: var(--space-1);
+}
+.mobile-popup .mobile-sheet-tiles button {
+  font-size: 11px;
+}
+/* Task tags stay anchored to their field while the keyboard and suggestions change height. */
+.mobile-popup:has(.mobile-tag-picker) {
+  width: min(310px, calc(100vw - 20px));
+}
+.mobile-tag-picker {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.mobile-popup[data-side='top'] .mobile-tag-picker {
+  flex-direction: column-reverse;
+}
+.mobile-tag-top {
+  display: flex;
+  align-items: flex-end;
+  flex: none;
+}
+.mobile-tag-entry {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-height: calc(3 * var(--target));
+  gap: 0 var(--space-3);
+  overflow-y: auto;
+  padding-left: var(--space-3);
+}
+.mobile-tag-entry button {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  max-width: 100%;
+}
+.mobile-tag-entry .ui-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.mobile-tag-entry input {
+  flex: 1 1 96px;
+  min-width: 0;
+  min-height: var(--target);
+  padding: 0;
+  outline-offset: -2px;
+  border: 0;
+  background: transparent;
+  font-size: var(--text-md);
+  line-height: 1.4;
+}
+.mobile-tag-done {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--target);
+  height: var(--target);
+  color: var(--accent-text);
+}
+.mobile-tag-options {
+  flex: 1 1 auto;
+  min-height: var(--row);
+  overflow-y: auto;
+  max-height: calc(4.5 * var(--row));
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-2);
+}
+.mobile-popup[data-side='top'] .mobile-tag-options {
+  border-top: none;
+  border-bottom: 1px solid var(--line);
+  padding-block: 0 var(--space-2);
+}
+.mobile-tag-options > button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--row);
+  padding: var(--space-2) var(--space-3);
+  gap: var(--space-4);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-sm);
+}
+.mobile-tag-picker button:active {
+  background: var(--fill-1);
+}
+@media (max-height: 260px) and (min-width: 480px) {
+  .mobile-popup:has(.mobile-tag-picker) {
+    width: min(570px, calc(100vw - 20px));
+    max-width: calc(100vw - 20px);
+  }
+  .mobile-popup .mobile-tag-picker:has(.mobile-tag-options) {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: var(--space-3);
+  }
+  .mobile-popup[data-side='top'] .mobile-tag-picker:has(.mobile-tag-options) {
+    align-items: flex-end;
+  }
+  .mobile-tag-top {
+    flex: 1 1 60%;
+    min-width: 0;
+  }
+  .mobile-popup[data-side] .mobile-tag-options {
+    flex: 1 1 40%;
+    min-width: 0;
+    max-height: calc(var(--mobile-height, 100dvh) - 36px);
+    padding-block: 0;
+    border-block: none;
+    border-left: 1px solid var(--line);
+  }
+  .mobile-tag-entry {
+    max-height: calc(var(--mobile-height, 100dvh) - 36px);
+  }
+}
+/* A landscape keyboard can leave room for just one row above the chips. */
+@media (max-height: 240px) and (min-width: 480px) {
+  .mobile-popup:has(.mobile-draft-choices) {
+    max-width: min(680px, calc(100vw - 20px));
+    padding: 3px;
+  }
+  .mobile-draft-choices {
+    display: flex;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior: contain;
+  }
+  .mobile-draft-choices > .mobile-choice {
+    flex: none;
+    width: auto;
+    max-width: 230px;
+    gap: var(--space-3);
+    padding-inline: var(--space-4);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-motion='on'] .mobile-popup[data-state='open'] {
+    animation: mobile-popup-in var(--motion-press) var(--ease-out-strong);
+  }
+}
+@keyframes mobile-popup-in {
+  from {
+    opacity: 0;
+    scale: 0.9;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}

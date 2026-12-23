@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
+import ChoiceField from '../components/ChoiceField'
 import DateField from '../components/DateField'
 import { defaultNotebookColor, notebookColors } from '../notebookColors'
 import type { Notebook } from '../model'
@@ -106,18 +107,14 @@ export default function ProjectDialog({
                 onChange={(event) => set({ description: event.target.value })}
               />
               <label htmlFor="project-status">Status</label>
-              <select
+              <ChoiceField
                 id="project-status"
+                label="Status"
                 className="field"
                 value={fields.status}
-                onChange={(event) => set({ status: event.target.value as Project['status'] })}
-              >
-                {projectStatuses.map((status) => (
-                  <option key={status.id} value={status.id}>
-                    {status.label}
-                  </option>
-                ))}
-              </select>
+                options={projectStatuses.map(({ id, label }) => ({ value: id, label }))}
+                onChange={(status) => set({ status })}
+              />
               <span className="project-form-label">Dates</span>
               <div className="project-dates">
                 <DateField
@@ -133,19 +130,17 @@ export default function ProjectDialog({
                 />
               </div>
               <label htmlFor="project-notebook">Notebook</label>
-              <select
+              <ChoiceField
                 id="project-notebook"
+                label="Notebook"
                 className="field"
                 value={fields.notebookId ?? ''}
-                onChange={(event) => set({ notebookId: event.target.value || null })}
-              >
-                <option value="">None</option>
-                {notebooks.map((book) => (
-                  <option key={book.id} value={book.id}>
-                    {book.name}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: 'None' },
+                  ...notebooks.map((book) => ({ value: book.id, label: book.name })),
+                ]}
+                onChange={(notebookId) => set({ notebookId: notebookId || null })}
+              />
               <span className="project-form-label">Color</span>
               <div className="notebook-colors">
                 {notebookColors.map((preset) => (

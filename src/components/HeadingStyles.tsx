@@ -9,6 +9,8 @@ import {
   type HeadingStyle,
   type HeadingStyles,
 } from '../headingStyles'
+import MobileSelect from '../mobile/MobileSelect'
+import ChoiceField from './ChoiceField'
 import FontPicker from './FontPicker'
 
 const desktopFonts = [
@@ -87,17 +89,12 @@ export default function HeadingStyles({
               <label className="heading-style-control">
                 <span>Font</span>
                 {mobile ? (
-                  <select
-                    aria-label={`Heading ${label.slice(1)} font`}
+                  <MobileSelect
+                    label={`Heading ${label.slice(1)} font`}
                     value={style.font ?? ''}
-                    onChange={(event) => update(level, { font: event.target.value || null })}
-                  >
-                    {mobileOptions.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
+                    options={mobileOptions}
+                    onChange={(font) => update(level, { font: font || null })}
+                  />
                 ) : (
                   <FontPicker
                     label={`Heading ${label.slice(1)} font`}
@@ -111,19 +108,13 @@ export default function HeadingStyles({
               </label>
               <label className="heading-style-control">
                 <span>Weight</span>
-                <select
-                  aria-label={`Heading ${label.slice(1)} weight`}
+                <ChoiceField
+                  mobile={mobile}
+                  label={`Heading ${label.slice(1)} weight`}
                   value={style.weight}
-                  onChange={(event) =>
-                    update(level, { weight: Number(event.target.value) as HeadingStyle['weight'] })
-                  }
-                >
-                  {headingWeights.map((weight) => (
-                    <option value={weight} key={weight}>
-                      {weightLabels[weight]}
-                    </option>
-                  ))}
-                </select>
+                  options={headingWeights.map((weight) => ({ value: weight, label: weightLabels[weight] }))}
+                  onChange={(weight) => update(level, { weight })}
+                />
               </label>
               <label className="heading-style-toggle">
                 <span>Italic</span>

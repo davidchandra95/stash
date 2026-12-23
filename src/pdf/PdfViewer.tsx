@@ -1,3 +1,5 @@
+import MobileSelect from '../mobile/MobileSelect'
+import { platform } from '../platform'
 import { PdfToolbarButton, PdfTooltip } from './PdfTooltip'
 import { PdfFindController, type PdfSearchResult } from './find'
 import { PdfOutline, type PdfOutlineItems, type PdfOutlineDestination } from './PdfOutline'
@@ -937,24 +939,40 @@ export default function PdfReader({
           >
             <Minus />
           </PdfToolbarButton>
-          <PdfTooltip label="Zoom percentage" side="top" disabled={busy}>
-            <select
+          {platform.mobile ? (
+            <MobileSelect
               className="field"
-              aria-label="PDF zoom"
+              label="PDF zoom"
               disabled={busy}
-              value={String(scale)}
-              onChange={(event) => changeZoom(Number(event.target.value))}
-            >
-              {!zoomLevels.some((percent) => percent / 100 === scale) && (
-                <option value={String(scale)}>{Math.round(scale * 100)}%</option>
-              )}
-              {zoomLevels.map((percent) => (
-                <option key={percent} value={String(percent / 100)}>
-                  {percent}%
-                </option>
-              ))}
-            </select>
-          </PdfTooltip>
+              value={scale}
+              options={[
+                ...(zoomLevels.some((percent) => percent / 100 === scale)
+                  ? []
+                  : [{ value: scale, label: `${Math.round(scale * 100)}%` }]),
+                ...zoomLevels.map((percent) => ({ value: percent / 100, label: `${percent}%` })),
+              ]}
+              onChange={changeZoom}
+            />
+          ) : (
+            <PdfTooltip label="Zoom percentage" side="top" disabled={busy}>
+              <select
+                className="field"
+                aria-label="PDF zoom"
+                disabled={busy}
+                value={String(scale)}
+                onChange={(event) => changeZoom(Number(event.target.value))}
+              >
+                {!zoomLevels.some((percent) => percent / 100 === scale) && (
+                  <option value={String(scale)}>{Math.round(scale * 100)}%</option>
+                )}
+                {zoomLevels.map((percent) => (
+                  <option key={percent} value={String(percent / 100)}>
+                    {percent}%
+                  </option>
+                ))}
+              </select>
+            </PdfTooltip>
+          )}
           <PdfToolbarButton
             tooltipSide="top"
             className="icon-btn"

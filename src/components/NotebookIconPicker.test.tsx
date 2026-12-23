@@ -7,6 +7,7 @@ import NotebookIconPicker from './NotebookIconPicker'
 import { lucideIconNames } from '../lucideIconNames'
 import { isNotebookIcon, NotebookIconGlyph } from '../notebookIcons'
 import { loadLucideCatalog } from '../lucideCatalog'
+import { platform } from '../platform'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 let host: HTMLDivElement
@@ -34,6 +35,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount())
   host.remove()
+  platform.mobile = false
   vi.restoreAllMocks()
 })
 
@@ -102,17 +104,33 @@ it('marks the current icon in the catalog, including an original id', async () =
   ).toBe('true')
 })
 
+it.each([
+  { mobile: false, columns: 11, height: 30 },
+  { mobile: true, columns: 6, height: 44 },
+])('keeps virtual rows in sync with the icon grid (mobile: $mobile)', async ({ mobile, columns, height }) => {
+  platform.mobile = mobile
+  await mount('notebook')
+  const [first, second] = [...document.querySelectorAll<HTMLElement>('.catalog-row')]
+  expect(first.children).toHaveLength(columns)
+  expect(first.style.height).toBe(height + 'px')
+  expect(second.style.transform).toBe('translateY(' + height + 'px)')
+  expect(second.firstElementChild?.getAttribute('aria-label')?.toLowerCase()).toBe(
+    lucideIconNames[columns][0].replace(/-/g, ' '),
+  )
+})
+
 it('draws a catalog icon once the catalog loads and falls back for unknown names', async () => {
   await act(async () =>
     root.render(
       <>
         <NotebookIconGlyph icon="alarm-clock" />
         <NotebookIconGlyph icon="no-such-lucide-icon" />
+        <NotebookIconGlyph icon="notebook" />
       </>,
     ),
   )
   await act(async () => loadLucideCatalog())
-  const [alarm, unknown] = [...document.querySelectorAll('svg')]
+  const [alarm, unknown, notebook] = [...document.querySelectorAll('svg')]
   expect(alarm.getAttribute('class')).toContain('lucide-alarm-clock')
-  expect(unknown.getAttribute('class')).toContain('lucide-notebook')
+  expect(unknown.outerHTML).toEqual(notebook.outerHTML)
 })

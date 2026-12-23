@@ -1,3 +1,4 @@
+import ChoiceField from './ChoiceField'
 import AppTooltip from './AppTooltip'
 import { isPdfLink } from '../pdf/citations'
 import { platform, openExternalUrl } from '../platform'
@@ -348,18 +349,14 @@ function ContextTools({ editor, readOnly }: Pick<SurfaceProps, 'editor' | 'readO
       {editor.isActive('codeBlock') && (
         <div className="context-tools">
           <span>CODE</span>
-          <select
-            aria-label="Code language"
+          <ChoiceField
+            label="Code language"
+            keepInput
             value={editor.getAttributes('codeBlock').language || 'plaintext'}
-            onChange={(e) =>
-              editor
-                .chain()
-                .focus()
-                .updateAttributes('codeBlock', { language: e.target.value })
-                .run()
+            onChange={(language) =>
+              editor.chain().focus().updateAttributes('codeBlock', { language }).run()
             }
-          >
-            {[
+            options={[
               'plaintext',
               'mermaid',
               'typescript',
@@ -371,10 +368,8 @@ function ContextTools({ editor, readOnly }: Pick<SurfaceProps, 'editor' | 'readO
               'css',
               'bash',
               'sql',
-            ].map((l) => (
-              <option key={l}>{l}</option>
-            ))}
-          </select>
+            ].map((language) => ({ value: language, label: language }))}
+          />
           <AppTooltip instant label="Exit code block" disabled={readOnly}>
             <button
               type="button"
@@ -447,21 +442,16 @@ function PortableToolbar({
   )
   return (
     <div className="toolbar" role="toolbar" aria-label="Text formatting">
-      <select
-        aria-label="Text style"
+      <ChoiceField
+        label="Text style"
+        keepInput
         value={editor.isActive('heading') ? `h${editor.getAttributes('heading').level}` : 'p'}
-        onChange={(e) => {
-          const value = e.target.value
-          runCommand(editor, value === 'p' ? 'paragraph' : value)
-        }}
-      >
-        <option value="p">Text</option>
-        {[1, 2, 3, 4, 5, 6].map((n) => (
-          <option value={`h${n}`} key={n}>
-            Heading {n}
-          </option>
-        ))}
-      </select>
+        onChange={(value) => runCommand(editor, value === 'p' ? 'paragraph' : value)}
+        options={[
+          { value: 'p', label: 'Text' },
+          ...[1, 2, 3, 4, 5, 6].map((n) => ({ value: `h${n}`, label: `Heading ${n}` })),
+        ]}
+      />
       <i />
       {tool(
         'Bold',

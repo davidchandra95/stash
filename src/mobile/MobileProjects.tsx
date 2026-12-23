@@ -1,4 +1,6 @@
-import { useTaskToggle } from '../projects/useTaskToggle'
+import { PopupChoice } from './MobilePopup'
+import MobileCollection from './MobileCollection'
+import TaskCheck from './TaskCheck'
 import { formatRepeat } from '../projects/repeat'
 import { ReminderMark } from '../projects/TaskReminders'
 import { reminderAnchor, reminderLabel, taskReminders } from '../projects/reminders'
@@ -31,12 +33,11 @@ import { DateCalendar } from '../components/DateField'
 import { when as stamp } from '../projects/stamp'
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   Bell,
   Calendar,
   Calendar as CalendarIcon,
-  Check,
-  ChevronDown,
   ChevronRight,
   CircleCheck,
   FileText,
@@ -49,10 +50,12 @@ import {
   Notebook as NotebookIcon,
   Pencil,
   Repeat,
+  Target,
   Trash2,
-  Undo2,
+  X,
 } from '../icons'
 import type { Appearance, Note, Notebook } from '../model'
+import { NotebookIconGlyph } from '../notebookIcons'
 import ProjectRing from '../projects/ProjectRing'
 import {
   createTask,
@@ -66,7 +69,7 @@ import {
   type Notify,
   restoreTask,
 } from '../projects/actions'
-import TaskTagsEditor from '../projects/TaskTags'
+import MobileTaskTags from './MobileTaskTags'
 import TaskChecklist from '../projects/TaskChecklist'
 import { checklistProgress } from '../projects/checklist'
 import { findTaskMentions } from '../projects/mentions'
@@ -130,25 +133,6 @@ export const openCount = (tasks: Task[], projectId: string | null) =>
     (t) => t.projectId === projectId && (t.status === 'todo' || t.status === 'doing'),
   ).length
 
-function TaskCheck({ task, disabled }: { task: Task; disabled: boolean }) {
-  const { status, ticking, toggle } = useTaskToggle(task)
-  const done = status === 'done'
-  return (
-    <button
-      type="button"
-      className={`task-check is-${status}${ticking ? ' is-ticking' : ''}`}
-      role="checkbox"
-      aria-checked={done ? true : status === 'doing' ? 'mixed' : false}
-      aria-label={done ? `Reopen “${task.title}”` : `Complete “${task.title}”`}
-      data-priority={task.priority}
-      disabled={disabled}
-      onClick={(event) => toggle(event.shiftKey)}
-    >
-      {done && <Check aria-hidden="true" />}
-    </button>
-  )
-}
-
 function ProjectRow({
   row,
   onOpen,
@@ -193,6 +177,7 @@ export function ProjectList({
   showCounts,
   layout,
   scrollRef,
+  compose,
   onLayout,
   onOpen,
 }: {
@@ -202,6 +187,7 @@ export function ProjectList({
   showCounts: boolean
   layout: 'list' | 'timeline'
   scrollRef: Ref<HTMLDivElement>
+  compose: ReactNode
   onLayout: (layout: 'list' | 'timeline') => void
   onOpen: (id: string) => void
 }) {
@@ -211,7 +197,15 @@ export function ProjectList({
   const other = rows.filter((row) => !isOpenProject(row.project))
   const inbox = openCount(tasks, null)
   return (
-    <div className="mobile-project-scroll" ref={scrollRef}>
+    <MobileCollection
+      scrollRef={scrollRef}
+      compose={compose}
+      empty={ready && !rows.length && {
+        kind: 'projects',
+        title: 'No projects yet',
+        help: 'Group related tasks in a project. Other tasks stay in your Inbox.',
+      }}
+    >
       {rows.length > 0 && (
         <LayoutSwitch
           label="Projects layout"
@@ -237,13 +231,6 @@ export function ProjectList({
           {open.map((row) => (
             <ProjectRow key={row.project.id} row={row} onOpen={onOpen} showCounts={showCounts} />
           ))}
-          {ready && !rows.length && (
-            <div className="mobile-empty">
-              <ListTodo aria-hidden="true" className="mobile-empty-icon" />
-              <h2>No projects yet</h2>
-              <p>Tap the plus to start one. Tasks without a project go in the Inbox.</p>
-            </div>
-          )}
           {other.length > 0 && (
             <>
               <button
@@ -251,12 +238,9 @@ export function ProjectList({
                 aria-expanded={otherOpen}
                 onClick={() => setOtherOpen((value) => !value)}
               >
-                {otherOpen ? (
-                  <ChevronDown aria-hidden="true" />
-                ) : (
-                  <ChevronRight aria-hidden="true" />
-                )}
-                Other projects · {other.length}
+                <ChevronRight aria-hidden="true" />
+                Other projects
+                <span className="mobile-group-count">{other.length}</span>
               </button>
               {otherOpen &&
                 other.map((row) => (
@@ -271,7 +255,7 @@ export function ProjectList({
           )}
         </>
       )}
-    </div>
+    </MobileCollection>
   )
 }
 
@@ -323,6 +307,7 @@ function TaskRow({
   task,
   disabled,
   project,
+  groupedByDay,
   onOpen,
   onActions,
   className = '',
@@ -332,6 +317,7 @@ function TaskRow({
   task: Task
   disabled: boolean
   project?: string
+  groupedByDay?: boolean
   onOpen: (id: string) => void
   onActions: (id: string) => void
   className?: string
@@ -349,6 +335,7 @@ function TaskRow({
     <div
       className={`mobile-task-row ${className}`}
       data-task-id={task.id}
+      data-motion-key={task.id}
       style={style}
       onContextMenu={(event) => {
         event.preventDefault()
@@ -360,6 +347,7 @@ function TaskRow({
       <button className="mobile-task-label" onClick={() => onOpen(task.id)}>
         <span className="mobile-row-copy">
           <span className={`mobile-row-title is-${task.status}`}>{task.title}</span>
+          {task.description && <span className="mobile-row-description">{task.description}</span>}
           {(time || repeat || tags.length > 0 || project) && (
             <span className="mobile-row-meta">
               {project && <span>{project}</span>}
@@ -381,7 +369,7 @@ function TaskRow({
             )}
             {/* Every dated task has the default reminder; only one set by hand is worth a mark. */}
             {task.reminders && <ReminderMark task={task} />}
-            {due && <span className={`is-${dueState(task)}`}>{rowDay(due)}</span>}
+            {due && !groupedByDay && <span className={`is-${dueState(task)}`}>{rowDay(due)}</span>}
           </span>
         )}
       </button>
@@ -509,7 +497,8 @@ function BoardColumns({
             aria-label={col.label}
           >
             <h2 className="mobile-task-group">
-              {col.label} · {cards.length}
+              {col.label}
+              <span className="mobile-group-count">{cards.length}</span>
             </h2>
             {cards.map((task) => {
               const lifted = drag.id === task.id
@@ -579,7 +568,7 @@ function ProjectHeader({
           )}
         </span>
         <span className="mobile-project-count">
-          {stats.done} of {stats.total}
+          {stats.done} of {stats.total} done
         </span>
       </button>
       <div
@@ -612,6 +601,7 @@ export function ProjectPage({
   collapsed,
   layout,
   scrollRef,
+  compose,
   onCollapsed,
   onOpenTask,
   onSheet,
@@ -624,6 +614,7 @@ export function ProjectPage({
   collapsed: TaskGroup[]
   layout: 'list' | 'board'
   scrollRef: Ref<HTMLDivElement>
+  compose: ReactNode
   onCollapsed: (collapsed: TaskGroup[]) => void
   onOpenTask: (id: string) => void
   onSheet: (sheet: ProjectSheet) => void
@@ -645,7 +636,15 @@ export function ProjectPage({
     }))
     .filter((group) => group.tasks.length)
   return (
-    <div className="mobile-project-scroll" ref={scrollRef}>
+    <MobileCollection
+      scrollRef={scrollRef}
+      compose={compose}
+      empty={ready && !own.length && {
+        kind: 'tasks',
+        title: inbox ? 'Your inbox is empty' : 'No tasks yet',
+        help: inbox ? 'Tasks without a project appear here.' : 'Add the first task for this project.',
+      }}
+    >
       {project && (
         <ProjectHeader project={project} tasks={own} disabled={disabled} onSheet={onSheet} />
       )}
@@ -671,8 +670,9 @@ export function ProjectPage({
                   )
                 }
               >
-                {closed ? <ChevronRight aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
-                {group.label} · {group.tasks.length}
+                <ChevronRight aria-hidden="true" />
+                {group.label}
+                <span className="mobile-group-count">{group.tasks.length}</span>
               </button>
               {!closed && (
                 <TaskGroupRows
@@ -686,10 +686,7 @@ export function ProjectPage({
             </section>
           )
         })}
-      {ready && !own.length && (
-        <p className="mobile-sheet-note mobile-project-empty">No tasks yet.</p>
-      )}
-    </div>
+    </MobileCollection>
   )
 }
 
@@ -710,37 +707,51 @@ export function addTaskDefaults(
   return filter && filter.status !== 'done' ? newTaskDefaults(filter) : null
 }
 
-/** The + button's sheet: the shared smart input, staying open to add several tasks in a row. */
 export function AddTaskSheet({
+  keyboardOpen,
   defaults,
+  onCreated,
   disabled,
   appearance,
   onAppearance,
 }: {
+  keyboardOpen?: boolean
   defaults: AddTaskDefaults
+  onCreated: (task: Task) => void
   disabled: boolean
   appearance: Appearance
   onAppearance: (appearance: Appearance) => void
 }) {
-  const [added, setAdded] = useState('')
+  // Focus immediately, but reveal only once Android reports the keyboard edge.
+  // A physical keyboard may send input without a visibility event.
+  const [waiting, setWaiting] = useState(keyboardOpen === false)
+  useEffect(() => {
+    if (!waiting) return
+    if (keyboardOpen) {
+      setWaiting(false)
+      return
+    }
+    const fallback = window.setTimeout(() => setWaiting(false), 900)
+    return () => window.clearTimeout(fallback)
+  }, [waiting, keyboardOpen])
   return (
-    <div className="mobile-add-task">
+    <div
+      className="mobile-add-task"
+      data-awaiting-keyboard={(waiting && !keyboardOpen) || undefined}
+      onInputCapture={waiting ? () => setWaiting(false) : undefined}
+    >
       <NewTaskForm
         {...defaults}
         disabled={disabled}
         appearance={appearance}
         onAppearance={onAppearance}
-        onCreated={(task) => setAdded(task.title)}
-        renderDatePicker={(props) => <DraftDatePicker {...props} disabled={disabled} />}
-      />
-      <p className="mobile-add-task-note" role="status">
-        {added && (
-          <>
-            <Check aria-hidden="true" />
-            <span className="truncate">Added “{added}”</span>
-          </>
+        onCreated={onCreated}
+        renderDatePicker={(props) => (
+          <div className="mobile-draft-picker">
+            <DraftDatePicker {...props} disabled={disabled} />
+          </div>
         )}
-      </p>
+      />
     </div>
   )
 }
@@ -753,6 +764,7 @@ export function TaskDateList({
   appearance,
   disabled,
   scrollRef,
+  compose,
   onOpenTask,
   onSheet,
 }: {
@@ -762,6 +774,7 @@ export function TaskDateList({
   appearance: Appearance
   disabled: boolean
   scrollRef: Ref<HTMLDivElement>
+  compose: ReactNode
   onOpenTask: (id: string) => void
   onSheet: (sheet: ProjectSheet) => void
 }) {
@@ -774,7 +787,23 @@ export function TaskDateList({
       ? taskViewGroups(listView, tasks, period)
       : []
   return (
-    <div className="mobile-project-scroll" ref={scrollRef}>
+    <MobileCollection
+      scrollRef={scrollRef}
+      compose={compose}
+      empty={!groups.length && {
+        kind: view === 'trash' ? 'trash' : filter ? 'search' : 'tasks',
+        title: filter
+          ? 'No tasks match this filter'
+          : listView
+            ? taskViewMeta(listView).empty.replace(/\.$/, '')
+            : 'This filter is no longer available',
+        help: view === 'today'
+          ? 'Add a task for today or plan ahead.'
+          : view === 'completed'
+            ? 'Check off a task to see it here.'
+            : undefined,
+      }}
+    >
       {filter && <p className="mobile-filter-description">{describeFilter(filter, projects)}</p>}
       {view === 'summary' && (
         <TabChips className="mobile-summary-period" role="group" aria-label="Summary period" activeKey={period}>
@@ -789,7 +818,12 @@ export function TaskDateList({
       {groups.map((group) => (
         <section key={group.id} aria-label={group.label}>
           <h2 className={`mobile-task-group ${group.id === 'overdue' ? 'is-late' : ''}`}>
-            {group.label} · {group.tasks.length}
+            {view === 'today' && group.id === 'today'
+              ? new Date(today() + 'T12:00:00').toLocaleDateString('en-US', {
+                  weekday: 'long', month: 'short', day: 'numeric',
+                })
+              : group.label}
+            <span className="mobile-group-count">{group.tasks.length}</span>
           </h2>
           {group.tasks.map((task) =>
             view === 'trash' ? (
@@ -816,6 +850,7 @@ export function TaskDateList({
                 task={task}
                 disabled={disabled}
                 project={projectName(task.projectId, projects)}
+                groupedByDay={(view === 'today' || view === 'next7') && group.id !== 'overdue'}
                 onOpen={onOpenTask}
                 onActions={(taskId) => onSheet({ kind: 'task-actions', id: taskId })}
               />
@@ -823,16 +858,7 @@ export function TaskDateList({
           )}
         </section>
       ))}
-      {!groups.length && (
-        <p className="mobile-sheet-note mobile-project-empty">
-          {filter
-            ? 'No tasks match this filter.'
-            : listView
-              ? taskViewMeta(listView).empty
-              : 'This filter is no longer available.'}
-        </p>
-      )}
-    </div>
+    </MobileCollection>
   )
 }
 
@@ -976,6 +1002,7 @@ export function TaskPage({
       <TaskFields
         key={task.id}
         task={task}
+        tasks={tasks}
         projects={projects}
         notes={notes}
         disabled={disabled}
@@ -988,6 +1015,7 @@ export function TaskPage({
 
 function TaskFields({
   task,
+  tasks,
   projects,
   notes,
   disabled,
@@ -995,6 +1023,7 @@ function TaskFields({
   onSheet,
 }: {
   task: Task
+  tasks: Task[]
   projects: Project[]
   notes: Note[]
   disabled: boolean
@@ -1015,7 +1044,7 @@ function TaskFields({
   const zone = useSyncExternalStore(subscribeDisplayZone, displayZone)
   const when = whenText(task, zone)
   const deadline = separateDeadline(task)
-  const due = closed ? '' : dueState(task)
+  const due = dueState(task)
   const anchor = reminderAnchor(task, zone)
   const reminders = anchor ? [...taskReminders(task, anchor.kind)].sort((a, b) => a - b) : []
   const snoozed = snoozes.some((s) => s.taskId === task.id && s.until > Date.now())
@@ -1047,12 +1076,18 @@ function TaskFields({
           }}
         />
       </div>
-      <div className="mobile-task-buttons">
+      <div className="mobile-task-fields">
+        <label htmlFor="mobile-task-status">
+          <Target aria-hidden="true" />
+          Status
+        </label>
         <span className={`status-split-pill is-${task.status}`}>
           <button
+            id="mobile-task-status"
             type="button"
             className="status-split-main"
             aria-label={`Status: ${taskStatusLabel(task.status)}`}
+            aria-haspopup="dialog"
             disabled={disabled}
             onClick={() => onSheet({ kind: 'task-status', id: task.id })}
           >
@@ -1066,84 +1101,95 @@ function TaskFields({
               disabled={disabled}
               onClick={() => setTaskStatus(task, next.id)}
             >
-              <svg viewBox="0 0 12 12" className="status-play-caret" aria-hidden="true">
-                <path d="M4 2.5 8.5 6 4 9.5Z" fill="currentColor" />
-              </svg>
+              <ArrowRight aria-hidden="true" />
             </button>
           )}
         </span>
+        <label htmlFor="mobile-task-priority">
+          <Flag aria-hidden="true" />
+          Priority
+        </label>
         <button
+          id="mobile-task-priority"
           type="button"
-          className="status-done-btn"
-          aria-label={task.status === 'done' ? 'Reopen task' : 'Mark as done'}
-          disabled={disabled}
-          onClick={() => setTaskStatus(task, task.status === 'done' ? 'todo' : 'done')}
-        >
-          {task.status === 'done' ? <Undo2 aria-hidden="true" /> : <Check aria-hidden="true" />}
-        </button>
-        <button
-          type="button"
-          className="detail-chip is-priority"
+          className="mobile-task-value"
           data-priority={task.priority}
           aria-label={`Priority: ${priority.label}`}
+          aria-haspopup="dialog"
           disabled={disabled}
           onClick={() => onSheet({ kind: 'task-priority', id: task.id })}
         >
-          <Flag aria-hidden="true" />
-          {task.priority ? priority.label : 'Priority'}
+          {priority.label}
         </button>
+        <label htmlFor="mobile-task-date">
+          <Calendar aria-hidden="true" />
+          Date
+        </label>
         <button
+          id="mobile-task-date"
           type="button"
-          className={`detail-chip is-date ${when ? `is-set is-${due}` : ''}`}
+          className={`mobile-task-value ${when ? `is-${due}` : 'is-empty'}`}
           aria-label={when ? `Date: ${when}` : 'Set date'}
+          aria-haspopup="dialog"
           disabled={disabled}
           onClick={() => openWhen('main')}
         >
-          <Calendar aria-hidden="true" />
-          <span className="truncate">{when || 'Date'}</span>
+          {when || 'No date'}
         </button>
         {deadline && (
           <button
             type="button"
-            className="detail-chip is-date is-set"
+            className="mobile-task-value is-deadline"
+            aria-haspopup="dialog"
             disabled={disabled}
             onClick={() => openWhen('deadline')}
           >
-            <Flag aria-hidden="true" />
             Deadline {formatDate(deadline)}
           </button>
         )}
         {(!closed || task.repeat) && (
-          <button
-            type="button"
-            className={`detail-chip is-repeat ${task.repeat ? 'is-set' : ''}`}
-            aria-label={task.repeat ? `Repeat: ${formatRepeat(task.repeat)}` : 'Set repeat'}
-            disabled={disabled || closed}
-            onClick={() => openWhen('repeat')}
-          >
-            <Repeat aria-hidden="true" />
-            {repeatShortLabel(task.repeat ?? null) ?? 'Repeat'}
-          </button>
+          <>
+            <label htmlFor="mobile-task-repeat">
+              <Repeat aria-hidden="true" />
+              Repeat
+            </label>
+            <button
+              id="mobile-task-repeat"
+              type="button"
+              className={`mobile-task-value${task.repeat ? '' : ' is-empty'}`}
+              aria-label={task.repeat ? `Repeat: ${formatRepeat(task.repeat)}` : 'Set repeat'}
+              aria-haspopup="dialog"
+              disabled={disabled || closed}
+              onClick={() => openWhen('repeat')}
+            >
+              {repeatShortLabel(task.repeat ?? null) ?? 'Never'}
+            </button>
+          </>
         )}
+        <label htmlFor="mobile-task-reminders">
+          <Bell aria-hidden="true" />
+          Reminders
+        </label>
         <button
+          id="mobile-task-reminders"
           type="button"
-          className={`detail-chip is-reminder ${reminderText ? 'is-set' : ''} ${remindersOff ? 'is-off' : ''}`}
+          className={`mobile-task-value${reminderText && !remindersOff ? '' : ' is-empty'}`}
           aria-label={
             reminderText
               ? `Reminders: ${reminderText}${remindersOff ? ', notifications are off' : ''}`
               : 'Set reminders'
           }
+          aria-haspopup="dialog"
           disabled={disabled}
           onClick={() => openWhen('reminders')}
         >
-          <Bell aria-hidden="true" />
-          {reminderText || 'Remind'}
+          {remindersOff ? 'Alerts off' : reminderText || 'None'}
         </button>
+        <MobileTaskTags task={task} tasks={tasks} disabled={disabled} />
       </div>
       {task.startDate && (
         <p className="mobile-task-start">Starts {formatDate(task.startDate)}</p>
       )}
-      <TaskTagsEditor id="mobile-task-tags" task={task} disabled={disabled} />
       <TaskChecklist task={task} disabled={disabled} headingClassName="mobile-task-heading" />
       <label className="mobile-task-heading" htmlFor="mobile-task-description">
         Notes
@@ -1164,25 +1210,6 @@ function TaskFields({
     </>
   )
 }
-function Choice({
-  selected,
-  disabled,
-  onClick,
-  children,
-}: {
-  selected: boolean
-  disabled: boolean
-  onClick: () => void
-  children: ReactNode
-}) {
-  return (
-    <button aria-pressed={selected} className="mobile-choice" disabled={disabled} onClick={onClick}>
-      {children}
-      {selected && <Check aria-hidden="true" className="mobile-choice-check" />}
-    </button>
-  )
-}
-
 function DateFields({
   fields,
   disabled,
@@ -1279,7 +1306,7 @@ export const projectSheetTitle = (sheet: ProjectSheet, project?: Project, task?:
     'task-when': whenTitles[sheet.kind === 'task-when' ? sheet.view : 'main'],
   })[sheet.kind]
 
-/** The contents of a project or task bottom sheet. */
+/** Menu choices and scheduling forms for a project or task. */
 export function ProjectSheetBody({
   sheet,
   projects,
@@ -1356,18 +1383,15 @@ export function ProjectSheetBody({
         return (
           <>
             {projectStatuses.map((status) => (
-              <Choice
+              <PopupChoice
                 key={status.id}
                 selected={project.status === status.id}
                 disabled={disabled}
-                onClick={() => {
-                  updateProject(project, { status: status.id })
-                  onClose()
-                }}
+                onClick={() => updateProject(project, { status: status.id })}
               >
                 <span className={`status-dot is-${status.id}`} aria-hidden="true" />
                 {status.label}
-              </Choice>
+              </PopupChoice>
             ))}
           </>
         )
@@ -1378,32 +1402,28 @@ export function ProjectSheetBody({
           <>
             {notebook && (
               <button disabled={disabled} onClick={() => onOpenNotebook(notebook.id)}>
-                <NotebookIcon aria-hidden="true" />
+                <NotebookIconGlyph icon={notebook.icon} color={notebook.color} aria-hidden />
                 Open {notebook.name}
               </button>
             )}
-            <Choice
+            <PopupChoice
               selected={!project.notebookId}
               disabled={disabled}
-              onClick={() => {
-                updateProject(project, { notebookId: null })
-                onClose()
-              }}
+              onClick={() => updateProject(project, { notebookId: null })}
             >
+              <X aria-hidden="true" />
               No notebook
-            </Choice>
+            </PopupChoice>
             {notebooks.map((book) => (
-              <Choice
+              <PopupChoice
                 key={book.id}
                 selected={project.notebookId === book.id}
                 disabled={disabled}
-                onClick={() => {
-                  updateProject(project, { notebookId: book.id })
-                  onClose()
-                }}
+                onClick={() => updateProject(project, { notebookId: book.id })}
               >
-                {book.name}
-              </Choice>
+                <NotebookIconGlyph icon={book.icon} color={book.color} aria-hidden />
+                <span className="truncate">{book.name}</span>
+              </PopupChoice>
             ))}
           </>
         )
@@ -1501,18 +1521,15 @@ export function ProjectSheetBody({
       return (
         <>
           {taskStatusSteps.map((status) => (
-            <Choice
+            <PopupChoice
               key={status.id}
               selected={task.status === status.id}
               disabled={disabled}
-              onClick={() => {
-                setTaskStatus(task, status.id)
-                onClose()
-              }}
+              onClick={() => setTaskStatus(task, status.id)}
             >
               <span className={`status-menu-ring is-${status.id}`} aria-hidden="true" />
               {status.label}
-            </Choice>
+            </PopupChoice>
           ))}
         </>
       )
@@ -1520,48 +1537,46 @@ export function ProjectSheetBody({
       return (
         <>
           {priorities.map((priority) => (
-            <Choice
+            <PopupChoice
               key={priority.id}
               selected={task.priority === priority.id}
               disabled={disabled}
-              onClick={() => {
-                updateTask(task, { priority: priority.id as Priority })
-                onClose()
-              }}
+              onClick={() => updateTask(task, { priority: priority.id as Priority })}
             >
+              <Flag aria-hidden="true" filled={priority.id > 0} data-priority={priority.id} />
               {priority.label}
-            </Choice>
+            </PopupChoice>
           ))}
         </>
       )
     case 'task-project':
       return (
         <>
-          <Choice
+          <PopupChoice
             selected={task.projectId === null}
             disabled={disabled}
             onClick={() => {
               if (task.projectId !== null) moveTask(task, null)
-              onClose()
             }}
           >
+            <Inbox aria-hidden="true" />
             Inbox
-          </Choice>
+          </PopupChoice>
           {projects
             .filter((p) => p.deletedAt === null)
             .sort(bySort)
             .map((project) => (
-              <Choice
+              <PopupChoice
                 key={project.id}
                 selected={task.projectId === project.id}
                 disabled={disabled}
                 onClick={() => {
                   if (task.projectId !== project.id) moveTask(task, project.id)
-                  onClose()
                 }}
               >
+                <ProjectRing project={project} ratio={null} />
                 {project.name}
-              </Choice>
+              </PopupChoice>
             ))}
         </>
       )

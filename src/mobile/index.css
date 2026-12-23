@@ -23,3 +23,5 @@
 @import '../styles/habits.css';
 @import '../styles/activity.css';
 @import './mobile.css';
+@import './month.css';
+@import './popup.css';

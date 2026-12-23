@@ -7,10 +7,7 @@ import { useLucideCatalog } from '../lucideCatalog'
 import { lucideNameForNotebookIcon, notebookIconOptions } from '../notebookIcons'
 import { notebookColorValue } from '../notebookColors'
 import type { NotebookIcon } from '../model'
-
-const columns = 11
-const rowHeight = 30
-const visibleRows = 5
+import { platform } from '../platform'
 
 const label = (name: string) => {
   const text = name.replace(/-/g, ' ')
@@ -92,6 +89,10 @@ export default function NotebookIconPicker({
   disabled?: boolean
   onChange: (icon: NotebookIcon) => void
 }) {
+  // The virtual rows and the CSS grid must agree on how many touch targets fit.
+  const columns = platform.mobile ? 6 : 11
+  const rowHeight = platform.mobile ? 44 : 30
+  const visibleRows = platform.mobile ? 4 : 5
   const catalog = useLucideCatalog()
   const scroll = useRef<HTMLDivElement>(null)
   const [query, setQuery] = useState('')

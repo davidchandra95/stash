@@ -18,6 +18,8 @@ npm run tauri -- icon assets/new-logo-icon.png
 
 `android:init` uses Tauri to generate `src-tauri/gen/android` and install the Android Rust targets. Do not edit generated Kotlin or Gradle files. App-specific Android code lives in `src-tauri/plugins/stash-platform`. Its Gradle build locates the certificate verifier AAR using Cargo metadata, so it stays matched to Cargo.lock.
 
+Android development and build commands run `scripts/prepare-android.mjs` through `tauri.android.conf.json`. It installs the app's debug and release manifest overlays from `plugins/stash-platform/android/src/window/AndroidManifest.xml`. These keep the current WebView, keyboard insets and Back handler when the system font or display size changes. If you update Tauri, check the overlay against its generated activity configuration.
+
 ## Run and build
 
 ```sh
@@ -45,7 +47,9 @@ The package ID is `local.upnote2.prototype`, minimum Android API 24. Debug build
 
 ## App behavior
 
-- Cold launch starts at All notes. Notes, Tasks, Calendar and Habits are bottom tabs, each with its own page history; the page title opens a sheet with that tab's lists, notebooks or projects. Notebook detail shows immediate children followed by direct notes, with pinned notes first.
+- Cold launch starts at All notes. Notes, Tasks, Calendar and Habits are bottom tabs, each with its own page history. In Notes and Tasks, tap the page title to browse lists, notebooks or projects. Notebook detail shows immediate children followed by direct notes, with pinned notes first.
+- Short choices such as priority, status, calendar views and task defaults open in a menu next to the tapped control. Tap outside or use Back to dismiss it. Forms such as Add task and Date & time open above the keyboard and can be swiped down from their headers.
+- To add a description, tap the blank line under the task title. It supports multiple lines and saves to Notes on the task page. The task list previews the first line. With smart input on, the tag button inserts `#` in the title.
 - Existing notes open without requesting the keyboard. New notes focus the wrapping title; Next moves to the body. Back first closes the keyboard or overlay, then returns through the tab's page history, then to Notes. At the root of Notes, it waits for pending saves before moving the app to the background.
 - Editor commands and settings definitions are shared with desktop. Mobile uses native selection handles, a scrollable floating toolbar that shows while the note is being edited, and a tools sheet. Short landscape viewports use compact controls and reserve a visible writing line.
 - Appearance, Typography, Editor, Defaults, Notifications and Sync open as settings pages. Desktop layouts, installed Mac fonts, custom cursor controls and shortcut editing are hidden. Interface, title, body and code typography remain independent.
@@ -53,7 +57,7 @@ The package ID is `local.upnote2.prototype`, minimum Android API 24. Debug build
 - Projects and tasks, the calendar, PDFs and drawings are available. See [Projects and tasks](PROJECTS_AND_TASKS.md#android) and [PDF viewer](PDF_VIEWER.md).
 - Sync runs when requested, or at the interval chosen under Settings → Sync → Sync automatically (off by default). Automatic sync runs only while the app is open and waits until 30 seconds after the last touch or key press. Saving a connection or resuming the app never starts sync. Editing is paused during the existing durable sync cycle, then the library refreshes.
 - Android tokens use AES-256-GCM with an Android Keystore key. Only ciphertext is stored in `no_backup`; the token is never written to SQLite or preferences. Missing or invalid keys require reconnecting without deleting notes. Credential loading is unavailable through frontend plugin permissions. macOS keeps its existing Keychain service.
-- Native system-bar, cutout and keyboard insets resize the WebView, then are zeroed before reaching it. CSS and VisualViewport handle the remaining browser layout without applying the keyboard height again. This also supports older Android System WebViews.
+- Native system-bar, cutout and keyboard insets resize the WebView and are zeroed before reaching it. On Android 11 and newer, the keyboard event reports the target WebView height in physical pixels as the keyboard rises. Sheets move to that edge while the WebView keeps drawing behind the keyboard. Resize once at the end of opening and at the start of closing. Older Android versions apply the insets immediately. CSS uses the visual viewport after resize to avoid counting the keyboard twice.
 
 Folder linking, sync while the app is closed, iOS builds, tablet split panes and store publication are outside this milestone.
 

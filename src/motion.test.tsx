@@ -73,6 +73,20 @@ function Policy({ enabled, children }: { enabled: boolean; children?: ReactNode 
     </>
   )
 }
+it('honors a native reduced-motion change even when the WebView media query is stale', async () => {
+  function MobilePolicy({ nativeReduced }: { nativeReduced: boolean }) {
+    const active = useMotionPreference(true, nativeReduced)
+    const reduced = useReducedMotion()
+    return <output>{`${active}:${reduced}`}</output>
+  }
+  await act(() => root.render(<MobilePolicy nativeReduced={false} />))
+  expect(host.textContent).toBe('true:false')
+  await act(() => root.render(<MobilePolicy nativeReduced />))
+  expect(host.textContent).toBe('false:true')
+  expect(document.documentElement.dataset.motion).toBe('off')
+  await act(() => root.render(<MobilePolicy nativeReduced={false} />))
+  expect(host.textContent).toBe('true:false')
+})
 it('applies the switch and live system preference to the document and portals', async () => {
   await act(() =>
     root.render(

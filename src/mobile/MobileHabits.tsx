@@ -1,4 +1,5 @@
-import type { Ref } from 'react'
+import type { ReactNode, Ref } from 'react'
+import MobileCollection from './MobileCollection'
 import { addDays } from '../projects/schedule'
 import { formatDate, today } from '../projects/model'
 import { Archive, ArchiveRestore, Trash2 } from '../icons'
@@ -33,12 +34,14 @@ export function MobileHabitList({
   checkins,
   disabled,
   scrollRef,
+  compose,
   onOpen,
 }: {
   habits: Habit[]
   checkins: HabitCheckin[]
   disabled: boolean
   scrollRef: Ref<HTMLDivElement>
+  compose: ReactNode
   onOpen: (id: string) => void
 }) {
   const current = today()
@@ -72,10 +75,16 @@ export function MobileHabitList({
     </li>
   )
   return (
-    <div className="mobile-project-scroll mobile-habits" ref={scrollRef}>
-      {!live.length && (
-        <p className="mobile-empty">Track something you want to do regularly, and note how each day went.</p>
-      )}
+    <MobileCollection
+      className="mobile-project-scroll mobile-habits"
+      scrollRef={scrollRef}
+      compose={compose}
+      empty={!live.length && {
+        kind: 'habits',
+        title: 'Start a habit',
+        help: 'Pick something to practice and check in each day you do it.',
+      }}
+    >
       {active.length > 0 && (
         <div className="mobile-habit-week">
           <div className="mobile-habit mobile-habit-head">
@@ -101,7 +110,7 @@ export function MobileHabitList({
           <ul className="mobile-habit-list is-archived">{archived.map(row)}</ul>
         </>
       )}
-    </div>
+    </MobileCollection>
   )
 }
 
@@ -122,7 +131,7 @@ export function MobileHabitPage({
   const archived = habit.archivedAt !== null
   return (
     <div className="mobile-project-scroll mobile-task-page mobile-habit-page" style={habitColor(habit)}>
-      <HabitBody habit={habit} checkins={checkins} disabled={disabled} />
+      <HabitBody mobile habit={habit} checkins={checkins} disabled={disabled} />
       <div className="mobile-habit-actions">
         <button className="btn" disabled={disabled} onClick={() => setHabitArchived(habit, !archived)}>
           {archived ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />}

@@ -29,15 +29,16 @@ Filters are saved smart lists on desktop. **New filter** (the + beside Filters i
 
 A filter page groups tasks Overdue, To do and Completed, like a tag page. A task added there starts in the filter's project when it names exactly one, with its first tag, and due today when Today or Next 7 days is selected, so it usually stays on the page. Deleting a filter offers Undo.
 
-Filters are a device preference (`Appearance.taskFilters`, rules in `src/projects/filters.ts`): they don't sync and Android doesn't show them yet. A filter keeps a deleted project's ID, which then matches nothing until it is removed in the dialog.
+Filters are a device preference (`Appearance.taskFilters`, rules in `src/projects/filters.ts`). They don't sync. A filter keeps a deleted project's ID, which then matches nothing until it is removed in the dialog.
 
 ## Android
 
 Android has projects, tasks, mentions, the calendar, smart input, Today, Next 7 Days, Summary, Completed, Trash, Board and Timeline.
 
-- **Smart lists.** Today, Next 7 Days, Summary, Completed and Trash sit in the Tasks title sheet, with the project name on each task row.
-- **Layouts.** The project list switches to a Timeline that scrolls sideways. A project switches to a Board of status columns. Tasks move between columns through the Status sheet rather than by dragging, and cards can't be reordered yet.
-- **New task.** The shared smart input. Enter submits even mid-composition, because touch keyboards compose every word.
+- Tap the Tasks title to find Today, Next 7 Days, Summary, Completed, Trash and saved filters.
+- The project list switches to a Timeline that scrolls sideways. A project switches to a Board of status columns. Hold a card to drag it within a column or across columns. The task menu also offers Status, Move up and Move down.
+- The Add task form uses the shared smart input. Enter submits even mid-composition, because touch keyboards compose every word. Choosing a priority or project keeps the keyboard open.
+- In Calendar, the grid icon opens the view menu. Month shows single-line task previews. Tap a date for its week and full task list, then tap a different day to change the list. The plus button moves to the top bar while the list is open. Checkboxes follow Settings → Appearance → Checkbox side, just like Today. Back or a second tap on the chosen day restores Month. Swipe across the dates to change months or weeks.
 
 ## Sync
 

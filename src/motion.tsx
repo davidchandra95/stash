@@ -53,11 +53,11 @@ export const useReducedMotion = () =>
     () => false,
   )
 
-export function useMotionPreference(preference: boolean) {
+export function useMotionPreference(preference: boolean, nativeReduced = false) {
   useLayoutEffect(() => {
     const media = window.matchMedia?.('(prefers-reduced-motion: reduce)')
     const update = () => {
-      reduced = media?.matches ?? false
+      reduced = nativeReduced || !!media?.matches
       enabled = preference && !reduced
       document.documentElement.dataset.motion = enabled ? 'on' : 'off'
       for (const [name, duration] of Object.entries(motion))
@@ -70,7 +70,7 @@ export function useMotionPreference(preference: boolean) {
     return () => {
       media?.removeEventListener('change', update)
     }
-  }, [preference])
+  }, [preference, nativeReduced])
   return useMotionEnabled()
 }
 

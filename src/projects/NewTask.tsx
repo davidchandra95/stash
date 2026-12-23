@@ -9,14 +9,17 @@ import {
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import * as Dropdown from '@radix-ui/react-dropdown-menu'
 import * as Popover from '@radix-ui/react-popover'
+import ChoiceField from '../components/ChoiceField'
 import AppTooltip from '../components/AppTooltip'
 import { useApp } from '../app/context'
 import type { Appearance } from '../model'
 import { platform } from '../platform'
-import { AlignLeft, ArrowUp, Calendar, ChevronRight, Flag, Hash, Inbox, Plus, X } from '../icons'
+import { AlignLeft, ArrowUp, Calendar, ChevronRight, Flag, Hash, Inbox, Plus, Tag, X } from '../icons'
 import { createTaskConfirmed } from './actions'
 import { daysBetween, formatDate, priorities, today, type Priority, type Task } from './model'
 import ProjectRing from './ProjectRing'
+import MobilePopup, { PopupChoice } from '../mobile/MobilePopup'
+import MobileDraftDescription from '../mobile/MobileDraftDescription'
 import type { TaskRepeat } from './repeat'
 import SmartDatePicker, { formatTime12, repeatShortLabel } from './SmartDatePicker'
 import {
@@ -92,8 +95,8 @@ export function NewTaskForm({
   /** Tags every new task starts with, so a task added from a tag's page stays on it. */
   tags?: string[]
   /**
-   * Lays the form out for a phone's Add sheet: date, priority and project as buttons under the
-   * field, with this picker opening in the sheet instead of a popover.
+   * The phone sheet has a description and toolbar under the title. Its date picker
+   * expands inside the sheet.
    */
   renderDatePicker?: (props: {
     date: string | null
@@ -117,9 +120,12 @@ export function NewTaskForm({
   const [plusMenuOpen, setPlusMenuOpen] = useState(false)
   const [projectMenuOpen, setProjectMenuOpen] = useState(false)
   const [priorityMenuOpen, setPriorityMenuOpen] = useState(false)
+  const priorityChip = useRef<HTMLButtonElement>(null)
+  const projectChip = useRef<HTMLButtonElement>(null)
   const [priorityTriggerIndex, setPriorityTriggerIndex] = useState(0)
   const [dismissedPriorityStart, setDismissedPriorityStart] = useState<number | null>(null)
   const descriptionInput = useRef<HTMLInputElement>(null)
+  const sheetDescription = useRef<HTMLTextAreaElement>(null)
   const [caret, setCaret] = useState(-1)
   const [focused, setFocused] = useState(false)
   const [selectedProject, setSelectedProject] = useState<{ id: string | null } | null>(null)
@@ -432,7 +438,10 @@ export function NewTaskForm({
     queueMicrotask(() => descriptionInput.current?.focus())
   }
   const insertTagPrefix = () => {
-    setDraft((prev) => (prev.length === 0 || prev.endsWith(' ') ? `${prev}#` : `${prev} #`))
+    setDraft((prev) => {
+      if (sheet && /(?:^|\s)#$/.test(prev)) return prev
+      return prev.length === 0 || prev.endsWith(' ') ? `${prev}#` : `${prev} #`
+    })
     queueMicrotask(() => {
       const el = input.current
       if (!el) return
@@ -725,6 +734,12 @@ export function NewTaskForm({
               }}
               onKeyDown={(event) => {
                 if (saving) return
+                // These menus keep focus in the title so Android keeps the keyboard.
+                // Escape belongs to the menu and must never clear the draft underneath.
+                if (sheet && (priorityMenuOpen || projectMenuOpen)) {
+                  if (event.key === 'Enter') event.preventDefault()
+                  return
+                }
                 if (
                   !platform.mobile &&
                   (event.nativeEvent.isComposing || composing.current || event.keyCode === 229)
@@ -786,6 +801,11 @@ export function NewTaskForm({
                     if (mentionTrigger) setDismissedMentionStart(mentionTrigger.start)
                     return
                   }
+                }
+                if (sheet && event.key === 'ArrowDown' && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  sheetDescription.current?.focus()
+                  return
                 }
                 if (quickAdd && event.key === 'ArrowDown') {
                   event.preventDefault()
@@ -976,6 +996,15 @@ export function NewTaskForm({
         </span>
       )}
       {sheet && (
+        <MobileDraftDescription
+          ref={sheetDescription}
+          value={description}
+          onChange={setDescription}
+          disabled={disabled}
+          saving={saving}
+        />
+      )}
+      {sheet && (
         <div className="add-task-buttons">
           <div className="add-task-chips">
             <button
@@ -986,14 +1015,19 @@ export function NewTaskForm({
               disabled={disabled || saving}
               onClick={() => {
                 // The picker takes the keyboard's place.
-                if (!open) input.current?.blur()
+                if (!open) {
+                  input.current?.blur()
+                  sheetDescription.current?.blur()
+                }
                 setOptionsOpen(!open)
               }}
             >
               <Calendar aria-hidden="true" />
-              {dueDate
-                ? `${dayLabel}${dueTime ? ` · ${formatTime12(dueTime)}${endTime ? ` – ${formatTime12(endTime)}` : ''}` : ''}`
-                : 'Date'}
+              <span className="truncate">
+                {dueDate
+                  ? `${dayLabel}${dueTime ? ` · ${formatTime12(dueTime)}${endTime ? ` – ${formatTime12(endTime)}` : ''}` : ''}`
+                  : 'Date'}
+              </span>
             </button>
             <button
               type="button"
@@ -1001,53 +1035,80 @@ export function NewTaskForm({
               data-priority={effectivePriority}
               aria-label={`Priority: ${priorities[effectivePriority].label}`}
               disabled={disabled || saving}
-              onClick={() => setPriority(((effectivePriority + 1) % 4) as Priority)}
+              ref={priorityChip}
+              aria-haspopup="dialog"
+              aria-expanded={priorityMenuOpen}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setPriorityMenuOpen(true)}
             >
-              <Flag aria-hidden="true" />
-              {effectivePriority ? priorities[effectivePriority].label : 'Priority'}
+              <Flag aria-hidden="true" filled={effectivePriority > 0} />
             </button>
-            <Dropdown.Root open={projectMenuOpen} onOpenChange={setProjectMenuOpen}>
-              <Dropdown.Trigger asChild>
-                <button
-                  type="button"
-                  className="detail-chip"
-                  aria-label={`Project: ${destinationOption.name}`}
-                  disabled={disabled || saving}
-                >
-                  {destinationOption.project ? (
-                    <ProjectRing project={destinationOption.project} ratio={null} />
-                  ) : (
-                    <Inbox aria-hidden="true" />
-                  )}
-                  <span className="truncate">{destinationOption.name}</span>
-                </button>
-              </Dropdown.Trigger>
-              <Dropdown.Portal>
-                <Dropdown.Content className="menu" align="start" sideOffset={6} collisionPadding={8}>
-                  {[null, ...liveProjects].map((project) => (
-                    <Dropdown.Item
-                      key={project?.id ?? 'inbox'}
-                      className="menu-item"
-                      onSelect={() => setSelectedProject({ id: project?.id ?? null })}
-                    >
-                      {project ? (
-                        <span className="menu-icon" aria-hidden="true">
-                          <ProjectRing project={project} ratio={null} />
-                        </span>
-                      ) : (
-                        <Inbox className="menu-icon" aria-hidden="true" />
-                      )}
-                      <span className="menu-text">{project?.name ?? 'Inbox'}</span>
-                    </Dropdown.Item>
+            {enabled && (
+              <button
+                type="button"
+                className="detail-chip is-tag"
+                aria-label="Add tag to title"
+                disabled={disabled || saving || draft.length + (draft.endsWith(' ') ? 1 : 2) > 500}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={insertTagPrefix}
+              >
+                <Tag aria-hidden="true" />
+              </button>
+            )}
+            {priorityMenuOpen && (
+              <MobilePopup anchor={priorityChip} title="Priority" keepInput close={() => setPriorityMenuOpen(false)}>
+                <div className="mobile-sheet-actions mobile-draft-choices">
+                  {priorities.map(({ id, label }) => (
+                    <PopupChoice key={id} selected={id === effectivePriority}
+                      onClick={() => setPriority(id as Priority)}>
+                      <Flag aria-hidden="true" filled={id > 0} data-priority={id} />
+                      {label}
+                    </PopupChoice>
                   ))}
-                </Dropdown.Content>
-              </Dropdown.Portal>
-            </Dropdown.Root>
+                </div>
+              </MobilePopup>
+            )}
+            <button
+              ref={projectChip}
+              type="button"
+              className="detail-chip is-project"
+              aria-label={`Project: ${destinationOption.name}`}
+              aria-haspopup="dialog"
+              aria-expanded={projectMenuOpen}
+              disabled={disabled || saving}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setProjectMenuOpen(true)}
+            >
+              {destinationOption.project ? (
+                <ProjectRing project={destinationOption.project} ratio={null} />
+              ) : (
+                <Inbox aria-hidden="true" />
+              )}
+              <span className="truncate">{destinationOption.name}</span>
+            </button>
+            {projectMenuOpen && (
+              <MobilePopup anchor={projectChip} title="Project" keepInput close={() => setProjectMenuOpen(false)}>
+                <div className="mobile-sheet-actions mobile-draft-choices">
+                  {[null, ...liveProjects].map((project) => (
+                    <PopupChoice key={project?.id ?? 'inbox'}
+                      selected={(project?.id ?? null) === destinationOption.id}
+                      onClick={() => setSelectedProject({ id: project?.id ?? null })}>
+                      {project ? (
+                        <ProjectRing project={project} ratio={null} />
+                      ) : (
+                        <Inbox aria-hidden="true" />
+                      )}
+                      <span className="truncate">{project?.name ?? 'Inbox'}</span>
+                    </PopupChoice>
+                  ))}
+                </div>
+              </MobilePopup>
+            )}
           </div>
           <button
             type="submit"
             className="add-task-submit"
-            // Keeps the field focused, so the keyboard stays up for the next task.
+            // Keep focus steady while the save is pending.
             onMouseDown={(event) => event.preventDefault()}
             aria-label="Add task"
             disabled={disabled || saving || !draft.trim()}
@@ -1335,7 +1396,7 @@ export function NewTaskForm({
               data-priority={effectivePriority}
               aria-label={`Priority: ${priorities[effectivePriority].label}`}
               disabled={disabled || saving}
-              onClick={() => setPriority(((effectivePriority + 1) % 4) as Priority)}
+              onClick={() => setPriorityMenuOpen(true)}
             >
               <Flag aria-hidden="true" />
               {effectivePriority > 0 && <span>{priorities[effectivePriority].label}</span>}
@@ -1386,16 +1447,17 @@ export function NewTaskForm({
           {error.includes('occurs twice') && (
             <label className="field-label">
               Repeated time
-              <select
+              <ChoiceField<typeof offset>
                 className="field"
-                aria-label="Repeated time"
+                label="Repeated time"
                 value={offset}
-                onChange={(event) => setOffset(event.target.value as typeof offset)}
-              >
-                <option value="">Choose offset</option>
-                <option value="earlier">Earlier offset</option>
-                <option value="later">Later offset</option>
-              </select>
+                options={[
+                  { value: '', label: 'Choose offset' },
+                  { value: 'earlier', label: 'Earlier offset' },
+                  { value: 'later', label: 'Later offset' },
+                ]}
+                onChange={setOffset}
+              />
             </label>
           )}
         </div>

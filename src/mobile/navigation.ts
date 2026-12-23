@@ -14,7 +14,7 @@ export type MobileRoute =
   | { kind: 'list'; view: View; query: string; scroll: number; sortTitle: boolean }
   | { kind: 'note'; id: string; focusTitle?: boolean; scroll: number }
   | { kind: 'settings'; category?: SettingsCategory }
-  | { kind: 'calendar' }
+  | { kind: 'calendar'; monthDetail?: boolean; scroll: number }
   | { kind: 'reminders' }
   | { kind: 'habits'; scroll: number }
   | { kind: 'activity' }
@@ -48,7 +48,7 @@ const listRoute = (view: View): MobileRoute => ({
 const firstPage: Record<MobileTab, () => MobileRoute> = {
   notes: () => listRoute('all'),
   tasks: () => ({ kind: 'tasks', view: 'today', scroll: 0 }),
-  calendar: () => ({ kind: 'calendar' }),
+  calendar: () => ({ kind: 'calendar', scroll: 0 }),
   habits: () => ({ kind: 'habits', scroll: 0 }),
 }
 export const initialNavigation = (): MobileNavigation => ({

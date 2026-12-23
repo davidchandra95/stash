@@ -113,11 +113,13 @@ export function HabitBody({
   checkins,
   disabled: blocked,
   initialDate,
+  mobile = false,
 }: {
   habit: Habit
   checkins: HabitCheckin[]
   disabled: boolean
   initialDate?: string
+  mobile?: boolean
 }) {
   const current = today()
   const [name, setName] = useState(habit.name)
@@ -329,7 +331,11 @@ export function HabitBody({
             ))}
           </ol>
         ) : (
-          <p className="task-mentions-empty">No check-in notes yet. Click any day to log a note inline.</p>
+          <p className="task-mentions-empty">
+            {mobile
+              ? 'Tap a day to add a note.'
+              : 'No check-in notes yet. Click any day to log a note inline.'}
+          </p>
         )}
       </div>
       <div className="task-detail-section">

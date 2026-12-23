@@ -5,7 +5,7 @@ import { updateTask } from './actions'
 import { taskTags, type Task } from './model'
 import { projectStore } from './store'
 
-const maxTags = 20
+export const maxTags = 20
 
 /** A task's tags in a row's metadata: the first two, then how many more. */
 export function TaskTagChips({ task }: { task: Pick<Task, 'tags'> }) {

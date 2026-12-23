@@ -3,14 +3,18 @@ package local.stash.platform
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.view.WindowManager
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -48,21 +52,54 @@ import javax.crypto.spec.GCMParameterSpec
 @InvokeArg class ReminderSyncArgs { var entries: Array<ReminderEntryArgs> = arrayOf(); var drop: Array<String> = arrayOf() }
 
 @TauriPlugin(permissions = [Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications")])
-class StashPlatformPlugin(private val activity: Activity): Plugin(activity) {
+class StashPlatformPlugin(private val activity: Activity): Plugin(activity), DefaultLifecycleObserver {
     private external fun initTls(context: Context)
     private var webView: WebView? = null
     override fun load(webView: WebView) {
         this.webView = webView
         initTls(activity.applicationContext)
+        (activity as? LifecycleOwner)?.lifecycle?.addObserver(this)
         // Resize the WebView ourselves, including on older Android System WebViews.
         // Zero the consumed insets so newer WebViews do not apply them a second time.
         activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         val container = activity.findViewById<View>(android.R.id.content)
-        ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
-            val types = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
-            val safe = insets.getInsets(types)
-            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
-            trigger("keyboard", JSObject().put("visible", insets.isVisible(WindowInsetsCompat.Type.ime())))
+        val ime = WindowInsetsCompat.Type.ime()
+        val types = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or ime
+        fun resize(safe: Insets) {
+            container.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+        }
+        // Insets describe the end of the keyboard animation. Keep the WebView
+        // behind the keyboard while it rises and expand it before it falls.
+        // Resizing it on every frame makes Chromium drop frames and flash white.
+        var moving: WindowInsetsAnimationCompat? = null
+        var target = Insets.NONE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            ViewCompat.setWindowInsetsAnimationCallback(container, object :
+                WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_STOP) {
+                override fun onPrepare(animation: WindowInsetsAnimationCompat) {
+                    if (animation.typeMask and ime != 0) moving = animation
+                }
+                override fun onProgress(
+                    insets: WindowInsetsCompat,
+                    runningAnimations: MutableList<WindowInsetsAnimationCompat>,
+                ): WindowInsetsCompat {
+                    return insets
+                }
+                override fun onEnd(animation: WindowInsetsAnimationCompat) {
+                    if (animation === moving) {
+                        moving = null
+                        resize(target)
+                    }
+                }
+            })
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(container) { _, insets ->
+            target = insets.getInsets(types)
+            val opening = moving != null && target.bottom > container.paddingBottom
+            if (!opening) resize(target)
+            val keyboard = JSObject().put("visible", insets.isVisible(ime))
+            if (opening) keyboard.put("targetHeight", container.height - target.top - target.bottom)
+            trigger("keyboard", keyboard)
             WindowInsetsCompat.Builder(insets).setInsets(types, Insets.NONE).build()
         }
         ViewCompat.requestApplyInsets(container)
@@ -142,8 +179,17 @@ class StashPlatformPlugin(private val activity: Activity): Plugin(activity) {
             invoke.resolve()
         } catch (e: Exception) { invoke.reject("Could not update system appearance") }
     }
-    override fun onPause() { trigger("lifecycle", JSObject().put("state", "paused")) }
-    override fun onResume() { trigger("lifecycle", JSObject().put("state", "resumed")) }
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        // Keep the user's current screen and drafts when the device font size changes.
+        val zoom = (newConfig.fontScale * 100).toInt()
+        webView?.settings?.let { if (it.textZoom != zoom) it.textZoom = zoom }
+    }
+    override fun onPause(owner: LifecycleOwner) { trigger("lifecycle", JSObject().put("state", "paused")) }
+    override fun onResume(owner: LifecycleOwner) {
+        // Some WebViews only read prefers-reduced-motion at process start.
+        val scale = Settings.Global.getFloat(activity.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        trigger("lifecycle", JSObject().put("state", "resumed").put("reduceMotion", scale == 0f))
+    }
 
     private fun alias(device: String): String {
         require(Regex("[a-zA-Z0-9_-]{1,128}").matches(device))

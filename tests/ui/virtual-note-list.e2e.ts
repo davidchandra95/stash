@@ -188,8 +188,8 @@ test('mobile: a preceding sub-notebook keeps its space above the virtual note wi
       { id: 'child', name: 'Child notebook', parentId: 'work', icon: 'book', color: '#888888' },
     ])
   })
-  await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
-  await page.locator('.mobile-drawer .mobile-book-label').filter({ hasText: 'Work' }).click()
+  await page.locator('.mobile-title-button').click()
+  await page.locator('.mobile-browse .mobile-book-label').filter({ hasText: 'Work' }).click()
   await expect(page.locator('.mobile-subnotebooks')).toBeVisible()
   const first = page.getByRole('button', { name: 'Synthetic 00000', exact: true })
   await expect(first).toBeVisible()

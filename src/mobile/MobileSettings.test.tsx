@@ -86,6 +86,18 @@ const control = <T extends HTMLElement = HTMLInputElement>(label: string) =>
 const categoryButtons = () => [
   ...host.querySelectorAll<HTMLButtonElement>('nav[aria-label="Settings categories"] button'),
 ]
+async function chooseSetting(label: string, choice: string) {
+  const button = control<HTMLButtonElement>(label)!
+  await act(async () => button.click())
+  const menu = document.querySelector<HTMLElement>('.mobile-popup')!
+  expect(menu.getAttribute('aria-label')).toBe(label)
+  expect(menu.querySelector('[aria-pressed="true"]')?.textContent).toBe(button.textContent)
+  const option = [...menu.querySelectorAll('button')].find((item) => item.textContent === choice)
+  expect(option, choice).toBeTruthy()
+  await act(async () => option!.click())
+  expect(document.querySelector('.mobile-popup')).toBeNull()
+  expect(button.textContent).toBe(choice)
+}
 async function setValue(
   element: HTMLInputElement | HTMLSelectElement,
   value: string,
@@ -160,7 +172,7 @@ it('keeps the animations switch and explains a Reduce Motion override', async ()
 it('switches the saved note list view and the navigation counts', async () => {
   await act(async () => library.setNoteListMode('compact'))
   await render({ category: 'appearance' })
-  await setValue(control<HTMLSelectElement>('Note list')!, 'preview', 'change')
+  await chooseSetting('Note list', 'Preview')
   expect(library.getSnapshot().workspace?.noteListMode).toBe('preview')
   await act(() => control('Show note counts in navigation')!.click())
   expect(current).toEqual({ ...defaultAppearance, sidebarCounts: false })
@@ -168,10 +180,31 @@ it('switches the saved note list view and the navigation counts', async () => {
 
 it('puts task checkboxes on the right until Checkbox side is changed', async () => {
   await render({ category: 'appearance' })
-  const side = control<HTMLSelectElement>('Checkbox side')!
-  expect(side.value).toBe('right')
-  await setValue(side, 'left', 'change')
+  expect(control('Checkbox side')?.textContent).toBe('Right')
+  await chooseSetting('Checkbox side', 'Left')
   expect(current).toEqual({ ...defaultAppearance, mobileCheckboxSide: 'left' })
+})
+
+it('sets task defaults from compact menus and distinguishes an on-time reminder from none', async () => {
+  await render({ category: 'defaults' })
+  await chooseSetting('Default task date', 'Tomorrow')
+  await chooseSetting('Default task priority', 'High')
+  await chooseSetting('Default reminders for timed tasks', 'None')
+  expect(current.defaultTaskTimedReminder).toBeNull()
+  await chooseSetting('Default reminders for timed tasks', 'On time')
+  expect(current.defaultTaskTimedReminder).toBe(0)
+  await chooseSetting('Default reminders for all-day tasks', '1 day before')
+  await chooseSetting('Default task duration', '30 min')
+  await chooseSetting('Default note status', 'On Hold')
+  expect(current).toEqual({
+    ...defaultAppearance,
+    defaultTaskDate: 'tomorrow',
+    defaultTaskPriority: 3,
+    defaultTaskTimedReminder: 0,
+    defaultTaskAllDayReminder: 1440,
+    defaultTaskDuration: 30,
+    defaultNoteStatus: 'onHold',
+  })
 })
 
 it('updates list item spacing on mobile without changing other writing preferences', async () => {
@@ -199,19 +232,13 @@ it('updates list item spacing on mobile without changing other writing preferenc
 
 it('uses system font families and keeps a font chosen elsewhere selectable', async () => {
   await render({ category: 'typography' })
-  const noteFont = control<HTMLSelectElement>('Note font')!
-  expect(noteFont.tagName).toBe('SELECT')
-  expect([...noteFont.options].map((option) => option.value)).toEqual([
-    'system',
-    'georgia',
-    'menlo',
-  ])
-  await setValue(noteFont, 'georgia', 'change')
+  expect(control('Note font')?.textContent).toBe('System sans')
+  await chooseSetting('Note font', 'System serif')
   expect(current).toEqual({ ...defaultAppearance, noteFont: 'georgia' })
-  // The default code font is a desktop preset; it stays selected instead of showing System sans.
-  const codeFont = control<HTMLSelectElement>('Code font')!
-  expect(codeFont.value).toBe('sf-mono')
-  expect(codeFont.selectedOptions[0].textContent).toBe('SF Mono')
+  // A desktop preset stays selected until the user chooses a replacement.
+  expect(control('Code font')?.textContent).toBe('SF Mono')
+  await chooseSetting('Code font', 'System monospace')
+  expect(current.codeFont).toBe('menlo')
   expect(vi.mocked(tauriCore.invoke)).not.toHaveBeenCalled()
 })
 
@@ -220,12 +247,13 @@ it('loads installed fonts in the native app and reports a failure', async () => 
   vi.mocked(tauriCore.invoke).mockResolvedValueOnce(['Inter', 'Atkinson', 'Inter'])
   await render({ category: 'typography' })
   expect(vi.mocked(tauriCore.invoke)).toHaveBeenCalledWith('installed_fonts')
-  const installed = control<HTMLSelectElement>('Note font')!.querySelector('optgroup')!
-  expect(installed.label).toBe('Installed')
-  expect([...installed.querySelectorAll('option')].map((option) => option.value)).toEqual([
-    'font:Atkinson',
-    'font:Inter',
-  ])
+  await act(async () => control<HTMLButtonElement>('Note font')!.click())
+  const menu = document.querySelector('.mobile-popup')!
+  expect(menu.querySelector('.mobile-select-group')?.textContent).toBe('Installed')
+  const buttons = [...menu.querySelectorAll('button')]
+  expect(buttons.map((button) => button.textContent).slice(3)).toEqual(['Atkinson', 'Inter'])
+  await act(async () => buttons[3].click())
+  expect(current.noteFont).toBe('font:Atkinson')
   await act(() => root.unmount())
   root = createRoot(host)
   vi.spyOn(console, 'error').mockImplementation(() => {})

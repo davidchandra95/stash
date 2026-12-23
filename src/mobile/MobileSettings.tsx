@@ -22,11 +22,12 @@ import {
 } from '../appearance'
 import { notebookPath, orderedNotebooks } from '../notebooks'
 import { fontFamily } from '../fonts'
-import { priorities, taskTags, type Priority } from '../projects/model'
+import { priorities, taskTags } from '../projects/model'
 import ReminderSettings from '../projects/ReminderSettings'
 import { useProjects } from '../projects/store'
 import {
   Bell,
+  Flag,
   ChevronRight,
   Palette,
   PenLine,
@@ -41,16 +42,13 @@ import {
   noteStatuses,
   type Appearance,
   type ColorMode,
-  type DefaultTaskDate,
-  type DefaultTaskDateMode,
   type InterfaceTheme,
   type MobileCheckboxSide,
-  type NewNoteTitle,
-  type NoteStatus,
 } from '../model'
 import { useReducedMotion } from '../motion'
-import { noteListModes, type NoteListMode } from '../noteListPresentation'
+import { noteListModes } from '../noteListPresentation'
 import { library, useLibrarySelector } from '../storage/useLibrary'
+import MobileSelect, { optionsFromLabels } from './MobileSelect'
 import type { SettingsCategory } from './navigation'
 
 /*
@@ -234,10 +232,7 @@ export default function MobileSettings({
     ? value.defaultTaskProjectId
     : ''
   const availableTaskTags = [
-    ...new Set([
-      ...taskTags(tasks),
-      ...(value.defaultTaskTag ? [value.defaultTaskTag] : []),
-    ]),
+    ...new Set([...taskTags(tasks), ...(value.defaultTaskTag ? [value.defaultTaskTag] : [])]),
   ].sort((a, b) => a.localeCompare(b))
   const availableNoteTags = [
     ...new Set([
@@ -256,36 +251,30 @@ export default function MobileSettings({
     onChange({ ...value, [key]: next })
   const fontSelect = (label: string, key: 'noteFont' | 'titleFont' | 'codeFont') => {
     const current = value[key]
-    const installed = fonts.installed.map((name) => ({ value: `font:${name}`, label: name }))
+    const installed = fonts.installed.map((name) => ({
+      value: `font:${name}`,
+      label: name,
+      group: 'Installed',
+    }))
     // Keep a font chosen elsewhere selectable instead of showing the wrong choice.
     const known = [...systemFonts, ...installed].some((option) => option.value === current)
+    const extra = known
+      ? []
+      : [
+          {
+            value: current,
+            label: current.startsWith('font:')
+              ? current.slice(5)
+              : (presetLabels[current] ?? current),
+          },
+        ]
     return (
-      <select
-        className="select-native"
-        aria-label={label}
+      <MobileSelect
+        label={label}
         value={current}
-        onChange={(event) => set(key, event.target.value)}
-      >
-        {systemFonts.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-        {!known && (
-          <option value={current}>
-            {current.startsWith('font:') ? current.slice(5) : (presetLabels[current] ?? current)}
-          </option>
-        )}
-        {installed.length > 0 && (
-          <optgroup label="Installed">
-            {installed.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </optgroup>
-        )}
-      </select>
+        options={[...systemFonts, ...extra, ...installed]}
+        onChange={(font) => set(key, font)}
+      />
     )
   }
 
@@ -304,7 +293,7 @@ export default function MobileSettings({
       group: '',
       search: 'Theme interface style native workspace studio indigo warm stone bordered',
       content: (
-        <Row label="Theme">
+        <Row label="Theme" stacked>
           <span className="segmented" role="radiogroup" aria-label="Theme">
             {(Object.keys(interfaceThemes) as InterfaceTheme[]).map((theme) => (
               <button
@@ -412,18 +401,12 @@ export default function MobileSettings({
       search: 'Note list compact preview text line',
       content: (
         <Row label="Note list" description="Preview adds a line of note text">
-          <select
-            className="select-native"
-            aria-label="Note list"
+          <MobileSelect
+            label="Note list"
             value={listMode}
-            onChange={(event) => library.setNoteListMode(event.target.value as NoteListMode)}
-          >
-            {(Object.keys(noteListModes) as NoteListMode[]).map((mode) => (
-              <option key={mode} value={mode}>
-                {noteListModes[mode]}
-              </option>
-            ))}
-          </select>
+            options={optionsFromLabels(noteListModes)}
+            onChange={(next) => library.setNoteListMode(next)}
+          />
         </Row>
       ),
     },
@@ -449,17 +432,12 @@ export default function MobileSettings({
       search: 'Checkbox side left right handed tasks subtasks checklist thumb',
       content: (
         <Row label="Checkbox side" description="On tasks and subtasks">
-          <select
-            className="select-native"
-            aria-label="Checkbox side"
+          <MobileSelect
+            label="Checkbox side"
             value={value.mobileCheckboxSide}
-            onChange={(event) =>
-              set('mobileCheckboxSide', event.target.value as MobileCheckboxSide)
-            }
-          >
-            <option value="right">Right</option>
-            <option value="left">Left</option>
-          </select>
+            options={optionsFromLabels<MobileCheckboxSide>({ right: 'Right', left: 'Left' })}
+            onChange={(next) => set('mobileCheckboxSide', next)}
+          />
         </Row>
       ),
     },
@@ -472,7 +450,9 @@ export default function MobileSettings({
         <Row
           label="Animations"
           description={
-            reducedMotion ? 'Off while this device reduces motion' : 'Sheets, menus, and scrolling'
+            reducedMotion
+              ? 'Off while this device reduces motion'
+              : 'Page transitions, taps, sheets, and menus'
           }
         >
           <Switch
@@ -640,24 +620,51 @@ export default function MobileSettings({
       ),
     },
     {
+      id: 'task-recognition',
+      category: 'defaults',
+      group: 'Task date & reminders',
+      search: 'Recognize dates and times in tasks smart input',
+      content: (
+        <Row label="Recognize dates and times" description="Try typing tomorrow at 2pm">
+          <Switch
+            label="Recognize dates and times"
+            checked={value.smartTaskDates}
+            onChange={(checked) => set('smartTaskDates', checked)}
+          />
+        </Row>
+      ),
+    },
+    {
+      id: 'task-date-words',
+      category: 'defaults',
+      group: 'Task date & reminders',
+      search: 'Keep recognized words in task title dates and times',
+      content: (
+        <Row label="Keep recognized words in title">
+          <Switch
+            label="Keep recognized words in title"
+            checked={value.keepTaskDateWords}
+            onChange={(checked) => set('keepTaskDateWords', checked)}
+          />
+        </Row>
+      ),
+    },
+    {
       id: 'default-task-date',
       category: 'defaults',
       group: 'Task date & reminders',
       search: 'Default task date today tomorrow next week due date new tasks',
       content: (
-        <Row label="Default date" description="Applied when no date is typed or implied by the view">
-          <select
-            className="select-native"
-            aria-label="Default task date"
+        <Row
+          label="Default date"
+          description="Applied when no date is typed or implied by the view"
+        >
+          <MobileSelect
+            label="Default task date"
             value={value.defaultTaskDate}
-            onChange={(event) => set('defaultTaskDate', event.target.value as DefaultTaskDate)}
-          >
-            {(Object.keys(defaultTaskDates) as DefaultTaskDate[]).map((date) => (
-              <option key={date} value={date}>
-                {defaultTaskDates[date]}
-              </option>
-            ))}
-          </select>
+            options={optionsFromLabels(defaultTaskDates)}
+            onChange={(next) => set('defaultTaskDate', next)}
+          />
         </Row>
       ),
     },
@@ -671,24 +678,16 @@ export default function MobileSettings({
           label="Default date mode"
           description={
             value.defaultTaskDateMode === 'range'
-              ? 'Timed tasks start as a duration block'
-              : 'Timed tasks start at a single due time'
+              ? 'Set a start and end time'
+              : 'Set a single due time'
           }
         >
-          <select
-            className="select-native"
-            aria-label="Default task date mode"
+          <MobileSelect
+            label="Default task date mode"
             value={value.defaultTaskDateMode}
-            onChange={(event) =>
-              set('defaultTaskDateMode', event.target.value as DefaultTaskDateMode)
-            }
-          >
-            {(Object.keys(defaultTaskDateModes) as DefaultTaskDateMode[]).map((mode) => (
-              <option key={mode} value={mode}>
-                {defaultTaskDateModes[mode]}
-              </option>
-            ))}
-          </select>
+            options={optionsFromLabels(defaultTaskDateModes)}
+            onChange={(next) => set('defaultTaskDateMode', next)}
+          />
         </Row>
       ),
     },
@@ -698,19 +697,16 @@ export default function MobileSettings({
       group: 'Task date & reminders',
       search: 'Default task duration length hours minutes calendar block',
       content: (
-        <Row label="Default duration" description="Length of new timed blocks and ranges">
-          <select
-            className="select-native"
-            aria-label="Default task duration"
+        <Row label="Default duration" description="For new time blocks">
+          <MobileSelect
+            label="Default task duration"
             value={value.defaultTaskDuration}
-            onChange={(event) => set('defaultTaskDuration', Number(event.target.value))}
-          >
-            {defaultTaskDurations.map((minutes) => (
-              <option key={minutes} value={minutes}>
-                {taskDurationLabel(minutes)}
-              </option>
-            ))}
-          </select>
+            options={defaultTaskDurations.map((value) => ({
+              value,
+              label: taskDurationLabel(value),
+            }))}
+            onChange={(next) => set('defaultTaskDuration', next)}
+          />
         </Row>
       ),
     },
@@ -720,24 +716,13 @@ export default function MobileSettings({
       group: 'Task date & reminders',
       search: 'Default reminders due time timed task notification alert',
       content: (
-        <Row label="Default reminders (Timed task)">
-          <select
-            className="select-native"
-            aria-label="Default reminders for timed tasks"
-            value={value.defaultTaskTimedReminder === null ? 'none' : String(value.defaultTaskTimedReminder)}
-            onChange={(event) =>
-              set(
-                'defaultTaskTimedReminder',
-                event.target.value === 'none' ? null : Number(event.target.value),
-              )
-            }
-          >
-            {defaultTimedReminderOptions.map((option) => (
-              <option key={option.value ?? 'none'} value={option.value ?? 'none'}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+        <Row label="Timed task reminder">
+          <MobileSelect
+            label="Default reminders for timed tasks"
+            value={value.defaultTaskTimedReminder}
+            options={defaultTimedReminderOptions}
+            onChange={(next) => set('defaultTaskTimedReminder', next)}
+          />
         </Row>
       ),
     },
@@ -747,28 +732,13 @@ export default function MobileSettings({
       group: 'Task date & reminders',
       search: 'Default reminders all day task morning notification alert',
       content: (
-        <Row label="Default reminders (All-day task)">
-          <select
-            className="select-native"
-            aria-label="Default reminders for all-day tasks"
-            value={
-              value.defaultTaskAllDayReminder === null
-                ? 'none'
-                : String(value.defaultTaskAllDayReminder)
-            }
-            onChange={(event) =>
-              set(
-                'defaultTaskAllDayReminder',
-                event.target.value === 'none' ? null : Number(event.target.value),
-              )
-            }
-          >
-            {defaultAllDayReminderOptions.map((option) => (
-              <option key={option.value ?? 'none'} value={option.value ?? 'none'}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+        <Row label="All-day reminder">
+          <MobileSelect
+            label="Default reminders for all-day tasks"
+            value={value.defaultTaskAllDayReminder}
+            options={defaultAllDayReminderOptions}
+            onChange={(next) => set('defaultTaskAllDayReminder', next)}
+          />
         </Row>
       ),
     },
@@ -779,18 +749,16 @@ export default function MobileSettings({
       search: 'Default task priority low medium high none new tasks',
       content: (
         <Row label="Default priority">
-          <select
-            className="select-native"
-            aria-label="Default task priority"
+          <MobileSelect
+            label="Default task priority"
             value={value.defaultTaskPriority}
-            onChange={(event) => set('defaultTaskPriority', Number(event.target.value) as Priority)}
-          >
-            {priorities.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.label}
-              </option>
-            ))}
-          </select>
+            options={priorities.map(({ id, label }) => ({
+              value: id,
+              label,
+              icon: <Flag aria-hidden="true" filled={id > 0} data-priority={id} />,
+            }))}
+            onChange={(next) => set('defaultTaskPriority', next)}
+          />
         </Row>
       ),
     },
@@ -801,19 +769,15 @@ export default function MobileSettings({
       search: 'Default task tag label new tasks',
       content: (
         <Row label="Default tag">
-          <select
-            className="select-native"
-            aria-label="Default task tag"
+          <MobileSelect
+            label="Default task tag"
             value={value.defaultTaskTag}
-            onChange={(event) => set('defaultTaskTag', event.target.value)}
-          >
-            <option value="">None</option>
-            {availableTaskTags.map((tag) => (
-              <option key={tag} value={tag}>
-                #{tag}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: 'None' },
+              ...availableTaskTags.map((tag) => ({ value: tag, label: '#' + tag })),
+            ]}
+            onChange={(next) => set('defaultTaskTag', next)}
+          />
         </Row>
       ),
     },
@@ -824,19 +788,15 @@ export default function MobileSettings({
       search: 'Default project list inbox new tasks location',
       content: (
         <Row label="Default project" description="Used outside a project view">
-          <select
-            className="select-native"
-            aria-label="Default task project"
+          <MobileSelect
+            label="Default task project"
             value={defaultTaskProjectId}
-            onChange={(event) => set('defaultTaskProjectId', event.target.value)}
-          >
-            <option value="">Inbox</option>
-            {liveProjects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.name}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: 'Inbox' },
+              ...liveProjects.map(({ id, name }) => ({ value: id, label: name })),
+            ]}
+            onChange={(next) => set('defaultTaskProjectId', next)}
+          />
         </Row>
       ),
     },
@@ -847,19 +807,18 @@ export default function MobileSettings({
       search: 'Default notebook new notes location uncategorized',
       content: (
         <Row label="Default notebook" description="Used outside a notebook view">
-          <select
-            className="select-native"
-            aria-label="Default notebook"
+          <MobileSelect
+            label="Default notebook"
             value={defaultNotebookId}
-            onChange={(event) => set('defaultNotebookId', event.target.value)}
-          >
-            <option value="">None</option>
-            {orderedNotebooks(notebooks).map((book) => (
-              <option key={book.id} value={book.id}>
-                {notebookPath(book, notebooks)}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: 'None' },
+              ...orderedNotebooks(notebooks).map((book) => ({
+                value: book.id,
+                label: notebookPath(book, notebooks),
+              })),
+            ]}
+            onChange={(next) => set('defaultNotebookId', next)}
+          />
         </Row>
       ),
     },
@@ -870,21 +829,15 @@ export default function MobileSettings({
       search: 'Default note status active on hold completed dropped new notes',
       content: (
         <Row label="Default status" description="Used outside a status view">
-          <select
-            className="select-native"
-            aria-label="Default note status"
+          <MobileSelect
+            label="Default note status"
             value={value.defaultNoteStatus}
-            onChange={(event) =>
-              set('defaultNoteStatus', event.target.value as NoteStatus | '')
-            }
-          >
-            <option value="">None</option>
-            {noteStatuses.map((status) => (
-              <option key={status.id} value={status.id}>
-                {status.label}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '' as const, label: 'None' },
+              ...noteStatuses.map(({ id, label }) => ({ value: id, label })),
+            ]}
+            onChange={(next) => set('defaultNoteStatus', next)}
+          />
         </Row>
       ),
     },
@@ -895,19 +848,15 @@ export default function MobileSettings({
       search: 'Default note tag label new notes',
       content: (
         <Row label="Default tag">
-          <select
-            className="select-native"
-            aria-label="Default note tag"
+          <MobileSelect
+            label="Default note tag"
             value={value.defaultNoteTag}
-            onChange={(event) => set('defaultNoteTag', event.target.value)}
-          >
-            <option value="">None</option>
-            {availableNoteTags.map((tag) => (
-              <option key={tag} value={tag}>
-                #{tag}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: 'None' },
+              ...availableNoteTags.map((tag) => ({ value: tag, label: '#' + tag })),
+            ]}
+            onChange={(next) => set('defaultNoteTag', next)}
+          />
         </Row>
       ),
     },
@@ -925,18 +874,12 @@ export default function MobileSettings({
               : 'Start in the title field'
           }
         >
-          <select
-            className="select-native"
-            aria-label="New note title"
+          <MobileSelect
+            label="New note title"
             value={value.newNoteTitle}
-            onChange={(event) => set('newNoteTitle', event.target.value as NewNoteTitle)}
-          >
-            {(Object.keys(newNoteTitles) as NewNoteTitle[]).map((mode) => (
-              <option key={mode} value={mode}>
-                {newNoteTitles[mode]}
-              </option>
-            ))}
-          </select>
+            options={optionsFromLabels(newNoteTitles)}
+            onChange={(next) => set('newNoteTitle', next)}
+          />
         </Row>
       ),
     },
@@ -990,19 +933,16 @@ export default function MobileSettings({
             search: 'Sync automatically auto sync interval minutes background',
             content: (
               <Row label="Sync automatically" description="Waits until you pause typing">
-                <select
-                  className="select-native"
-                  aria-label="Sync automatically"
+                <MobileSelect
+                  label="Sync automatically"
                   value={value.autoSyncMinutes}
                   disabled={!syncStatus?.configured}
-                  onChange={(event) => set('autoSyncMinutes', Number(event.target.value))}
-                >
-                  {autoSyncIntervals.map((minutes) => (
-                    <option key={minutes} value={minutes}>
-                      {autoSyncLabel(minutes)}
-                    </option>
-                  ))}
-                </select>
+                  options={autoSyncIntervals.map((value) => ({
+                    value,
+                    label: autoSyncLabel(value),
+                  }))}
+                  onChange={(next) => set('autoSyncMinutes', next)}
+                />
               </Row>
             ),
           },

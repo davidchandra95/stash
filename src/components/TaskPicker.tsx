@@ -1,5 +1,5 @@
 import * as Popover from '@radix-ui/react-popover'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
@@ -9,6 +9,9 @@ import { NewTaskForm } from '../projects/NewTask'
 import type { Task } from '../projects/model'
 import type { Appearance } from '../model'
 import { defaultAppearance } from '../storage/library'
+import { platform } from '../platform'
+
+const MobileTaskPicker = lazy(() => import('../mobile/MobileTaskPicker'))
 
 interface Target {
   range: TaskPickerRequest['range']
@@ -137,6 +140,21 @@ export default function TaskPicker({
       ])
       .run()
     editor.view.dispatch(closeHistory(editor.state.tr))
+  }
+
+  if (platform.mobile) {
+    if (!open || readOnly) return null
+    return (
+      <Suspense fallback={null}>
+        <MobileTaskPicker
+          key={session}
+          appearance={appearance ?? defaultAppearance}
+          onAppearance={onAppearance ?? (() => {})}
+          onCreated={insert}
+          close={() => close(true)}
+        />
+      </Suspense>
+    )
   }
 
   return (

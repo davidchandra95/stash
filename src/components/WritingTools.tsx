@@ -196,8 +196,14 @@ export default function WritingTools({
                 disabled={readOnly}
                 onClick={() => {
                   if (blocked.current || !editor.isEditable) return
-                  if (id === 'create-task') afterComposition(editor, () => runCommand(editor, id))
-                  else runCommand(editor, id)
+                  if (id === 'create-task') {
+                    afterComposition(editor, () => {
+                      // Keep selection conversion. On an empty line, offer the same sheet as /task.
+                      if (!runCommand(editor, id) && editor.state.selection.empty) {
+                        runCommand(editor, 'task')
+                      }
+                    })
+                  } else runCommand(editor, id)
                 }}
               >
                 <Icon />

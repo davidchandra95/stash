@@ -16,6 +16,7 @@ import { useCalendarSplit, type CalendarDropTarget } from './CalendarSplit'
 import { CalendarAgenda, CalendarBoard, CalendarYear } from './CalendarViews'
 import {
   Calendar,
+  Table2,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -26,10 +27,14 @@ import {
   Minus,
   Plus,
   Settings2,
+  X,
 } from '../icons'
+import ChoiceField from '../components/ChoiceField'
 import AppTooltip from '../components/AppTooltip'
-import CalendarViewSheet from '../mobile/CalendarViewSheet'
-import MobileSheet from '../mobile/MobileSheet'
+import CalendarViewMenu, { revealCalendarDate, useCompactCalendarHeader } from '../mobile/CalendarViewMenu'
+import MobileMonth, { type MonthDetail } from '../mobile/MobileMonth'
+import { useCalendarMotion } from '../mobile/useMobileMotion'
+import MobilePopup from '../mobile/MobilePopup'
 import { DateCalendar } from '../components/DateField'
 import { notebookColorValue } from '../notebookColors'
 import { holdDragCursor } from '../dragCursor'
@@ -77,6 +82,7 @@ interface Props {
   mobile?: boolean
   /** The phone's app bar, which takes the calendar's title and buttons. */
   mobileHeader?: HTMLElement | null
+  monthDetail?: MonthDetail
   /** Compact side-by-side mode rendered beside the task list. */
   split?: boolean
   onCloseSplit?: () => void
@@ -186,6 +192,7 @@ export default function TaskCalendar({
   notify,
   mobile = false,
   mobileHeader,
+  monthDetail,
   split = false,
   onCloseSplit,
 }: Props) {
@@ -197,12 +204,24 @@ export default function TaskCalendar({
   const [options, setOptions] = useState(readCalendarOptions)
   // Each half-hour slot is at least 48px tall on touch screens.
   const zoom = options.zoom + (mobile ? 56 : 0)
-  const [mode, setMode] = useState<CalendarView>(() => readView(mobile, split))
+  const [mode, changeMode] = useState<CalendarView>(() => readView(mobile, split))
+  const setMode = (mode: CalendarView) => {
+    if (monthDetail?.expanded) monthDetail.onExpand(false)
+    changeMode(mode)
+  }
+  const month = mobile && mode === 'month' ? monthDetail : undefined
+  const compactHeader = useCompactCalendarHeader(mobileHeader)
+  const menuNavigation = !!month || compactHeader
+  const inMonthWeek = !!month?.expanded
+  const pickDay = (day: string) => {
+    setDate(day)
+    month?.onExpand(!inMonthWeek || date !== day)
+  }
   const [spans, setSpans] = useState(() => readSpans(mobile, split))
   const [viewOpen, setViewOpen] = useState(false)
   const [jumpOpen, setJumpOpen] = useState(false)
   const [optionsOpen, setOptionsOpen] = useState(false)
-  const [mobileSheet, setMobileSheet] = useState<'actions' | 'jump' | null>(null)
+  const [mobileMenu, setMobileMenu] = useState<'actions' | 'jump' | null>(null)
   const [arrange, setArrange] = useState(false)
   const [filter, setFilter] = useState('*')
   const [draft, setDraft] = useState<ScheduleDraft | null>(null)
@@ -230,13 +249,15 @@ export default function TaskCalendar({
   const draftRef = useRef<HTMLButtonElement>(null)
   const draftTrigger = useRef<HTMLElement | null>(null)
   const optionsRef = useRef<HTMLButtonElement>(null)
+  const viewTrigger = useRef<HTMLButtonElement>(null)
   const board = mode === 'month' || mode === 'weeks'
   const gridView = mode === 'day' || mode === 'week' || mode === 'days'
   const days = useMemo(
-    () => viewDays(mode, date, options.firstDay, spans),
-    [mode, date, options.firstDay, spans],
+    () => viewDays(inMonthWeek ? 'week' : mode, date, options.firstDay, spans),
+    [mode, date, options.firstDay, spans, inMonthWeek],
   )
   const start = days[0]
+  useCalendarMotion(scroll, mobile ? mode : '', mobile ? start : '', inMonthWeek)
   const daysCount = days.length
   const narrowColumns = daysCount >= 5
   const denseLanes = mobile ? (daysCount === 3 ? 2 : 3) : narrowColumns ? 3 : 5
@@ -308,6 +329,20 @@ export default function TaskCalendar({
   useEffect(() => {
     scrollToNow(!mobile && days.includes(current))
   }, [zoom, options.firstHour, gridView])
+  useEffect(() => {
+    const element = scroll.current
+    if (!mobile || !element || inMonthWeek) return
+    revealCalendarDate(element, mode, date, days)
+    // Rotation can hide the chosen column or month. Ignore height-only keyboard changes.
+    let width = element.clientWidth
+    const onResize = () => {
+      if (width === element.clientWidth) return
+      width = element.clientWidth
+      revealCalendarDate(element, mode, date, days)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [mobile, mode, date, days, inMonthWeek])
 
   const openDraftFields = (
     schedule: ScheduleDraft,
@@ -650,8 +685,8 @@ export default function TaskCalendar({
   const edgeScrollSideways = (x: number) => {
     const box = scroll.current?.getBoundingClientRect()
     if (!box) return 0
-    // The hours column takes the first 52px.
-    return x < box.left + 52 + edgeScrollZone ? -1 : x > box.right - edgeScrollZone ? 1 : 0
+    const gutter = mobile ? scroll.current?.querySelector('.calendar-hours')?.clientWidth : 52
+    return x < box.left + (gutter ?? 52) + edgeScrollZone ? -1 : x > box.right - edgeScrollZone ? 1 : 0
   }
   // A gesture is temporary until release. Escape, pointer cancellation and unmount never save.
   // `timed` may depend on where the pointer is, for a block that can land in the grid or the all-day row.
@@ -1240,9 +1275,15 @@ export default function TaskCalendar({
                 suppressClick.current = false
                 return
               }
+              if (month) {
+                const day = event.detail ? locate(event.clientX, event.clientY, false)?.day : firstDay
+                if (!inMonthWeek || day !== date) return pickDay(day ?? firstDay)
+              }
               selectTask(task.id, event.currentTarget)
             }}
-            aria-label={`Open ${task.title}, ${item.label}, ${projectName(task)}`}
+            aria-label={month && (!inMonthWeek || date < firstDay || date > lastDay)
+              ? `Show tasks for ${firstDay}, ${task.title}`
+              : `Open ${task.title}, ${item.label}, ${projectName(task)}`}
           >
             <strong>
               {marker && <Flag aria-hidden="true" className="calendar-due-flag" />}
@@ -1290,7 +1331,7 @@ export default function TaskCalendar({
   const showZone = zone !== deviceZone() || hiddenItems.length > 0
   const navigate = (amount: number) => {
     try {
-      setDate(shiftedDate(mode, date, options.firstDay, spans, amount))
+      setDate(inMonthWeek ? addDays(date, amount * 7) : shiftedDate(mode, date, options.firstDay, spans, amount))
     } catch (error) {
       report(error)
     }
@@ -1298,6 +1339,9 @@ export default function TaskCalendar({
   const goToday = () => {
     setDate(current)
     scrollToNow(!mobile)
+    // Panning away doesn't change the selected day, so Today may not trigger a render.
+    if (mobile && !inMonthWeek && date === current && scroll.current)
+      revealCalendarDate(scroll.current, mode, date, days)
   }
   const showDay = (day: string) => {
     setDate(day)
@@ -1356,6 +1400,7 @@ export default function TaskCalendar({
       )
         return
       const actions: Record<string, () => void> = {
+        ...(inMonthWeek && { Escape: () => month?.onExpand(false) }),
         t: goToday,
         d: () => setMode('day'),
         1: () => setMode('day'),
@@ -1390,6 +1435,8 @@ export default function TaskCalendar({
           '--calendar-days': daysCount,
           '--calendar-hour': `${zoom}px`,
           '--calendar-all-day': `${options.allDayHeight}px`,
+          // Keep the add row and a whole number of task rows, even when text zoom changes.
+          ...(mobile && { '--mobile-all-day-rows': Math.max(0, Math.ceil(options.allDayHeight / 46) - 1) }),
           '--calendar-all-day-lanes': Math.max(1, ...layout.allDay.map((item) => item.lane + 1)),
         } as CSSProperties
       }
@@ -1400,32 +1447,44 @@ export default function TaskCalendar({
           {mobileHeader &&
             createPortal(
               <>
-                <h1>
-                  <button
-                    className="mobile-title-button calendar-view-trigger"
-                    aria-haspopup="dialog"
-                    aria-label={`${mobileTitle}, calendar view: ${viewLabel}`}
-                    onClick={() => setViewOpen(true)}
-                  >
-                    <span className="mobile-heading-title">{mobileTitle}</span>
-                    <ChevronDown aria-hidden="true" className="ui-icon" />
+                {month?.expanded && (
+                  <button type="button" className="icon-btn" aria-label="Back to month" onClick={() => month.onExpand(false)}>
+                    <ChevronLeft aria-hidden="true" />
                   </button>
+                )}
+                <h1>
+                  <span className="mobile-heading-title mobile-calendar-title">{mobileTitle}</span>
                 </h1>
-                <button className="icon-btn" aria-label="Previous period" onClick={() => navigate(-1)}>
-                  <ChevronLeft aria-hidden="true" />
-                </button>
-                <button className="icon-btn" aria-label="Go to today" onClick={goToday}>
-                  <Calendar aria-hidden="true" />
-                </button>
-                <button className="icon-btn" aria-label="Next period" onClick={() => navigate(1)}>
-                  <ChevronRight aria-hidden="true" />
+                {!menuNavigation && (
+                  <>
+                    <button className="icon-btn" aria-label="Previous period" onClick={() => navigate(-1)}>
+                      <ChevronLeft aria-hidden="true" />
+                    </button>
+                    <button className="icon-btn" aria-label="Go to today" onClick={goToday}>
+                      <Calendar aria-hidden="true" />
+                    </button>
+                    <button className="icon-btn" aria-label="Next period" onClick={() => navigate(1)}>
+                      <ChevronRight aria-hidden="true" />
+                    </button>
+                  </>
+                )}
+                {month?.expanded && month.compose}
+                <button
+                  ref={viewTrigger}
+                  className="icon-btn calendar-view-trigger"
+                  aria-haspopup="dialog"
+                  aria-expanded={viewOpen}
+                  aria-label={`${mobileTitle}, calendar view: ${viewLabel}`}
+                  onClick={() => setViewOpen(true)}
+                >
+                  <Table2 aria-hidden="true" />
                 </button>
                 <button
                   ref={optionsRef}
                   className="icon-btn"
                   aria-label="Calendar actions"
                   aria-haspopup="dialog"
-                  onClick={() => setMobileSheet('actions')}
+                  onClick={() => setMobileMenu('actions')}
                 >
                   <Ellipsis aria-hidden="true" />
                 </button>
@@ -1454,33 +1513,45 @@ export default function TaskCalendar({
               ))}
             </div>
           )}
-          {mobileSheet && (
-            <MobileSheet
-              title={mobileSheet === 'jump' ? 'Go to a date' : 'Calendar'}
-              close={() => setMobileSheet(null)}
+          {mobileMenu && (
+            <MobilePopup
+              anchor={optionsRef}
+              title={mobileMenu === 'jump' ? 'Go to a date' : 'Calendar'}
+              close={() => setMobileMenu(null)}
             >
-              {mobileSheet === 'jump' ? (
+              {mobileMenu === 'jump' ? (
                 <div className="mobile-when mobile-calendar-jump">
                   <div className="mobile-when-calendar">
                     <DateCalendar
                       value={date}
                       onChange={(next) => {
                         setDate(next)
-                        setMobileSheet(null)
+                        setMobileMenu(null)
                       }}
                     />
                   </div>
                 </div>
               ) : (
                 <div className="mobile-sheet-actions">
-                  <button onClick={() => setMobileSheet('jump')}>
+                  {menuNavigation && (
+                    <div className="mobile-month-navigation">
+                      <button className="icon-btn" aria-label="Previous period" onClick={() => navigate(-1)}>
+                        <ChevronLeft aria-hidden="true" />
+                      </button>
+                      <Popover.Close aria-label="Go to today" onClick={goToday}>Today</Popover.Close>
+                      <button className="icon-btn" aria-label="Next period" onClick={() => navigate(1)}>
+                        <ChevronRight aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+                  <button onClick={() => setMobileMenu('jump')}>
                     <Calendar aria-hidden="true" />
                     Go to a date…
                   </button>
                   <button
                     onClick={() => {
                       setArrange(!arrange)
-                      setMobileSheet(null)
+                      setMobileMenu(null)
                     }}
                   >
                     <ListTodo aria-hidden="true" />
@@ -1488,7 +1559,7 @@ export default function TaskCalendar({
                   </button>
                   <button
                     onClick={() => {
-                      setMobileSheet(null)
+                      setMobileMenu(null)
                       setOptionsOpen(true)
                     }}
                   >
@@ -1497,7 +1568,7 @@ export default function TaskCalendar({
                   </button>
                 </div>
               )}
-            </MobileSheet>
+            </MobilePopup>
           )}
         </>
       ) : (
@@ -1730,7 +1801,8 @@ export default function TaskCalendar({
         </div>
       )}
       {viewOpen && (
-        <CalendarViewSheet
+        <CalendarViewMenu
+          anchor={viewTrigger}
           mode={mode}
           days={spans.days}
           onMode={setMode}
@@ -1767,7 +1839,25 @@ export default function TaskCalendar({
       )}
       <div className={`calendar-workspace ${arrange ? 'has-arrange' : ''}`}>
         <div className="calendar-scroll" ref={scroll} tabIndex={-1}>
-          {board && (
+          {month && (
+            <MobileMonth
+              days={days}
+              date={date}
+              today={current}
+              detail={month}
+              layout={layout}
+              projects={projects}
+              zone={zone}
+              disabled={disabled}
+              drop={shownGhost?.days}
+              onDay={pickDay}
+              onStep={navigate}
+              onOpen={selectTask}
+              onHold={(event, day) => beginCreate(event, day, null)}
+              renderItem={renderItem}
+            />
+          )}
+          {board && !month && (
             <CalendarBoard
               days={days}
               month={mode === 'month' ? date.slice(0, 7) : null}
@@ -1846,6 +1936,12 @@ export default function TaskCalendar({
                   </div>
                 ))}
               </div>
+              {mobile && (
+                <span className="calendar-gutter">
+                  <span>All day</span>
+                  {bars.length > 1 && <small className="mobile-group-count">{bars.length}</small>}
+                </span>
+              )}
               <div
                 className="calendar-all-day"
                 onDragOver={(event) => {
@@ -1859,7 +1955,7 @@ export default function TaskCalendar({
                   if (at) drop(event, at.day, false)
                 }}
               >
-                <span className="calendar-gutter">All day</span>
+                {!mobile && <span className="calendar-gutter">All day</span>}
                 {days.map((day, index) => (
                   <div
                     key={day}
@@ -2042,24 +2138,30 @@ export default function TaskCalendar({
           <aside className="calendar-arrange" aria-label="Arrange tasks">
             <h2>
               Arrange tasks <span className="count">{unscheduled.length}</span>
+              {mobile && (
+                <button
+                  className="icon-btn mobile-arrange-close"
+                  aria-label="Close Arrange tasks"
+                  onClick={() => setArrange(false)}
+                >
+                  <X aria-hidden="true" />
+                </button>
+              )}
             </h2>
             <label className="field-label">
               Project
-              <select
+              <ChoiceField
+                mobile={mobile}
                 className="field"
+                label="Project"
                 value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-              >
-                <option value="*">All projects and Inbox</option>
-                <option value="">Inbox</option>
-                {projects
-                  .filter((p) => !p.deletedAt)
-                  .map((p) => (
-                    <option value={p.id} key={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-              </select>
+                options={[
+                  { value: '*', label: 'All projects and Inbox' },
+                  { value: '', label: 'Inbox' },
+                  ...projects.filter((p) => !p.deletedAt).map((p) => ({ value: p.id, label: p.name })),
+                ]}
+                onChange={setFilter}
+              />
             </label>
             <p className="field-help">
               {mobile

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import ChoiceField from '../components/ChoiceField'
 import DateField from '../components/DateField'
 import { TimeSelect } from './SmartDatePicker'
 import {
@@ -190,20 +191,20 @@ export function ScheduleFields({
     <div className="schedule-fields">
       <label className="field-label" htmlFor={`${id}-kind`}>
         Schedule
-        <select
+        <ChoiceField<ScheduleDraft['kind']>
           id={`${id}-kind`}
+          label="Schedule"
           className="field"
           disabled={disabled}
           value={value.kind}
-          onChange={(event) =>
-            onChange(withKind(value, event.target.value as ScheduleDraft['kind']))
-          }
-        >
-          <option value="none">No scheduled time</option>
-          <option value="allDay">All day</option>
-          <option value="point">At a time</option>
-          <option value="range">Start and end</option>
-        </select>
+          options={[
+            { value: 'none', label: 'No scheduled time' },
+            { value: 'allDay', label: 'All day' },
+            { value: 'point', label: 'At a time' },
+            { value: 'range', label: 'Start and end' },
+          ]}
+          onChange={(kind) => onChange(withKind(value, kind))}
+        />
       </label>
       {value.kind !== 'none' && (
         <>

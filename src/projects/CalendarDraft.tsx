@@ -1,6 +1,8 @@
 import { useState, type MutableRefObject } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
+import ChoiceField from '../components/ChoiceField'
 import MobileSheet from '../mobile/MobileSheet'
+import MobileDraftDescription from '../mobile/MobileDraftDescription'
 import { library } from '../storage/useLibrary'
 import { createTaskConfirmed } from './actions'
 import { formatDate, type Project } from './model'
@@ -48,6 +50,7 @@ export default function CalendarDraft({
       ? appearance.defaultTaskProjectId
       : ''
   const [draft, setDraft] = useState({ schedule: initial, title: '', projectId: defaultProjectId })
+  const [description, setDescription] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [editingTime, setEditingTime] = useState(mobile)
@@ -64,29 +67,25 @@ export default function CalendarDraft({
       value={draft.title}
       disabled={saving || disabled}
       onChange={(event) => {
-        dirty.current = !!event.target.value.trim()
+        dirty.current = !!(event.target.value.trim() || description.trim())
         setDraft({ ...draft, title: event.target.value })
       }}
       required
     />
   )
   const projectSelect = (
-    <select
+    <ChoiceField
+      mobile={mobile}
       className="field"
-      aria-label="Project"
+      label="Project"
       value={draft.projectId}
       disabled={saving || disabled}
-      onChange={(event) => setDraft({ ...draft, projectId: event.target.value })}
-    >
-      <option value="">Inbox</option>
-      {projects
-        .filter((p) => !p.deletedAt)
-        .map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-          </option>
-        ))}
-    </select>
+      options={[
+        { value: '', label: 'Inbox' },
+        ...projects.filter((p) => !p.deletedAt).map((p) => ({ value: p.id, label: p.name })),
+      ]}
+      onChange={(projectId) => setDraft({ ...draft, projectId })}
+    />
   )
   const scheduleFields = (
     <ScheduleFields
@@ -122,6 +121,7 @@ export default function CalendarDraft({
       setSaving(true)
       const defaultTag = appearance.defaultTaskTag.trim()
       const task = await createTaskConfirmed(draft.projectId || null, draft.title, {
+        ...(mobile && description.trim() ? { description: description.trim() } : {}),
         schedule,
         dueLinked: !!schedule,
         priority: appearance.defaultTaskPriority,
@@ -183,6 +183,15 @@ export default function CalendarDraft({
             Title
             {titleInput}
           </label>
+          <MobileDraftDescription
+            value={description}
+            onChange={(value) => {
+              dirty.current = !!(draft.title.trim() || value.trim())
+              setDescription(value)
+            }}
+            disabled={disabled}
+            saving={saving}
+          />
           <label className="field-label">
             Project
             {projectSelect}

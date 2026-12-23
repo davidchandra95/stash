@@ -1,4 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react'
+import MobileSelect from '../mobile/MobileSelect'
+import { platform } from '../platform'
 import { DateCalendar } from '../components/DateField'
 import {
   Calendar,
@@ -166,6 +168,19 @@ export function TimeSelect({
       a.value.localeCompare(b.value),
     )
   }, [value])
+
+  if (platform.mobile)
+    return (
+      <MobileSelect
+        id={id}
+        className={`field smart-date-time-select ${className}`.trim()}
+        label={ariaLabel}
+        value={value}
+        disabled={disabled}
+        options={options}
+        onChange={onChange}
+      />
+    )
 
   return (
     <select

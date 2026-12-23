@@ -1,3 +1,4 @@
+import ChoiceField from '../components/ChoiceField'
 import { useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { deviceZone, setDisplayZone } from './schedule'
@@ -97,54 +98,56 @@ export default function CalendarOptions({
             </label>
             <label>
               Week starts
-              <select
+              <ChoiceField
                 className="field"
+                label="Week starts"
                 value={options.firstDay}
-                onChange={(event) => setOptions({ ...options, firstDay: Number(event.target.value) })}
-              >
-                <option value={1}>Monday</option>
-                <option value={0}>Sunday</option>
-              </select>
+                options={[
+                  { value: 1, label: 'Monday' },
+                  { value: 0, label: 'Sunday' },
+                ]}
+                onChange={(firstDay) => setOptions({ ...options, firstDay })}
+              />
             </label>
             <label>
               Zoom
-              <select
+              <ChoiceField
                 className="field"
+                label="Zoom"
                 value={options.zoom}
-                onChange={(event) => setOptions({ ...options, zoom: Number(event.target.value) })}
-              >
-                <option value={40}>Compact</option>
-                <option value={56}>Normal</option>
-                <option value={80}>Large</option>
-              </select>
+                options={[
+                  { value: 40, label: 'Compact' },
+                  { value: 56, label: 'Normal' },
+                  { value: 80, label: 'Large' },
+                ]}
+                onChange={(zoom) => setOptions({ ...options, zoom })}
+              />
             </label>
             <label>
               First hour
-              <select
+              <ChoiceField
                 className="field"
+                label="First hour"
                 value={options.firstHour}
-                onChange={(event) => setOptions({ ...options, firstHour: Number(event.target.value) })}
-              >
-                {Array.from({ length: 13 }, (_, i) => (
-                  <option key={i} value={i}>
-                    {String(i).padStart(2, '0')}:00
-                  </option>
-                ))}
-              </select>
+                options={Array.from({ length: 13 }, (_, i) => ({
+                  value: i,
+                  label: `${String(i).padStart(2, '0')}:00`,
+                }))}
+                onChange={(firstHour) => setOptions({ ...options, firstHour })}
+              />
             </label>
             <label>
               Last hour
-              <select
+              <ChoiceField
                 className="field"
+                label="Last hour"
                 value={options.lastHour}
-                onChange={(event) => setOptions({ ...options, lastHour: Number(event.target.value) })}
-              >
-                {Array.from({ length: 12 }, (_, i) => (
-                  <option key={i} value={i + 13}>
-                    {i + 13}:00
-                  </option>
-                ))}
-              </select>
+                options={Array.from({ length: 12 }, (_, i) => ({
+                  value: i + 13,
+                  label: `${String(i + 13).padStart(2, '0')}:00`,
+                }))}
+                onChange={(lastHour) => setOptions({ ...options, lastHour })}
+              />
             </label>
             <label>
               All-day height

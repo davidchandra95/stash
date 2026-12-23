@@ -10,6 +10,8 @@ async function resetEditor(page: Page) {
     editor.commands.setContent('<p></p>')
     editor.commands.focus()
   })
+  // Tiptap schedules focus on the next frame. Wait before sending keystrokes.
+  await expect(page.locator('.tiptap')).toBeFocused()
 }
 
 for (const mobile of [false, true]) {
