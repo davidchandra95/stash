@@ -103,6 +103,23 @@ it('keeps exact span offsets and removes only the accepted words', () => {
   expect(taskTitle(other, recognizeDates(other, reference).at(-1)!)).toBe('Draft today, review')
 })
 
+it.each([
+  ['Submit report by Friday', 'Submit report', ['2026-11-06'], []],
+  ['Submit report by 5pm', 'Submit report', [], ['17:00']],
+  ['Submit report by Friday 5pm', 'Submit report', ['2026-11-06'], ['17:00']],
+  ['Submit report by 5pm Friday', 'Submit report', ['2026-11-06'], ['17:00']],
+  ['Report due by Nov 12', 'Report', ['2026-11-12'], []],
+  ['Stop by tomorrow', 'Stop by', ['2026-11-04'], []],
+  ['Drop by at 5pm', 'Drop by', [], ['17:00']],
+  ['Come by 5pm', 'Come by', [], ['17:00']],
+])('takes a deadline "by" out of the title: %s', (text, title, date, time) => {
+  const dateMatches = recognizeDates(text, reference)
+  const timeMatches = recognizeTimes(text)
+  expect(dateMatches.map((match) => match.date)).toEqual(date)
+  expect(timeMatches.map((match) => match.time)).toEqual(time)
+  expect(taskTitle(text, [...dateMatches, ...timeMatches])).toBe(title)
+})
+
 it('still recognizes a date when every describes the work, rather than a schedule', () => {
   expect(dates('Review every contract tomorrow')).toEqual(['2026-11-04'])
 })

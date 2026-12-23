@@ -37,10 +37,12 @@ const repeatSchedule = new RegExp(
   `\\b(?:every|each)\\s+(?:(?:other|single|\\d+)\\s+)?(?:${weekdayPattern}|days?|weeks?|months?|years?|weekdays?|weekends?)(?:s)?\\b`,
   'iu',
 )
+// "by" belongs to the deadline, except in "stop by tomorrow", where it belongs to the verb.
+const by = '(?:due\\s+)?(?<!\\b(?:stop|drop|swing|come|pass|go)\\s+)by'
 const ordinal = '\\d{1,2}(?:st|nd|rd|th)?'
 const namedDate = `(?:(?:${monthPattern})\\.? ${ordinal}|${ordinal} (?:${monthPattern})\\.?)(?:,? \\d{4})?`
 const expression = new RegExp(
-  `(?<![\\p{L}\\p{N}_/@.-])(?:on |due )?(?:` +
+  `(?<![\\p{L}\\p{N}_/@.-])(?:on |${by} |due )?(?:` +
     `\\d{4}-\\d{2}-\\d{2}|${namedDate}|` +
     `(?:in \\d{1,3} (?:days?|weeks?|months?|years?))|` +
     `(?:\\d{1,3} (?:days?|weeks?|months?|years?) later)|` +
@@ -49,9 +51,11 @@ const expression = new RegExp(
     `(?![\\p{L}\\p{N}_/@-]|\\.[\\p{L}\\p{N}])`,
   'giu',
 )
-const timeExpression =
-  /(?<![\p{L}\p{N}_/@.:-])(?:@|at\s+)?(?:\d{1,2}(?::\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})(?![\p{L}\p{N}_/@:-]|\.[\p{L}\p{N}])/giu
 const timeToken = '(?:\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)|\\d{1,2}:\\d{2})'
+const timeExpression = new RegExp(
+  `(?<![\\p{L}\\p{N}_/@.:-])(?:@|at\\s+|${by}\\s+)?${timeToken}(?![\\p{L}\\p{N}_/@:-]|\\.[\\p{L}\\p{N}])`,
+  'giu',
+)
 const timeRangeExpression = new RegExp(
   `(?<![\\p{L}\\p{N}_/@.:-])(?:@|at\\s+|from\\s+)?(${timeToken})\\s*(?:to|until|[-–])\\s*(${timeToken})(?![\\p{L}\\p{N}_/@:-])`,
   'giu',
@@ -128,7 +132,9 @@ export function recognizeTimes(text: string): TimeMatch[] {
     if (ranges.some((range) => start >= range.index && start < range.index + range[0].length))
       continue
     if (unsupportedContext(text.slice(0, start), text.slice(end))) continue
-    const parts = /^(?:@|at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(match[0])!
+    const parts = /^(?:@|at\s+|(?:due\s+)?by\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(
+      match[0],
+    )!
     let hour = Number(parts[1])
     const minute = Number(parts[2] ?? 0)
     if (minute > 59 || (parts[3] ? hour < 1 || hour > 12 : hour > 23)) continue
@@ -168,7 +174,7 @@ function shift(reference: string, amount: number, unit: string) {
 }
 
 function resolve(text: string, reference: string): string | null {
-  const phrase = text.toLowerCase().replace(/^(?:on|due) /, '')
+  const phrase = text.toLowerCase().replace(/^(?:on|(?:due\s+)?by|due) /, '')
   if (/^\d{4}-\d{2}-\d{2}$/.test(phrase)) {
     const [year, month, day] = phrase.split('-').map(Number)
     return validDate(year, month - 1, day)
