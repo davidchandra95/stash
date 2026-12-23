@@ -1,0 +1,7 @@
+module StashCore {
+  header "stash.h"
+  link framework "Security"
+  link framework "CoreFoundation"
+  link framework "SystemConfiguration"
+  export *
+}

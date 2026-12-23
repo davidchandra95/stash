@@ -541,7 +541,7 @@ fn abrupt_process_termination_recovers_only_committed_data() {
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "storage::tests::crash_writer_helper",
+            "tests::crash_writer_helper",
             "--ignored",
         ])
         .env("UPNOTE2_CRASH_TEST_DIR", dir.path())

@@ -44,7 +44,7 @@ The real Stash library and `/Users/slowtyper/Work/ech0/ech0-technical-docs` were
 
 ```sh
 npm test
-cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path src-tauri/Cargo.toml --workspace
 npm run build
 make release
 ```

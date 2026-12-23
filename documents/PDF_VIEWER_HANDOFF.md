@@ -99,11 +99,11 @@ Verified during this handoff; recheck before editing:
 | `src/components/NoteEditor.tsx` | Linked-note image commands and file-link navigation |
 | `src/editor/noteReferences.ts` | Existing stable-ID note references; a useful pattern for later PDF references |
 | `src/storage/library.ts` and `src/storage/useLibrary.ts` | Frontend library commands and state ownership |
-| `src-tauri/src/storage/mod.rs` | Native SQLite ownership and migrations; inspected code supports schema version 7 |
+| `crates/stash-core/src/lib.rs` | Native SQLite ownership and migrations; inspected code supports schema version 7 |
 | `src-tauri/src/storage/bridge.rs` and `src-tauri/src/lib.rs` | Native command boundary and registration |
-| `src-tauri/src/storage/linked.rs` | `read_asset` and `write_asset` support images only, despite generic command names |
-| `src-tauri/src/storage/file_io.rs` and `file_links.rs` | Existing filesystem operations, fingerprints, and scoped linked-file handling |
-| `src-tauri/src/storage/sync.rs` | Inspect before making any claims about how new document metadata interacts with sync |
+| `crates/stash-core/src/linked.rs` | `read_asset` and `write_asset` support images only, despite generic command names |
+| `crates/stash-core/src/file_io.rs` and `file_links.rs` | Existing filesystem operations, fingerprints, and scoped linked-file handling |
+| `crates/stash-core/src/sync.rs` | Inspect before making any claims about how new document metadata interacts with sync |
 | `documents/LOCAL_STORAGE.md`, `FOLDER_NOTEBOOKS.md`, and `NOTE_LINKING.md` | Storage and navigation context; historical details may lag current code |
 
 ## Acceptance and delivery

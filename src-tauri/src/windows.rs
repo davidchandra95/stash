@@ -208,7 +208,7 @@ pub async fn open_note_window(
     {
         let label = note_window_label(&id)?;
         let existing_id = id.clone();
-        crate::storage::bridge::check_note_window(service.inner().clone(), existing_id).await?;
+        crate::storage::bridge::check_note_window(&service, existing_id).await?;
         if let Some(existing) = app.get_webview_window(&label) {
             let _ = existing.unminimize();
             existing.show().map_err(|error| error.to_string())?;

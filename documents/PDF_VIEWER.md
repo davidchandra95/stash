@@ -45,7 +45,7 @@ Commands:
 npm test
 npm run test:pdf
 npm run build
-cargo test --manifest-path src-tauri/Cargo.toml --lib
+cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib
 ```
 
 The browser suite uses synthetic text, rotated, scanned, 300-page, corrupt, and encrypted PDFs. It checks note-edit retention, duplicate import, reading restore, zoom/resize, search into distant pages, bounded canvases, rapid switching, selection/copy, both app layouts and all palettes, desktop widths, and mobile note screens.

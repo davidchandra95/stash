@@ -32,7 +32,7 @@ Resolution uses document ID first, then an exact fingerprint among imported PDFs
 
 The reader emits selection and navigation data; the workspace coordinates capture; the editor performs the insertion. Capture is blocked during sync, conversion, or quit and for trashed, unavailable, or conflicted notes. Existing pending-save retry and quit protection remain responsible for persistence failures.
 
-Main modules: `src/pdf/PdfWorkspace.tsx`, `selection.ts`, `citations.ts`, `capture.ts`, `PdfViewer.tsx`, `src/App.tsx`, `src/storage/library.ts`, and `src-tauri/src/storage/pdf.rs`.
+Main modules: `src/pdf/PdfWorkspace.tsx`, `selection.ts`, `citations.ts`, `capture.ts`, `PdfViewer.tsx`, `src/App.tsx`, `src/storage/library.ts`, and `crates/stash-core/src/pdf.rs`.
 
 ## Verification on 2026-10-04
 

@@ -87,7 +87,7 @@ Run:
 
 ```sh
 npm test
-cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path src-tauri/Cargo.toml --workspace
 npm run tauri build -- --debug --bundles app
 ```
 

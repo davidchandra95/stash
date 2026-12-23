@@ -290,7 +290,7 @@ fn a_library_from_a_newer_version_is_refused() {
 }
 
 /// Sizes and timings for a large library. Run with:
-/// `cargo test --release --lib note_search_tests::large_library -- --ignored --nocapture`
+/// `cargo test -p stash-core --release --lib note_search_tests::large_library -- --ignored --nocapture`
 #[test]
 #[ignore]
 fn large_library_timings() {

@@ -66,7 +66,7 @@ Folder linking, sync while the app is closed, iOS builds, tablet split panes and
 ```sh
 npm test
 npm run build
-cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path src-tauri/Cargo.toml --workspace
 npm run android:build -- --target aarch64
 make release
 ```
@@ -76,7 +76,7 @@ Use an isolated server/database for sync acceptance. Never use a real library as
 ```sh
 STASH_SYNC_TEST_DEVICE_FILE=/absolute/path/test.device \
 STASH_SYNC_TEST_URL=http://127.0.0.1:18097 \
-cargo test --manifest-path src-tauri/Cargo.toml two_sqlite_clients_through_real_http_service -- --ignored
+cargo test --manifest-path src-tauri/Cargo.toml -p stash-core two_sqlite_clients_through_real_http_service -- --ignored
 ```
 
 Android's platform TLS verifier uses AndroidCAStore, not an application network-security-config. For an isolated localhost HTTPS server with a fixture CA, create a separate debug-only acceptance APK:

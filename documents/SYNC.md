@@ -135,7 +135,7 @@ Protocol version 2 adds projects and tasks. Update clients before the server: an
 ## Verification
 
 - Run `npm test` for frontend sync and recovery behavior.
-- Run `cargo test --manifest-path src-tauri/Cargo.toml` for SQLite migration, queue, conflict, and interrupted-cycle behavior.
+- Run `cargo test --manifest-path src-tauri/Cargo.toml --workspace` for SQLite migration, queue, conflict, and interrupted-cycle behavior.
 - In `server/`, run `TEST_DATABASE_URL=... go test -race ./...` against a dedicated disposable PostgreSQL database. These tests reset its public schema.
 - Run `go vet ./...` in `server/`.
 - Run `docker compose --env-file /etc/stash/stash.env -f <deploy-directory>/compose.yaml config` before starting or updating services.

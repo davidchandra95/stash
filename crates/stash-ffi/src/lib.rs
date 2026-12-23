@@ -1,0 +1,202 @@
+//! The shared storage as a C library: one call that takes and returns JSON. The records have the
+//! shape of the Tauri commands, so both apps rely on the same tested format. See include/stash.h.
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde_json::{json, Value};
+use stash_core::{credentials::SystemCredentials, service::Service, Result, SaveNote, Store};
+use std::{
+    ffi::{c_char, CStr},
+    panic::{catch_unwind, AssertUnwindSafe},
+    sync::Arc,
+};
+
+#[derive(Deserialize)]
+struct Id {
+    id: String,
+}
+
+fn call(service: &Service, name: &str, input: &[u8]) -> Result<Value> {
+    fn read<T: DeserializeOwned>(input: &[u8]) -> Result<T> {
+        serde_json::from_slice(input).map_err(|e| format!("Invalid request: {e}"))
+    }
+    fn reply(value: impl Serialize) -> Result<Value> {
+        serde_json::to_value(value).map_err(|e| format!("Invalid reply: {e}"))
+    }
+    match name {
+        "library" => reply(service.access(|s| s.library())?),
+        "projects" => reply(service.access(|s| s.project_data())?),
+        "habits" => reply(service.access(|s| s.habit_data())?),
+        "activity" => reply(service.access(|s| s.note_activity())?),
+        "checklists" => reply(service.access(|s| s.checklists())?),
+        "note" => {
+            let Id { id } = read(input)?;
+            let note = service.access(|s| s.note(&id, true))?;
+            if note.source.is_some() {
+                return Err(LINKED.into());
+            }
+            reply(note)
+        }
+        "save_note" => {
+            let mut input: SaveNote = read(input)?;
+            service.access(|s| {
+                check_unlinked(s, &input)?;
+                // Without content only the note's details change, so its text stays too.
+                if input.content.is_none() {
+                    input.text = s.note(&input.id, false)?.text;
+                }
+                Ok(())
+            })?;
+            let saved = service.save_note(&input)?;
+            // The library reads the tags out of the note.
+            let tags = service.access(|s| Ok(s.note(&input.id, false)?.tags))?;
+            Ok(json!({ "revision": saved.revision, "updated": saved.updated, "tags": tags }))
+        }
+        "save_preferences" => {
+            let input = read(input)?;
+            reply(service.access(|s| s.save_preferences(&input))?)
+        }
+        "save_projects" => {
+            let input = read(input)?;
+            reply(service.access(|s| s.save_project_changes(&input))?)
+        }
+        "save_habits" => {
+            let input = read(input)?;
+            reply(service.access(|s| s.save_habit_changes(&input))?)
+        }
+        "search" => {
+            let input = read(input)?;
+            reply(service.access(|s| s.search_note_ids(&input))?)
+        }
+        "build_search_index" => {
+            service.build_search_index();
+            Ok(Value::Bool(true))
+        }
+        _ => Err(format!("Unknown storage call: {name}")),
+    }
+}
+const LINKED: &str = "Notes in linked folders can't be opened or changed here yet.";
+/// Saving a linked note writes its file, which this app doesn't support yet.
+fn check_unlinked(store: &mut Store, input: &SaveNote) -> Result<()> {
+    let into_folder = store
+        .notebooks()?
+        .iter()
+        .any(|b| b.root_id.is_some() && input.notebook_ids.contains(&b.id));
+    if into_folder || store.file_source(&input.id, false)?.is_some() {
+        return Err(LINKED.into());
+    }
+    Ok(())
+}
+
+/// # Safety
+/// `folder` is a C string.
+#[no_mangle]
+pub unsafe extern "C" fn stash_open(folder: *const c_char) -> *mut Service {
+    let Ok(folder) = CStr::from_ptr(folder).to_str() else {
+        return std::ptr::null_mut();
+    };
+    Box::into_raw(Box::new(Service::with_credentials(
+        folder.into(),
+        Arc::new(SystemCredentials),
+    )))
+}
+/// # Safety
+/// `service` comes from `stash_open`, `name` is a C string and `input` has `input_length` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn stash_call(
+    service: *const Service,
+    name: *const c_char,
+    input: *const u8,
+    input_length: usize,
+    output_length: *mut usize,
+) -> *mut u8 {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let name = CStr::from_ptr(name).to_str().map_err(|e| e.to_string())?;
+        let input = if input.is_null() {
+            &[]
+        } else {
+            std::slice::from_raw_parts(input, input_length)
+        };
+        call(&*service, name, input)
+    }))
+    .unwrap_or_else(|_| Err("Storage error: a call stopped unexpectedly.".into()));
+    let reply = match result {
+        Ok(value) => json!({ "ok": value }),
+        Err(error) => json!({ "error": error }),
+    };
+    let bytes = reply.to_string().into_bytes().into_boxed_slice();
+    *output_length = bytes.len();
+    Box::into_raw(bytes).cast()
+}
+/// # Safety
+/// `output` and `length` come from one `stash_call`.
+#[no_mangle]
+pub unsafe extern "C" fn stash_free(output: *mut u8, length: usize) {
+    drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(output, length)));
+}
+/// # Safety
+/// `service` comes from `stash_open` and no call is running.
+#[no_mangle]
+pub unsafe extern "C" fn stash_close(service: *mut Service) {
+    drop(Box::from_raw(service));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn service() -> (tempfile::TempDir, Service) {
+        let dir = tempfile::tempdir().unwrap();
+        let service = Service::with_credentials(dir.path().into(), Arc::new(SystemCredentials));
+        (dir, service)
+    }
+    fn note(id: &str, revision: i64, operation: &str, books: Value) -> Vec<u8> {
+        json!({
+            "id": id, "title": "A", "notebookIds": books, "quickAccess": false, "tags": [], "text": "",
+            "content": {"type": "doc", "content": [
+                {"type": "listItem", "attrs": {"kind": "task", "checked": true}},
+                {"type": "listItem", "attrs": {"kind": "task", "checked": false}}]},
+            "pinned": false, "trashed": false, "expectedRevision": revision, "operationId": operation
+        })
+        .to_string()
+        .into_bytes()
+    }
+
+    #[test]
+    fn counts_checklists_and_keeps_conflicting_drafts() {
+        let (_dir, service) = service();
+        call(&service, "save_note", &note("n", 0, "1", json!([]))).unwrap();
+        assert_eq!(
+            call(&service, "checklists", &[]).unwrap(),
+            json!([{"id": "n", "done": 1, "total": 2}])
+        );
+        let error = call(&service, "save_note", &note("n", 0, "2", json!([]))).unwrap_err();
+        assert!(error.starts_with("REVISION_CONFLICT:"), "{error}");
+        let library = call(&service, "library", &[]).unwrap();
+        assert_eq!(library["conflicts"].as_array().unwrap().len(), 1);
+    }
+    #[test]
+    fn leaves_linked_folders_alone() {
+        let (dir, service) = service();
+        let folder = dir.path().join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("Plan.md"), "Text\n").unwrap();
+        let library = service
+            .access(|s| s.link_folder(folder.to_str().unwrap(), "Folder", None))
+            .unwrap();
+        let (id, book) = (&library.notes[0].id, &library.notebooks[0].id);
+        let open = json!({ "id": id }).to_string().into_bytes();
+        assert_eq!(call(&service, "note", &open).unwrap_err(), LINKED);
+        assert_eq!(call(&service, "save_note", &note(id, 1, "1", json!([]))).unwrap_err(), LINKED);
+        assert_eq!(call(&service, "save_note", &note("new", 0, "2", json!([book]))).unwrap_err(), LINKED);
+        assert_eq!(std::fs::read_to_string(folder.join("Plan.md")).unwrap(), "Text\n");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    }
+    #[test]
+    fn a_panic_becomes_an_error() {
+        let (_dir, service) = service();
+        let panicked = catch_unwind(AssertUnwindSafe(|| {
+            service.access(|_| -> Result<()> { panic!("test") })
+        }));
+        assert!(panicked.is_err());
+        assert!(call(&service, "library", &[]).is_err());
+    }
+}

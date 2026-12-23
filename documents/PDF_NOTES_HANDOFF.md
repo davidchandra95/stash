@@ -32,8 +32,8 @@ Current code pointers, verified during planning:
 | Library loading, mutation, and saving | `src/storage/library.ts`, `src/storage/saveQueue.ts`, `src/useNoteActions.ts` |
 | Link validation, clipboard, and Markdown | `src/editor/links.ts`, `src/editor/clipboard.ts`, `src/editor/fileNavigation.ts`, `src/editor/markdown.ts` |
 | Global shortcut routing | `src/useShortcuts.tsx` |
-| Native PDF storage and command boundary | `src-tauri/src/storage/pdf.rs`, `src-tauri/src/storage/bridge.rs`, `src-tauri/src/lib.rs` |
-| Schema, note validation, and sync bookkeeping | `src-tauri/src/storage/mod.rs`, `src-tauri/src/storage/sync.rs` |
+| Native PDF storage and command boundary | `crates/stash-core/src/pdf.rs`, `src-tauri/src/storage/bridge.rs`, `src-tauri/src/lib.rs` |
+| Schema, note validation, and sync bookkeeping | `crates/stash-core/src/lib.rs`, `crates/stash-core/src/sync.rs` |
 | Existing browser verification | `playwright.pdf.config.ts` and the tests it selects |
 
 Existing notes and PDFs are alternate views in one writing pane. The editor session cache owns one live editor per note. The existing shortcut dispatcher chooses handlers by registration order. These are integration constraints that must be addressed, not reasons to create a separate note editor or save mechanism.
@@ -148,7 +148,7 @@ Run the current project commands after confirming their definitions:
 npm test
 npm run test:pdf
 npm run build
-cargo test --manifest-path src-tauri/Cargo.toml --lib
+cargo test --manifest-path src-tauri/Cargo.toml --workspace --lib
 ```
 
 Use the existing isolated native review approach documented in `PDF_VIEWER.md`, with a separate app identifier and test data directory. Keep the installed app and real user library unchanged. A successful browser run or build does not prove native restart persistence.

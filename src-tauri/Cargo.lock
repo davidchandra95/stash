@@ -4272,6 +4272,37 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
+name = "stash-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono-tz",
+ "fs2",
+ "libc",
+ "pathdiff",
+ "percent-encoding",
+ "pulldown-cmark",
+ "reqwest",
+ "rusqlite",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
+name = "stash-ffi"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "stash-core",
+ "tempfile",
+]
+
+[[package]]
 name = "strength_reduce"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5283,27 +5314,21 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "block2",
- "chrono-tz",
  "core-text",
  "cpal",
- "fs2",
  "jni 0.22.4",
- "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-user-notifications",
- "pathdiff",
- "percent-encoding",
- "pulldown-cmark",
  "reqwest",
  "rubato",
- "rusqlite",
  "rustls-platform-verifier",
  "security-framework",
  "serde",
  "serde_json",
  "sha2",
+ "stash-core",
  "tauri",
  "tauri-build",
  "tauri-plugin-clipboard-manager",
@@ -5312,7 +5337,6 @@ dependencies = [
  "tauri-plugin-stash-platform",
  "tempfile",
  "tokio",
- "uuid",
  "whisper-rs",
 ]
 
