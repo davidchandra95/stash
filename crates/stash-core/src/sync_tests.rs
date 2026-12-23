@@ -172,6 +172,30 @@ fn moving_to_folder_queues_deletion_and_download_never_replaces_linked_content()
     );
 }
 #[test]
+fn a_synced_deletion_removes_a_note_from_an_upgraded_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Store::open(dir.path()).unwrap();
+    identity(&s);
+    s.save_note_record(&note("old", "Old note", 0)).unwrap();
+    s.save_note_record(&note("kept", "Kept note", 0)).unwrap();
+    // Upgrades and linked folders leave this mark on a note.
+    s.mark_tags_migrated("old").unwrap();
+    s.mark_tags_migrated("kept").unwrap();
+    clear(&s);
+    download(&mut s, vec![Entity {
+        kind: "note".into(),
+        id: "old".into(),
+        revision: 1,
+        deleted: true,
+        data: json!({}),
+    }]);
+    let ids: Vec<String> = s.library().unwrap().notes.into_iter().map(|n| n.id).collect();
+    assert_eq!(ids, ["kept"]);
+    assert!(!s.tags_migrated("old").unwrap());
+    assert!(s.tags_migrated("kept").unwrap());
+    assert_eq!(s.sync_status().unwrap().pending, 0);
+}
+#[test]
 fn unchanged_preferences_do_not_queue_notebooks() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = Store::open(dir.path()).unwrap();
@@ -341,6 +365,31 @@ fn two_sqlite_clients_through_real_http_service() {
     b.sync_with(&url, token, |_| {}).unwrap();
     assert_eq!(b.note(&id, true).unwrap().title, "response lost");
     assert_eq!(a.sync_status().unwrap().pending, 0);
+
+    let delete = |s: &Store| {
+        for table in ["note_tags", "note_notebooks", "tag_body_migrations"] {
+            s.conn
+                .execute(&format!("DELETE FROM {table} WHERE note_id=?"), [&id])
+                .unwrap();
+        }
+        s.conn.execute("DELETE FROM notes WHERE id=?", [&id]).unwrap();
+    };
+    let has = |s: &Store| s.library().unwrap().notes.iter().any(|n| n.id == id);
+    b.mark_tags_migrated(&id).unwrap();
+    let edited = format!("B edited {id}");
+    let b_rev = b.note(&id, false).unwrap().revision;
+    b.save_note_record(&note(&id, &edited, b_rev)).unwrap();
+    delete(&a);
+    a.sync_with(&url, token, |_| {}).unwrap();
+    // The deletion wins, and what B wrote meanwhile is kept as a copy.
+    b.sync_with(&url, token, |_| {}).unwrap();
+    a.sync_with(&url, token, |_| {}).unwrap();
+    for s in [&a, &b] {
+        assert!(!has(s));
+        let copy = format!("{edited} (conflict copy)");
+        assert!(s.library().unwrap().notes.iter().any(|n| n.title == copy));
+        assert_eq!(s.sync_status().unwrap().pending, 0);
+    }
 }
 
 #[test]

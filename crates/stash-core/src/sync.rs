@@ -791,6 +791,8 @@ impl Store {
                         .map_err(db_err)?;
                     tx.execute("DELETE FROM note_notebooks WHERE note_id=?", [&e.id])
                         .map_err(db_err)?;
+                    tx.execute("DELETE FROM tag_body_migrations WHERE note_id=?", [&e.id])
+                        .map_err(db_err)?;
                     tx.execute("DELETE FROM notes WHERE id=?", [&e.id])
                         .map_err(db_err)?;
                 } else {
