@@ -70,6 +70,9 @@ struct Projection {
   private(set) var blocks: [Block] = []
   let container: Node
   let cell: CellStyle?
+  /// Closed sections that are shown for now, by where they start.
+  private let opened: Set<Int>
+  private let titles: ReferenceTitle
   var textLength: Int { blocks.last.map { $0.textStart + $0.length + 1 } ?? 0 }
 
   private struct Context {
@@ -83,24 +86,16 @@ struct Projection {
     var tight = false
   }
 
-  init(_ container: Node, cell: CellStyle? = nil) {
-    self.container = container
-    self.cell = cell
-    var numbers: [Int?] = []
+  init(_ container: Node, cell: CellStyle? = nil, opened: Set<Int> = [], titles: @escaping ReferenceTitle = { _ in nil }) {
+    (self.container, self.cell, self.opened, self.titles) = (container, cell, opened, titles)
+    var numbers = HeadingNumbers()
     var pos = 0
     for child in container.content.children {
       var context = Context()
-      if cell == nil, child.type.name == "heading", let level = child.attrs["level"]?.int {
-        // Numbering restarts under each higher heading.
-        numbers = Array(numbers.prefix(level)) + Array(repeating: nil, count: max(0, level - numbers.count))
-        if child.attrs["numbered"]?.bool == true {
-          let custom = child.attrs["numberStart"]?.int ?? 0
-          let value = custom >= 1 ? custom : (numbers[level - 1] ?? 0) + 1
-          numbers[level - 1] = value
-          context.marker = .label("\(value).")
-          context.markerPos = pos
-          context.indent = level == 1 ? 40 : Theme.listIndent
-        }
+      if cell == nil, child.type.name == "heading", let value = numbers.next(child) {
+        context.marker = .label("\(value).")
+        context.markerPos = pos
+        context.indent = child.attrs["level"]?.int == 1 ? 40 : Theme.listIndent
       }
       add(child, pos, context)
       pos += child.nodeSize
@@ -144,10 +139,11 @@ struct Projection {
       }
     }
     let isSection = node.type.name == "collapsible"
+    let isOpen = !isSection || node.attrs["collapsed"]?.bool != true || opened.contains(pos)
     if isSection {
       inner.panel = inner.panel ?? context.indent
       inner.indent += 18 + 24
-      inner.marker = .section(open: node.attrs["collapsed"]?.bool != true)
+      inner.marker = .section(open: isOpen)
       inner.markerPos = pos
     }
     for (index, child) in node.content.children.enumerated() {
@@ -169,7 +165,7 @@ struct Projection {
         }
       }
       // A closed section shows only its title. Its content stays in the note.
-      if isSection, index > 0, node.attrs["collapsed"]?.bool == true { break }
+      if !isOpen, index > 0 { break }
       add(child, childPos, item)
       childPos += child.nodeSize
     }
@@ -257,12 +253,12 @@ struct Projection {
 
   func attributedString(_ range: Range<Int>) -> NSMutableAttributedString {
     let result = NSMutableAttributedString()
-    for index in range { result.append(Self.render(blocks[index])) }
+    for index in range { result.append(render(blocks[index])) }
     return result
   }
 
-  static func render(_ block: Block) -> NSAttributedString {
-    let base = attributes(block.style, marks: [])
+  func render(_ block: Block) -> NSAttributedString {
+    let base = Self.attributes(block.style, marks: [])
     guard block.isText else {
       let result = NSMutableAttributedString(string: "\u{FFFC}\n", attributes: base)
       let attachment = block.node.isTable ? block.table ?? TableAttachment(block.node) : LeafAttachment(block.node)
@@ -272,7 +268,7 @@ struct Projection {
     }
     let result = NSMutableAttributedString()
     for child in block.node.content.children {
-      let attributes = child.marks.isEmpty ? base : attributes(block.style, marks: child.marks)
+      let attributes = child.marks.isEmpty ? base : Self.attributes(block.style, marks: child.marks)
       if let text = child.text {
         result.append(NSAttributedString(string: text, attributes: attributes))
       } else if child.type.name == "hardBreak" {
@@ -280,7 +276,7 @@ struct Projection {
       } else {
         let attachment = NSMutableAttributedString(string: "\u{FFFC}", attributes: attributes)
         let item =
-          child.type.name == "image" ? ImageAttachment(child) : InlineAttachment(child, size: fontSize(block.style))
+          child.type.name == "image" ? ImageAttachment(child) : InlineAttachment(child, title: child.label(titles), attributes)
         attachment.addAttribute(
           .attachment, value: item,
           range: NSRange(location: 0, length: 1))
@@ -294,8 +290,8 @@ struct Projection {
       var start = 0
       while start < text.length {
         let line = text.paragraphRange(for: NSRange(location: start, length: 0))
-        let style = lineStyle(block.style, first: start == 0, last: NSMaxRange(line) == text.length)
-        result.addAttributes([.block: style, .paragraphStyle: paragraphStyle(style)], range: line)
+        let style = Self.lineStyle(block.style, first: start == 0, last: NSMaxRange(line) == text.length)
+        result.addAttributes([.block: style, .paragraphStyle: Self.paragraphStyle(style)], range: line)
         start = NSMaxRange(line)
       }
     }

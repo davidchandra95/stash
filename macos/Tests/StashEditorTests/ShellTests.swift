@@ -1211,6 +1211,33 @@ struct ShellTests {
         $0.open("garden")
         $0.open("harbour", inNewTab: true)
       }
+      try await draw("note-info\(suffix)", dark: dark, then: { app, _ in
+        app.findInNote(replacing: true)
+        app.note?.finder?.query = "the"
+        try await settle(0.3)
+      }) {
+        $0.open("garden")
+        $0.notePane = .info
+      }
+      try await draw("note-beside\(suffix)", dark: dark, then: { app, window in
+        guard let note = app.note else { return }
+        note.view.focus()
+        note.view.editor.select(note.view.editor.state.doc.firstChild!.nodeSize - 1)
+        note.view.insertText(" [[a", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await settle(0.3)
+      }) {
+        $0.open("harbour")
+        $0.openBeside("garden")
+      }
+      try await draw("note-focus\(suffix)", dark: dark) {
+        $0.open("garden")
+        $0.isFocusMode = true
+      }
+      try await draw("notebook-form\(suffix)", dark: dark) {
+        $0.show(.notes)
+        $0.scope = .notebook("work")
+        $0.editNotebook("work")
+      }
       try await draw("tasks\(suffix)", dark: dark) {
         $0.show(.tasks)
         $0.selectedTaskID = "task-1"

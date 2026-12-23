@@ -61,11 +61,11 @@ public struct ResolvedPos {
   }
 
   var textOffset: Int { pos - path[depth].offset }
-  var nodeAfter: Node? {
+  public var nodeAfter: Node? {
     guard let child = parent.maybeChild(index()) else { return nil }
     return textOffset > 0 ? child.cut(textOffset) : child
   }
-  var nodeBefore: Node? {
+  public var nodeBefore: Node? {
     if textOffset > 0 { return parent.child(index()).cut(0, textOffset) }
     return index() == 0 ? nil : parent.child(index() - 1)
   }

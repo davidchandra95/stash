@@ -136,6 +136,36 @@ public final class Library {
     return notebook
   }
 
+  public func updateNotebook(_ id: String, _ change: (inout Notebook) -> Void) {
+    guard let index = notebooks.firstIndex(where: { $0.id == id }) else { return }
+    var notebook = notebooks[index]
+    change(&notebook)
+    guard notebook != notebooks[index] else { return }
+    notebooks[index] = notebook
+    report(.notebooks)
+  }
+  /// Where deleting a notebook leaves the ones inside it and its notes.
+  public struct NotebookDeletion: Equatable, Sendable {
+    /// Otherwise the notebooks inside move up to where it was.
+    public var includesChildren = false
+    /// To the trash. Otherwise they only leave the notebook.
+    public var trashesNotes = false
+    public init(includesChildren: Bool = false, trashesNotes: Bool = false) { (self.includesChildren, self.trashesNotes) = (includesChildren, trashesNotes) }
+  }
+  public func notebooks(removedBy deletion: NotebookDeletion, of id: String) -> Set<String> { deletion.includesChildren ? family(of: id) : [id] }
+  public func notes(inNotebooks ids: Set<String>) -> [Note] { notes.filter { !$0.isTrashed && !ids.isDisjoint(with: $0.notebookIDs) } }
+  /// Nothing is reported: the storage deletes a notebook in the file by itself.
+  public func deleteNotebook(_ id: String, _ deletion: NotebookDeletion) {
+    guard let deleted = notebook(id) else { return }
+    let removed = notebooks(removedBy: deletion, of: id)
+    notebooks.removeAll { removed.contains($0.id) }
+    for index in notebooks.indices where notebooks[index].parentID == id { notebooks[index].parentID = deleted.parentID }
+    for index in notes.indices where !removed.isDisjoint(with: notes[index].notebookIDs) {
+      notes[index].notebookIDs.removeAll { removed.contains($0) }
+      if deletion.trashesNotes { notes[index].isTrashed = true }
+    }
+  }
+
   // MARK: Notes
 
   public func note(_ id: String) -> Note? { notes.first { $0.id == id } }

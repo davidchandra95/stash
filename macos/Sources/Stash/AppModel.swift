@@ -27,12 +27,14 @@ struct Toast: Identifiable {
   let id = UUID()
   let message: String
   var undo: (() -> Void)?
+  /// What the button is called.
+  var action = "Undo"
 }
 
 /// What the window shows, and the actions shared by its screens, menus and shortcuts.
 @MainActor @Observable
 final class AppModel {
-  enum Overlay { case quickAdd, search, project, habit, settings }
+  enum Overlay { case quickAdd, search, project, habit, notebook, settings }
 
   let library: Library
   /// Nil for the sample, which isn't saved.
@@ -42,6 +44,16 @@ final class AppModel {
   private(set) var noteID: String?
   private(set) var tabs: [String] = []
   var showsNoteList = true
+  /// The notes that links were followed from to get to a tab's note, the last one at the end.
+  private var trails: [String: [String]] = [:]
+  var notePane: NotePane? { didSet { if case .beside(let id) = oldValue, notePane != oldValue { close(id) } } }
+  /// Only the note, without the bars around it.
+  var isFocusMode = false
+  /// The note with the cursor, when two are side by side.
+  var focusedNoteID: String?
+  /// The notebook in the form.
+  private(set) var editedNotebook: Notebook?
+  var notebookBeingDeleted: Notebook?
 
   var scope = NoteScope.all
   var noteFilter = NoteFilter()
@@ -189,12 +201,15 @@ final class AppModel {
         couldNotOpen(note, error)
       }
     }
+    renameLinks()
     if let edit = taskEdit, library.task(edit.id) == nil { taskEdit = nil }
     if case .notebook(let id) = scope, library.notebook(id) == nil { scope = .all }
   }
   private func removeOpenNote(_ id: String) {
     guard let open = openNotes.removeValue(forKey: id) else { return }
     open.discard()
+    for key in trails.keys { trails[key]?.removeAll { $0 == id } }
+    if notePane == .beside(id) { notePane = nil }
     let index = tabs.firstIndex(of: id)
     tabs.removeAll { $0 == id }
     guard noteID == id else { return }
@@ -206,12 +221,12 @@ final class AppModel {
     do { try await storage?.refreshActivity() } catch { say("The activity could not be read. \(error.localizedDescription)") }
   }
   /// Reads a note's content and then opens it, unless something else was opened in the meantime.
-  private func load(_ note: Note, _ storage: Storage, inNewTab: Bool) {
+  private func load(_ note: Note, _ storage: Storage, _ open: @escaping () -> Void) {
     loading?.cancel()
     loading = Task { [weak self] in
       do {
         try await storage.load(note.id)
-        if !Task.isCancelled { self?.open(note.id, inNewTab: inNewTab) }
+        if !Task.isCancelled { open() }
       } catch {
         if !Task.isCancelled { self?.couldNotOpen(note, error) }
       }
@@ -234,30 +249,49 @@ final class AppModel {
   /// The open note, ready for editing.
   var note: OpenNote? { noteID.flatMap { openNotes[$0] } }
 
-  func open(_ id: String, inNewTab: Bool = false) {
-    guard let note = library.note(id), !note.isTrashed else { return }
-    if note.content == nil, let storage { return load(note, storage, inNewTab: inNewTab) }
-    loading?.cancel()
-    if openNotes[id] == nil {
-      do {
-        guard let content = note.content else { return }
-        openNotes[id] = try editor(id, note.title, content)
-      } catch {
-        return couldNotOpen(note, error)
-      }
+  func openNote(_ id: String) -> OpenNote? { openNotes[id] }
+  /// Makes the editor of a note. Returns false while it still has to be read, or when it can't be opened.
+  private func prepare(_ id: String, _ retry: @escaping () -> Void) -> Bool {
+    guard let note = library.note(id), !note.isTrashed else { return false }
+    if openNotes[id] != nil { return true }
+    guard let content = note.content else {
+      if let storage { load(note, storage, retry) }
+      return false
     }
+    do {
+      openNotes[id] = try editor(id, note.title, content)
+      return true
+    } catch {
+      couldNotOpen(note, error)
+      return false
+    }
+  }
+  /// With a note it was followed from, there is a way back to that one.
+  func open(_ id: String, inNewTab: Bool = false, followedFrom source: String? = nil) {
+    guard prepare(id, { [weak self] in self?.open(id, inNewTab: inNewTab, followedFrom: source) }) else { return }
+    loading?.cancel()
     finishEdit()
     let previous = noteID
     if previous != id { self.note?.settle() }
+    let trail = source.map { (trails[$0] ?? []) + [$0] }
     if !tabs.contains(id) {
       if !inNewTab, let previous, let index = tabs.firstIndex(of: previous) {
         tabs[index] = id
-        close(previous)
+        let old = trails.removeValue(forKey: previous) ?? []
+        if let trail { trails[id] = trail }
+        (old + [previous]).forEach(close)
       } else {
         tabs.append(id)
       }
+    } else if let trail, trails[id] == nil {
+      trails[id] = trail
     }
+    show(id)
+  }
+  private func show(_ id: String) {
     noteID = id
+    focusedNoteID = id
+    if notePane == .beside(id) { notePane = nil }
     selectedTaskID = nil
     preferences.lastNoteID = id
   }
@@ -267,27 +301,60 @@ final class AppModel {
     return open
   }
   private func connect(_ open: OpenNote) {
+    connectLinks(open)
     open.onSettle = { [weak self] in self?.save($0) }
     open.onEdit = { [weak self, id = open.id] in self?.storage?.typed(in: id) }
+  }
+  /// Opens a second note to the right of the open one.
+  func openBeside(_ id: String) {
+    guard let noteID, id != noteID, prepare(id, { [weak self] in self?.openBeside(id) }) else { return }
+    loading?.cancel()
+    notePane = .beside(id)
+    focusedNoteID = id
+  }
+  func toggle(_ pane: NotePane) { notePane = notePane == pane ? nil : pane }
+  /// The note that a link was followed from.
+  var previousNote: Note? { noteID.flatMap { trails[$0]?.last }.flatMap { library.note($0) } }
+  /// Goes back to where a link was followed, or else to the list.
+  func goBack() {
+    guard let id = noteID, var trail = trails.removeValue(forKey: id), let previous = trail.popLast() else { return leaveNote() }
+    guard prepare(previous, { [weak self] in self?.open(previous) }) else { return }
+    note?.settle()
+    if !tabs.contains(previous), let index = tabs.firstIndex(of: id) {
+      tabs[index] = previous
+      if !trail.isEmpty { trails[previous] = trail }
+      close(id)
+    }
+    show(previous)
   }
   func leaveNote() {
     loading?.cancel()
     guard let id = noteID else { return }
     note?.settle()
-    noteID = nil
+    besideNote?.settle()
+    (noteID, notePane, isFocusMode) = (nil, nil, false)
     if isBlank(id) { closeTab(id) }
   }
   func closeTab(_ id: String) {
     openNotes[id]?.settle()
     let index = tabs.firstIndex(of: id)
     tabs.removeAll { $0 == id }
+    let trail = trails.removeValue(forKey: id) ?? []
     if noteID == id {
       noteID = nil
-      if let index, !tabs.isEmpty { open(tabs[min(index, tabs.count - 1)]) }
+      if let index, !tabs.isEmpty { open(tabs[min(index, tabs.count - 1)]) } else { (notePane, isFocusMode) = (nil, false) }
     }
-    close(id)
+    (trail + [id]).forEach(close)
   }
+  /// Closes a note everywhere, because it is going away.
+  func forget(_ id: String) {
+    for key in trails.keys { trails[key]?.removeAll { $0 == id } }
+    if notePane == .beside(id) { notePane = nil }
+    if tabs.contains(id) { closeTab(id) } else { close(id) }
+  }
+  /// Lets go of a note's editor, unless it is still shown or a way back leads to it.
   private func close(_ id: String) {
+    guard !tabs.contains(id), notePane != .beside(id), !trails.values.contains(where: { $0.contains(id) }) else { return }
     openNotes[id]?.settle()
     let blank = isBlank(id)
     openNotes[id] = nil
@@ -298,11 +365,15 @@ final class AppModel {
     library.note(id).map { $0.title.isEmpty && $0.content == Schema.notes.emptyDocument } ?? false
   }
   private func save(_ open: OpenNote) {
+    let title = library.note(open.id)?.title
+    defer { if title != open.title { renameLinks() } }
     library.updateNote(open.id) { note in
       guard note.title != open.title || note.content !== open.doc && note.content != open.doc else { return }
       (note.title, note.content, note.updated) = (open.title, open.doc, Date())
     }
   }
+  /// Links show what their note is called now.
+  private func renameLinks() { openNotes.values.forEach { $0.view.renameReferences() } }
   /// Puts everything typed so far into the library.
   func settle() { openNotes.values.forEach { $0.settle() } }
 
@@ -324,9 +395,10 @@ final class AppModel {
 
   // MARK: Notes
 
-  func newNote(titled title: String = "") {
+  func newNote(titled title: String = "", in notebookID: String? = nil) {
     let notebook: String? =
-      if let noteID { library.note(noteID)?.notebookIDs.first }
+      if let notebookID { notebookID }
+      else if let noteID { library.note(noteID)?.notebookIDs.first }
       else if area == .notes, case .notebook(let id) = scope { id }
       else { library.notebook(preferences.noteNotebookID)?.id }
     let note = library.addNote(titled: title, in: notebook)
@@ -336,7 +408,7 @@ final class AppModel {
   }
   func trashNote(_ id: String) {
     guard let note = library.note(id) else { return }
-    if tabs.contains(id) { closeTab(id) }
+    forget(id)
     library.updateNote(id) { $0.isTrashed = true }
     say("“\(note.displayTitle)” moved to Trash") { [library] in library.updateNote(id) { $0.isTrashed = false } }
   }
@@ -361,6 +433,10 @@ final class AppModel {
       return
     }
     open(library.addNotebook(named: name, tint: library.notebook(parentID)?.tint ?? nextTint, parentID: parentID))
+  }
+  func editNotebook(_ id: String) {
+    editedNotebook = library.notebook(id)
+    if editedNotebook != nil { present(.notebook) }
   }
   private func open(_ notebook: Notebook) {
     show(.notes)
@@ -556,8 +632,8 @@ final class AppModel {
     if let view = focusBeforeOverlay as? NSView, view.window === window { window?.makeFirstResponder(view) }
     focusBeforeOverlay = nil
   }
-  func say(_ message: String, undo: (() -> Void)? = nil) {
-    let toast = Toast(message: message, undo: undo)
+  func say(_ message: String, action: String = "Undo", undo: (() -> Void)? = nil) {
+    let toast = Toast(message: message, undo: undo, action: action)
     self.toast = toast
     NSAccessibility.post(
       element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: message])

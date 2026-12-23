@@ -116,6 +116,11 @@ extension Storage {
   private func apply(_ transferred: Transferred) async throws {
     guard problem == nil else { throw StorageError(message: Self.unsaved) }
     let status: SyncRecord = try await file.call("apply_changes", transferred)
+    try await takeStored()
+    showSync(status)
+  }
+  /// Shows what the file holds after it was changed by more than a save.
+  func takeStored() async throws {
     let places = Dictionary(uniqueKeysWithValues: library.tasks.compactMap { task in task.dayOrder.map { (task.id, $0) } })
     var (new, loaded) = try await Self.read(file, places: places)
     // The contents that are in use here and may have changed.
@@ -135,7 +140,6 @@ extension Storage {
     library.load(loaded.library())
     library.storedNotes = Set(new.notes.keys)
     stored = new
-    showSync(status)
     onSynced()
   }
 

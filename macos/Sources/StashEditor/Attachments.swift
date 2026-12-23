@@ -34,29 +34,77 @@ final class LeafAttachment: NSTextAttachment {
 /// An item inside a line of text: a checkbox, or a link to a note or task.
 final class InlineAttachment: NSTextAttachment {
   let node: Node
-  init(_ node: Node, size: CGFloat) {
-    self.node = node
+  /// What the link is called now.
+  private(set) var title: String
+  private let font: NSFont
+
+  init(_ node: Node, title: String, _ attributes: [NSAttributedString.Key: Any]) {
+    (self.node, self.title) = (node, title)
+    font = attributes[.font] as? NSFont ?? .systemFont(ofSize: Theme.size)
     super.init(data: nil, ofType: nil)
-    switch node.type.name {
-    case "inlineCheckbox":
+    if node.type.name == "inlineCheckbox" {
       let done = node.attrs["checked"]?.bool == true, doing = node.attrs["doing"]?.bool == true
-      let side = size + 1
+      let side = font.pointSize + 1
       image = NSImage(size: NSSize(width: side, height: side), flipped: true) { bounds in
         drawCheckbox(bounds.insetBy(dx: 1, dy: 1), done: done, doing: doing)
         return true
       }
       bounds = NSRect(x: 0, y: -3, width: side, height: side)
-    default:
-      let title = node.attrs["fallbackTitle"]?.string ?? "Untitled"
-      image = LeafAttachment.pill(title, size: size * 0.88, height: size * 1.4, color: Theme.ink)
-      bounds = NSRect(origin: NSPoint(x: 0, y: -size * 0.33), size: image!.size)
+    } else {
+      draw()
     }
   }
   required init?(coder: NSCoder) { nil }
   override func isEqual(_ object: Any?) -> Bool { (object as? InlineAttachment)?.node === node }
   override var hash: Int { ObjectIdentifier(node).hashValue }
-}
 
+  /// Returns whether it now looks different.
+  func rename(_ title: String) -> Bool {
+    guard node.referenceID != nil, title != self.title else { return false }
+    self.title = title
+    draw()
+    return true
+  }
+  /// Looks like any other link.
+  private var label: NSAttributedString {
+    let line = NSMutableParagraphStyle()
+    line.lineBreakMode = .byTruncatingTail
+    return NSAttributedString(
+      string: title,
+      attributes: [
+        .font: font, .foregroundColor: Theme.accent, .underlineStyle: NSUnderlineStyle.single.rawValue,
+        .underlineColor: Theme.accent.withAlphaComponent(0.4), .paragraphStyle: line,
+      ])
+  }
+  private func draw() {
+    let size = NSSize(width: ceil(label.size().width) + 1, height: ceil(font.ascender - font.descender))
+    image = picture(size)
+    image?.accessibilityDescription = title
+    bounds = NSRect(origin: NSPoint(x: 0, y: font.descender), size: size)
+  }
+  private func picture(_ size: NSSize) -> NSImage {
+    NSImage(size: size, flipped: true) { [label, font] bounds in
+      label.draw(with: NSRect(x: 0, y: font.ascender, width: bounds.width, height: 0), options: [])
+      return true
+    }
+  }
+  /// A long title ends at the edge of the page.
+  override func attachmentBounds(
+    for attributes: [NSAttributedString.Key: Any], location: any NSTextLocation, textContainer: NSTextContainer?,
+    proposedLineFragment: CGRect, position: CGPoint
+  ) -> CGRect {
+    var bounds = bounds
+    let style = attributes[.block] as? BlockStyle
+    let room = (textContainer?.size.width ?? 0) - (style?.indent ?? 0) - (style?.panel == nil ? 0 : 18)
+    if node.referenceID != nil, room > 40 { bounds.size.width = min(bounds.width, room) }
+    return bounds
+  }
+  override func image(
+    for bounds: CGRect, attributes: [NSAttributedString.Key: Any], location: any NSTextLocation, textContainer: NSTextContainer?
+  ) -> NSImage? {
+    node.referenceID != nil && bounds.width < self.bounds.width ? picture(bounds.size) : image
+  }
+}
 /// Draws a round checkbox. Expects a flipped context.
 func drawCheckbox(_ rect: NSRect, done: Bool, doing: Bool) {
   let circle = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))

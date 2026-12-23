@@ -2,7 +2,9 @@
 //! shape of the Tauri commands, so both apps rely on the same tested format. See include/stash.h.
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
-use stash_core::{credentials::CredentialStore, service::Service, Result, SaveNote, Store};
+use stash_core::{
+    credentials::CredentialStore, service::Service, DeleteNotebookRequest, Result, SaveNote, Store,
+};
 use std::{
     ffi::{c_char, CStr},
     panic::{catch_unwind, AssertUnwindSafe},
@@ -13,6 +15,11 @@ use std::{
 #[derive(Deserialize)]
 struct Id {
     id: String,
+}
+
+#[derive(Deserialize)]
+struct VersionId {
+    id: i64,
 }
 
 #[derive(Deserialize)]
@@ -78,6 +85,28 @@ fn call(service: &Service, name: &str, input: &[u8]) -> Result<Value> {
         "save_habits" => {
             let input = read(input)?;
             reply(service.access(|s| s.save_habit_changes(&input))?)
+        }
+        "delete_notebook" => {
+            let input: DeleteNotebookRequest = read(input)?;
+            service.access(|s| s.delete_notebook(&input))?;
+            Ok(Value::Bool(true))
+        }
+        "backlinks" => {
+            let Id { id } = read(input)?;
+            reply(service.access(|s| s.backlink_candidates(&id))?)
+        }
+        "note_versions" => {
+            let Id { id } = read(input)?;
+            reply(service.access(|s| s.note_versions(&id))?)
+        }
+        "note_version" => {
+            let VersionId { id } = read(input)?;
+            reply(service.access(|s| s.note_version(id))?)
+        }
+        "keep_note_version" => {
+            let Id { id } = read(input)?;
+            service.access(|s| s.keep_note_version(&id))?;
+            Ok(Value::Bool(true))
         }
         "search" => {
             let input = read(input)?;
@@ -222,6 +251,24 @@ mod tests {
         assert!(error.starts_with("REVISION_CONFLICT:"), "{error}");
         let library = call(&service, "library", &[]).unwrap();
         assert_eq!(library["conflicts"].as_array().unwrap().len(), 1);
+    }
+    #[test]
+    fn keeps_versions_and_finds_links() {
+        let (_dir, service) = service();
+        call(&service, "save_note", &note("n", 0, "1", json!([]))).unwrap();
+        let id = br#"{"id":"n"}"#;
+        assert_eq!(call(&service, "note_versions", id).unwrap(), json!([]));
+        call(&service, "keep_note_version", id).unwrap();
+        let versions = call(&service, "note_versions", id).unwrap();
+        let version = json!({ "id": versions[0]["id"] }).to_string().into_bytes();
+        let version = call(&service, "note_version", &version).unwrap();
+        assert_eq!((&version["noteId"], &version["title"]), (&json!("n"), &json!("A")));
+
+        let mut link: Value = serde_json::from_slice(&note("m", 0, "2", json!([]))).unwrap();
+        link["content"] = json!({"type": "doc", "content": [{"type": "paragraph", "content": [
+            {"type": "noteReference", "attrs": {"noteId": "n", "fallbackTitle": "A"}}]}]});
+        call(&service, "save_note", link.to_string().as_bytes()).unwrap();
+        assert_eq!(call(&service, "backlinks", id).unwrap(), json!(["m"]));
     }
     #[test]
     fn leaves_linked_folders_alone() {

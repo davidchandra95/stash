@@ -128,6 +128,8 @@ struct SettingsList {
     let all: KeyValuePairs = [
       "Search everything": "⌘K", "Go to an area, from left to right": "⌘1 to ⌘6", "New note": "⌘N", "New task": "⇧⌘N",
       "Edit the task under the pointer": "⌘E", "Back": "⌘[", "Close tab": "⌘W", "Show or hide the note list": "⌘\\",
+      "Find in the note, and replace": "⌘F, ⌥⌘F", "Next and previous match": "⌘G, ⇧⌘G", "Link to a note": "[[", "About the note": "⌥⌘I", "Focus mode": "⌘.",
+      "Open a note in a new tab": "⌘-click", "Open a note beside the open one": "⌥-click",
       "Bold, italic, underline": "⌘B, ⌘I, ⌘U", "Undo, redo": "⌘Z, ⇧⌘Z", "Settings": "⌘,", "Close or cancel": "Esc",
     ]
     return all.map { title, keys in

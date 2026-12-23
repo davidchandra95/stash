@@ -20,6 +20,12 @@ public final class TitleField: NSTextField {
   }
   required init?(coder: NSCoder) { nil }
 
+  public override func becomeFirstResponder() -> Bool {
+    let became = super.becomeFirstResponder()
+    if became { (superview as? NoteTextView)?.onFocus?() }
+    return became
+  }
+
   func height(for width: CGFloat) -> CGFloat {
     // An empty field still needs room for one line.
     let bounds = NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)

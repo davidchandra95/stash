@@ -4,9 +4,10 @@ import SwiftUI
 
 /// The page of a note with its floating toolbar.
 struct NoteScreen: View {
+  let app: AppModel
   let note: OpenNote
-  /// Otherwise it fades while typing.
-  var keepsToolbar = false
+  /// Otherwise the toolbar fades while typing.
+  private var keepsToolbar: Bool { app.preferences.alwaysShowsToolbar }
   @State private var isAtToolbar = false
 
   var body: some View {
@@ -28,6 +29,9 @@ struct NoteScreen: View {
           .background(Color.fill, in: .capsule)
           .padding(.top, 14)
         }
+      }
+      .overlay(alignment: .topTrailing) {
+        if let finder = note.finder { FindBar(app: app, note: note, finder: finder).padding(.top, 10).padding(.horizontal, 18) }
       }
       .background(Color.paper)
   }
@@ -92,6 +96,7 @@ struct InsertItems: View {
     Button("Table", systemImage: "tablecells") { note.insertTable() }
     Button("Image…", systemImage: "photo") { note.chooseImages() }
     Button("Divider", systemImage: "minus") { note.insertDivider() }
+    Button("Link to a Note…", systemImage: "link") { note.startLink() }
   }
 }
 

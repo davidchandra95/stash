@@ -147,6 +147,7 @@ private struct AppCommands: Commands {
       }
       .keyboardShortcut("w")
       Divider()
+      Button("Export All Notes…") { app.export(notebook: nil) }.disabled(!isReady)
       Button("Sync Now") { app.sync() }.disabled(app.storage?.sync.isConnected != true || app.storage?.sync.isRunning == true)
     }
     CommandGroup(replacing: .undoRedo) {
@@ -158,6 +159,14 @@ private struct AppCommands: Commands {
     CommandGroup(after: .pasteboard) {
       Divider()
       Button("Edit Task") { app.editTaskAtPointer() }.keyboardShortcut("e")
+      Divider()
+      Group {
+        Button("Find in Note…") { app.findInNote() }.keyboardShortcut("f")
+        Button("Find and Replace…") { app.findInNote(replacing: true) }.keyboardShortcut("f", modifiers: [.command, .option])
+        Button("Find Next") { app.moveMatch(1) }.keyboardShortcut("g")
+        Button("Find Previous") { app.moveMatch(-1) }.keyboardShortcut("g", modifiers: [.command, .shift])
+      }
+      .disabled(app.noteID == nil || app.overlay != nil)
     }
     CommandGroup(before: .toolbar) {
       Group {
@@ -167,31 +176,35 @@ private struct AppCommands: Commands {
           Button(area.title) { app.show(area) }.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
         }
         Divider()
-        Button("Back") { if app.noteID != nil { app.leaveNote() } else { app.closeProject() } }
+        Button("Back") { if app.noteID != nil { app.goBack() } else { app.closeProject() } }
           .keyboardShortcut("[").disabled(app.noteID == nil && app.projectID == nil)
         Button(app.showsNoteList ? "Hide Note List" : "Show Note List") { app.showsNoteList.toggle() }
           .keyboardShortcut("\\").disabled(app.noteID == nil)
+        Button(app.notePane == .info ? "Hide Note Info" : "Show Note Info") { app.toggle(.info) }
+          .keyboardShortcut("i", modifiers: [.command, .option]).disabled(app.noteID == nil)
+        Button(app.isFocusMode ? "Leave Focus Mode" : "Focus Mode") { app.isFocusMode.toggle() }
+          .keyboardShortcut(".").disabled(app.noteID == nil)
         Divider()
       }
       .disabled(!isReady)
     }
     CommandMenu("Format") {
       Group {
-        Button("Bold") { app.note?.view.toggleBold(nil) }.keyboardShortcut("b")
-        Button("Italic") { app.note?.view.toggleItalic(nil) }.keyboardShortcut("i")
-        Button("Underline") { app.note?.view.toggleUnderline(nil) }.keyboardShortcut("u")
+        Button("Bold") { app.writingNote?.view.toggleBold(nil) }.keyboardShortcut("b")
+        Button("Italic") { app.writingNote?.view.toggleItalic(nil) }.keyboardShortcut("i")
+        Button("Underline") { app.writingNote?.view.toggleUnderline(nil) }.keyboardShortcut("u")
         Divider()
         ForEach(BlockFormat.allCases) { format in
-          Button(format.title) { app.note?.apply(format) }
+          Button(format.title) { app.writingNote?.apply(format) }
         }
       }
       .disabled(app.note == nil)
     }
     CommandMenu("Insert") {
-      if let note = app.note { InsertItems(note: note) } else { Text("Open a note first") }
+      if let note = app.writingNote { InsertItems(note: note) } else { Text("Open a note first") }
     }
     CommandMenu("Table") {
-      if let note = app.note, note.isInTable { TableItems(note: note) } else { Text("Click in a table first") }
+      if let note = app.writingNote, note.isInTable { TableItems(note: note) } else { Text("Click in a table first") }
     }
   }
 }

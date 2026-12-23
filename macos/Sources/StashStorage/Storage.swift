@@ -19,7 +19,7 @@ public final class Storage {
   @ObservationIgnored var automaticSync: Task<Void, Never>?
   @ObservationIgnored var lastChange = ContinuousClock.now
 
-  enum Key: Hashable { case notebooks, note(String), projects, habits, dayOrder, synced }
+  enum Key: Hashable { case notebooks, note(String), projects, habits, dayOrder, synced, deleted }
   let file: LibraryFile
   let library: Library
   @ObservationIgnored let queue: SaveQueue<Key>

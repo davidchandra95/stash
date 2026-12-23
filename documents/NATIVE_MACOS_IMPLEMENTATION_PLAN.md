@@ -125,7 +125,7 @@ Build disposable code that answers the hardest questions first:
 - Generate fixtures from the current TipTap schema and commands: input document, selection, command, expected document.
 - Editor basics: paragraphs, headings, all marks, links, mixed lists, checkboxes, quotes, code blocks, rules and images.
 - Typing behavior: Markdown shortcuts, hashtags, smart punctuation, and copy and paste as rich text, Markdown and plain text.
-- Find in note, outline, and the spacing, font and theme settings.
+- Find in note, outline, and the spacing, font and theme settings. Done, with replace; find also looks in tables and closed sections.
 - Unsupported nodes appear as protected placeholders.
 
 **Gate:** every note in the library copy loads and saves with identical JSON when unedited, apart from key order. Derived text, tags and task flags match TypeScript. Every TipTap fixture passes or has an approved difference.
@@ -133,6 +133,7 @@ Build disposable code that answers the hardest questions first:
 ### Phase 4: Usable notes app
 
 - Window with the top bar of the approved prototype (`documents/stash-2/index.html`, no sidebar): Home, Notes with the notebook strip, note tabs and list, Tasks, quick add, search, menus and shortcuts. Built on made-up content; lists are SwiftUI and need measuring against a real library.
+- Permanent delete is not built: `tag_body_migrations` refers to notes without a cascade and the shared sync code does not clear it, so a deletion synced to the current apps would probably fail there and block their sync. Fix and release that first.
 - Create, rename, move, pin, Quick Access, trash, restore, search and command palette.
 - Port the save queue, revision conflicts, visible save errors, save-before-quit, crash recovery and window restoration.
 - Appearance settings, reading the existing preferences format. Done, with writing, defaults, notifications and calendar. Only what the native app has is shown; everything else in the stored settings is left as it was.
@@ -147,7 +148,7 @@ Build disposable code that answers the hardest questions first:
 - Note and task references, slash menu, block handles and drag, and floating toolbar.
 - Image resizing and code highlighting.
 - Read-only drawing blocks, using the preview image already stored in the note.
-- Version history, backlinks, export and separate note windows.
+- Version history, backlinks, export and separate note windows. Done except separate windows; two notes can be open side by side. Notes link with `[[`. Export writes Markdown or HTML for one note, and Markdown folders for a notebook or everything.
 
 **Gate:** no ordinary note in the library opens read-only, and the editor sections of [DESIGN.md](../DESIGN.md) pass review.
 

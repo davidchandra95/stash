@@ -21,6 +21,8 @@ public enum Theme {
   public static let line = NSColor.adaptive(0xe5e5e8, 0x2a2a2e)
   public static var accent: NSColor { Look.current.accent }
   public static let highlight = NSColor.adaptive(0xffe27a, 0x6b5400)
+  /// The match that Find is at.
+  static let currentMatch = NSColor.adaptive(0xffa62b, 0xb06a00)
   public static var selection: NSColor { Look.current.selection }
   public static let done = NSColor.adaptive(0x3d57d6, 0x7b90f2)
 

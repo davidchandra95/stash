@@ -29,7 +29,7 @@ struct TableWindowTests {
     window = ScriptedWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1080, height: 820), styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
-    window.contentView = NSHostingView(rootView: NoteScreen(note: note))
+    window.contentView = NSHostingView(rootView: NoteScreen(app: .sample(), note: note))
     window.contentView!.layoutSubtreeIfNeeded()
     window.makeFirstResponder(view)
     settle()

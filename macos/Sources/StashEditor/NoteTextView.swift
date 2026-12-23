@@ -9,6 +9,31 @@ public final class NoteTextView: BlockTextView {
   public var onError: ((String) -> Void)?
   public var onTitleChange: ((String) -> Void)?
 
+  /// Follows a link: to a note or task, or an address.
+  public enum Link: Equatable { case note(String), task(String), address(URL) }
+  public var onOpen: ((_ link: Link, _ inNewTab: Bool) -> Void)?
+  /// Called when the cursor comes into the note or one of its tables.
+  public var onFocus: (() -> Void)?
+  /// Gets a key's command first, for a list that floats over the text. Returns whether it used it.
+  public var onWidthChange: (() -> Void)?
+  public var onKey: ((Selector) -> Bool)?
+  /// What a note is called now. Nil when there is no such note.
+  public var noteTitle: ((String) -> String?)? { didSet { renameReferences() } }
+  var referenceTitle: ReferenceTitle {
+    { [weak self] in $0.type.name == "noteReference" ? $0.referenceID.flatMap { self?.noteTitle?($0) } : nil }
+  }
+
+  private var opened: Set<Int> = []
+  override var openedSections: Set<Int> { opened }
+
+  /// Called when what was found changes.
+  public var onFind: (() -> Void)?
+  public private(set) var matches: [TextMatch] = []
+  public private(set) var currentMatch: Int?
+  private var query = ""
+  private var searching: Task<Void, Never>?
+  private var followsCursor = true
+
   public let titleField = TitleField()
   private var topInset: CGFloat = 0
   /// Room below the last line: to click in, and for it to get to the middle of a typewriter.
@@ -33,17 +58,39 @@ public final class NoteTextView: BlockTextView {
     addSubview(titleField)
     updateInsets()
     showSelection()
-    editor.onChange = { [weak self] _ in self?.noteChanged() }
+    editor.onChange = { [weak self] in self?.noteChanged($0) }
   }
   required init?(coder: NSCoder) { nil }
 
   // MARK: Showing changes
 
-  private func noteChanged() {
+  private func noteChanged(_ edits: [Transaction]) {
     let changed = projection.container !== editor.state.doc
+    if changed { follow(edits) }
     if changed { show(editor.state.doc) }
     showSelection()
-    if changed { showCursor() }
+    if changed, followsCursor { showCursor() }
+  }
+  /// Moves what is marked in the note along with its text.
+  private func follow(_ edits: [Transaction]) {
+    let doc = editor.state.doc
+    if !opened.isEmpty {
+      opened = Set(opened.compactMap { place in edits.reduce(place) { pos, edit in pos.flatMap(edit.newPosition) } })
+        .filter { doc.nodeAt($0)?.attrs["collapsed"]?.bool == true }
+    }
+    guard !query.isEmpty else { return }
+    let current = currentMatch.map { matches[$0].from }
+    matches = matches.compactMap { match in
+      let ends = edits.reduce((match.from, match.to)) { ends, edit in (edit.position(ends.0, 1), edit.position(ends.1, -1)) }
+      return ends.1 > ends.0 ? TextMatch(from: ends.0, to: ends.1, isLabel: match.isLabel) : nil
+    }
+    currentMatch = current.flatMap { index(near: $0) }
+    // Searching the whole note waits until typing pauses.
+    searching?.cancel()
+    searching = Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(250))
+      if !Task.isCancelled { self?.search() }
+    }
   }
 
   private func showCursor() {
@@ -103,12 +150,152 @@ public final class NoteTextView: BlockTextView {
     imageFrame.show(around: rect, in: view, location: location)
   }
 
+  // MARK: Finding
+
+  /// Marks every place with this text and shows the first one from the cursor on.
+  public func find(_ query: String) {
+    self.query = query
+    search(from: currentMatch.map { matches[$0].from } ?? editor.state.selection.from)
+    showMatch()
+  }
+  private func search(from start: Int? = nil) {
+    searching?.cancel()
+    let start = start ?? currentMatch.map { matches[$0].from } ?? editor.state.selection.from
+    matches = editor.state.doc.matches(of: query, titles: referenceTitle)
+    currentMatch = index(near: start)
+    matchesChanged()
+  }
+  private func index(near position: Int) -> Int? {
+    matches.isEmpty ? nil : matches.firstIndex { $0.from >= position } ?? 0
+  }
+  private func matchesChanged() {
+    func redraw(_ view: NSView) {
+      view.needsDisplay = true
+      view.subviews.forEach(redraw)
+    }
+    redraw(self)
+    onFind?()
+  }
+  /// Goes to the next match, or back with a negative number.
+  public func moveMatch(_ direction: Int) {
+    guard let currentMatch else { return NSSound.beep() }
+    self.currentMatch = (currentMatch + direction + matches.count) % matches.count
+    matchesChanged()
+    showMatch()
+  }
+  private func showMatch() { if let currentMatch { reveal(matches[currentMatch].from) } }
+
+  /// Replaces the current match and goes to the next one.
+  public func replaceMatch(with text: String) {
+    guard let currentMatch else { return NSSound.beep() }
+    let match = matches[currentMatch]
+    if match.isLabel { return moveMatch(1) }
+    replace([match], with: text)
+    search(from: match.from + text.utf16.count)
+    showMatch()
+  }
+  /// Returns how many were replaced.
+  @discardableResult
+  public func replaceAllMatches(with text: String) -> Int {
+    search()
+    let replaced = matches.filter { !$0.isLabel }
+    if !replaced.isEmpty { replace(replaced, with: text) }
+    search()
+    return replaced.count
+  }
+  private func replace(_ matches: [TextMatch], with text: String) {
+    followsCursor = false
+    defer { followsCursor = true }
+    editor.closeUndoGroup()
+    perform { try $0.replace(matches, with: text) }
+    editor.closeUndoGroup()
+  }
+  /// Stops marking. The match that was shown last is selected.
+  public func endFind() {
+    if let currentMatch { editor.select(matches[currentMatch].from, matches[currentMatch].to) }
+    (query, matches, currentMatch) = ("", [], nil)
+    searching?.cancel()
+    matchesChanged()
+  }
+
+  /// Scrolls to a place in the note. Closed sections around it are shown until their arrow is clicked.
+  public func reveal(_ position: Int, atTop: Bool = false) {
+    let place = editor.state.doc.resolve(position)
+    var isInTable = false, hidden: [Int] = []
+    for depth in stride(from: 1, through: place.depth, by: 1) {
+      let node = place.node(depth)
+      if node.isTable { isInTable = true }
+      guard node.type.name == "collapsible", node.attrs["collapsed"]?.bool == true, place.index(depth) > 0 else { continue }
+      if isInTable { hidden.append(place.before(depth)) } else { opened.insert(place.before(depth)) }
+    }
+    if !hidden.isEmpty {
+      perform { edit in try hidden.reduce(false) { try edit.setAttributes(at: $1, ["collapsed": .bool(false)]) || $0 } }
+    }
+    show(editor.state.doc)
+    showSelection()
+    guard let clip = enclosingScrollView?.contentView else { return }
+    // Text above that wasn't laid out yet has an estimated height, so look again after scrolling.
+    for _ in 0..<3 {
+      let view = home(of: .text(editor.state.doc, position))
+      (view as? CellTextView)?.table.attachment.install()
+      layoutSubtreeIfNeeded()
+      guard let line = view.line(at: view.projection.textLocation(position - view.base)) else { return }
+      let rect = convert(line, from: view), visible = clip.bounds
+      if view !== self { view.scrollToVisible(line) }
+      if !atTop, rect.minY > visible.minY + 60, rect.maxY < visible.maxY - 90 { return }
+      let y = atTop ? rect.minY - 28 : rect.midY - visible.height / 2
+      scroll(NSPoint(x: visible.minX, y: max(0, min(y, bounds.height - visible.height)).rounded()))
+      enclosingScrollView?.reflectScrolledClipView(clip)
+    }
+  }
+  /// Closes a section that was only shown for now.
+  func closeAgain(_ position: Int) -> Bool {
+    guard opened.remove(position) != nil else { return false }
+    // The cursor can't stay in text that is hidden.
+    if let node = editor.state.doc.nodeAt(position), position..<(position + node.nodeSize) ~= editor.state.selection.head {
+      editor.placeCursor(near: position + 1)
+    }
+    show(editor.state.doc)
+    showSelection()
+    return true
+  }
+
+  // MARK: Links
+
+  func open(_ reference: Node, inNewTab: Bool) {
+    guard let id = reference.referenceID else { return }
+    onOpen?(reference.type.name == "noteReference" ? .note(id) : .task(id), inNewTab)
+  }
+  func open(_ link: String) {
+    if let id = Node.note(inLink: link) { onOpen?(.note(id), true) }
+    else if let url = URL(string: link), ["http", "https", "mailto"].contains(url.scheme?.lowercased()) { onOpen?(.address(url), false) }
+  }
+  /// Replaces what was typed to find a note with a link to it.
+  public func insertNoteLink(to id: String, title: String, replacing query: LinkQuery) {
+    editor.closeUndoGroup()
+    perform { try $0.insertNoteLink(to: id, title: title, replacing: query.from, query.to) }
+    editor.closeUndoGroup()
+  }
+  /// Where a place in the note is, in this view's coordinates.
+  public func rect(at position: Int) -> NSRect? {
+    let view = home(of: .text(editor.state.doc, position))
+    let location = view.projection.textLocation(position - view.base)
+    guard var rect = view.line(at: location), let window else { return nil }
+    let place = view.firstRect(forCharacterRange: NSRange(location: location, length: 0), actualRange: nil)
+    if !place.isEmpty || place.minX != 0 { rect.origin.x = view.convert(window.convertFromScreen(place), from: nil).minX }
+    rect.size.width = 0
+    return convert(rect, from: view)
+  }
+
   // MARK: Layout
 
   public override func setFrameSize(_ size: NSSize) {
     let widthChanged = size.width != frame.width
     super.setFrameSize(size)
-    if widthChanged { updateInsets() }
+    if widthChanged {
+      updateInsets()
+      onWidthChange?()
+    }
   }
   private var sideInset: CGFloat { max(40, ((bounds.width - Theme.writingWidth) / 2).rounded(.down)) }
   func layoutTitle() {
@@ -131,11 +318,17 @@ public final class NoteTextView: BlockTextView {
   // MARK: Keys
 
   public override func doCommand(by selector: Selector) {
+    if onKey?(selector) == true { return }
     if selector == #selector(moveUp(_:)), projection.index(atDoc: editor.state.selection.from) == 0, isOnEdgeLine(-1) {
       focusTitle()
     } else {
       super.doCommand(by: selector)
     }
+  }
+  public func setTitle(_ title: String) {
+    titleField.stringValue = title
+    onTitleChange?(title)
+    layoutTitle()
   }
   func focusTitle() {
     window?.makeFirstResponder(titleField)

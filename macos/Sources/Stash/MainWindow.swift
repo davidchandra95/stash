@@ -10,7 +10,7 @@ struct MainWindow: View {
   var body: some View {
     VStack(spacing: 0) {
       // Pages scroll under the title bar area, so the bar has to be above them to get its clicks.
-      TopBar(app: app).zIndex(1)
+      if app.isFocusMode, app.note != nil { FocusBar(app: app).zIndex(1) } else { TopBar(app: app).zIndex(1) }
       Group {
         if let note = app.note {
           NoteWorkspace(app: app, note: note)
@@ -54,6 +54,8 @@ struct MainWindow: View {
                 if let project = app.editedProject { ProjectForm(app: app, project: project).padding(.top, window.size.height * 0.14) }
               case .habit:
                 if let habit = app.editedHabit { HabitForm(app: app, habit: habit).padding(.top, window.size.height * 0.16) }
+              case .notebook:
+                if let notebook = app.editedNotebook { NotebookForm(app: app, notebook: notebook).padding(.top, window.size.height * 0.18) }
               case .settings: SettingsPanel(app: app).frame(maxHeight: min(640, window.size.height * 0.86)).padding(.top, window.size.height * 0.07)
               case .search: SearchPanel(app: app).padding(.top, window.size.height * 0.12)
               }
@@ -98,6 +100,18 @@ struct MainWindow: View {
       let tasks = app.library.tasks(in: project.id), open = tasks.count { !$0.isDone }
       Text("It has \(open) open and \(tasks.count - open) finished \(tasks.count == 1 ? "task" : "tasks").")
     }
+    .confirmationDialog(
+      "Delete “\(app.notebookBeingDeleted?.name ?? "")”?",
+      isPresented: Binding(get: { app.notebookBeingDeleted != nil }, set: { if !$0 { app.notebookBeingDeleted = nil } }),
+      presenting: app.notebookBeingDeleted
+    ) { notebook in
+      let hasChildren = !app.library.children(of: notebook.id).isEmpty
+      Button("Keep Its Notes") { app.deleteNotebook(notebook.id, .init()) }
+      Button(hasChildren ? "Delete Everything in It" : "Move Its Notes to Trash", role: .destructive) {
+        app.deleteNotebook(notebook.id, .init(includesChildren: true, trashesNotes: true))
+      }
+      Button("Cancel", role: .cancel) {}
+    } message: { notebook in Text(app.contents(of: notebook)) }
     .onChange(of: app.notebookBeingNamed == nil) { notebookName = "" }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in Task { await app.save() } }
   }
@@ -138,6 +152,23 @@ private struct WindowHandle: NSViewRepresentable {
   }
   func makeNSView(context: Context) -> Handle { Handle() }
   func updateNSView(_ view: Handle, context: Context) {}
+}
+
+/// Takes the place of the top bar in focus mode. Its button shows itself under the pointer.
+private struct FocusBar: View {
+  let app: AppModel
+  var body: some View {
+    Hoverable { isHovered in
+      HStack {
+        Spacer()
+        IconButton(title: "Leave focus mode (⌘.)", symbol: "arrow.down.right.and.arrow.up.left") { app.isFocusMode = false }
+          .opacity(isHovered ? 1 : 0.35)
+      }
+      .padding(.horizontal, 14)
+      .frame(height: 56)
+      .background { WindowHandle().background(Color.paper) }
+    }
+  }
 }
 
 private struct TopBar: View {
@@ -232,7 +263,7 @@ private struct ToastView: View {
     HStack(spacing: 14) {
       Text(toast.message).lineLimit(2)
       if toast.undo != nil {
-        Button("Undo", action: undo).buttonStyle(.plain).fontWeight(.bold).focusable(false)
+        Button(toast.action, action: undo).buttonStyle(.plain).fontWeight(.bold).focusable(false)
       }
     }
     .pill()

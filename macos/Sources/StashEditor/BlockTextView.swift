@@ -12,6 +12,8 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
   var root: NoteTextView { preconditionFailure("Subclasses provide the note's view") }
   /// Where this view's content starts in the note.
   var base: Int { 0 }
+  /// Closed sections that are shown for now, by where they start.
+  var openedSections: Set<Int> { [] }
 
   private(set) var projection: Projection
   let content = NSTextContentStorage()
@@ -53,10 +55,16 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
   func docPosition(_ location: Int) -> Int { base + projection.docPosition(location) }
   func block(atDoc pos: Int) -> Block { projection.blocks[projection.index(atDoc: pos - base)] }
 
+  public override func becomeFirstResponder() -> Bool {
+    let became = super.becomeFirstResponder()
+    if became { root.onFocus?() }
+    return became
+  }
+
   // MARK: Showing the note
 
   func show(_ container: Node, cell: CellStyle? = nil) {
-    var next = Projection(container, cell: cell)
+    var next = Projection(container, cell: cell, opened: openedSections, titles: root.referenceTitle)
     next.adoptTables(from: projection.blocks)
     let old = projection.blocks, new = next.blocks
     // A table keeps its place in the text while its content changes.
@@ -88,6 +96,15 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
     }
     isApplying = false
     if changedText { didChangeText() }
+  }
+  /// Gives links to notes and tasks their current names.
+  public func renameReferences() {
+    let storage = content.textStorage!
+    storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { attachment, range, _ in
+      guard let link = attachment as? InlineAttachment, link.rename(link.node.label(root.referenceTitle)) else { return }
+      relayout(range)
+    }
+    for block in projection.blocks { block.table?.loadedView?.cellViews.forEach { $0.renameReferences() } }
   }
   private func connectTables() {
     for (index, block) in projection.blocks.enumerated() where block.table != nil {
@@ -302,11 +319,15 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
     return line(caret) == line(edge)
   }
   /// The line with the cursor, or with the end of the selection.
-  var cursorLine: NSRect? {
+  var cursorLine: NSRect? { line(at: NSMaxRange(selectedRange())) }
+  /// Where a line of text is, in this view's coordinates.
+  func line(at location: Int) -> NSRect? {
     guard let layout = textLayoutManager,
-      let caret = layout.location(layout.documentRange.location, offsetBy: NSMaxRange(selectedRange())),
-      let fragment = layout.textLayoutFragment(for: caret)
+      let caret = layout.location(layout.documentRange.location, offsetBy: location)
     else { return nil }
+    // Right after an edit the text around it has no place yet.
+    layout.ensureLayout(for: NSTextRange(location: caret))
+    guard let fragment = layout.textLayoutFragment(for: caret) else { return nil }
     let offset = layout.offset(from: fragment.rangeInElement.location, to: caret)
     let line = fragment.textLineFragments.first { NSLocationInRange(offset, $0.characterRange) } ?? fragment.textLineFragments.last
     let frame = fragment.layoutFragmentFrame, origin = textContainerOrigin
@@ -357,6 +378,12 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
       let modifiers = event.modifierFlags.intersection([.shift, .command, .option, .control])
       if modifiers == .shift || modifiers == .command {
         press(modifiers == .shift ? .shiftEnter : .exitBlock)
+        return
+      }
+      // Return follows a link to a note that is selected.
+      let selection = editor.state.selection
+      if modifiers.isEmpty, selection.to == selection.from + 1, let link = selection.start.nodeAfter, link.referenceID != nil {
+        root.open(link, inNewTab: false)
         return
       }
     }
@@ -428,7 +455,7 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
     // Restore the whole block from the note rather than trusting what the input method left.
     let extra = content.textStorage!.length - projection.textLength
     content.performEditingTransaction {
-      replace(NSRange(location: block.textStart, length: block.length + 1 + extra), with: Projection.render(block))
+      replace(NSRange(location: block.textStart, length: block.length + 1 + extra), with: projection.render(block))
     }
     isApplying = false
     root.showSelection()
@@ -489,13 +516,17 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
   // MARK: Clicking
 
   public override func mouseDown(with event: NSEvent) {
-    if event.clickCount == 1, !event.modifierFlags.contains(.shift), click(at: convert(event.locationInWindow, from: nil)) {
+    if event.clickCount == 1, !event.modifierFlags.contains(.shift), click(at: convert(event.locationInWindow, from: nil), withCommand: event.modifierFlags.contains(.command)) {
       return
     }
     super.mouseDown(with: event)
   }
-  /// Handles clicks on checkboxes, section arrows and images.
-  func click(at point: NSPoint) -> Bool {
+  /// Handles clicks on checkboxes, section arrows, images and links.
+  func click(at point: NSPoint, withCommand: Bool = false) -> Bool {
+    if withCommand, let link = link(at: point) {
+      root.open(link)
+      return true
+    }
     let origin = textContainerOrigin
     let local = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
     guard let layout = textLayoutManager,
@@ -511,6 +542,7 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
           try $0.setAttributes(at: markerPos, ["checked": .bool(!done), "doing": .bool(false)])
         }
       case .section(let open):
+        if root.closeAgain(markerPos) { return true }
         return perform { try $0.setAttributes(at: markerPos, ["collapsed": .bool(open)]) }
       default: break
       }
@@ -522,6 +554,10 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
         try $0.setAttributes(at: docPosition(location), ["checked": .bool(!done), "doing": .bool(false)])
       }
     }
+    if let link = attachment as? InlineAttachment, link.node.referenceID != nil {
+      root.open(link.node, inNewTab: withCommand)
+      return true
+    }
     if attachment is ImageAttachment {
       window?.makeFirstResponder(self)
       root.select(.node(editor.state.doc, docPosition(location)))
@@ -529,6 +565,16 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
       return true
     }
     return false
+  }
+  /// The address behind a piece of text.
+  private func link(at point: NSPoint) -> String? {
+    let location = characterIndexForInsertion(at: point)
+    guard line(at: location)?.insetBy(dx: -4, dy: -4).contains(point) == true else { return nil }
+    let place = editor.state.doc.resolve(docPosition(location))
+    for node in [place.nodeAfter, place.nodeBefore] {
+      if let link = node?.marks.first(where: { $0.type.name == "link" })?.attrs["href"]?.string { return link }
+    }
+    return nil
   }
   public override func dragSelection(with event: NSEvent, offset: NSSize, slideBack: Bool) -> Bool { false }
 
@@ -538,7 +584,7 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
     let selection = editor.state.selection
     guard !selection.isEmpty else { return }
     let slice = editor.state.doc.copySlice(selection)
-    let text = Self.plainText(slice)
+    let text = Self.plainText(slice, titles: root.referenceTitle)
     let board = NSPasteboard.general
     board.clearContents()
     do {
@@ -547,9 +593,10 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
     board.setString(text, forType: .string)
   }
   /// Text for other apps. Tables become rows with tabs between cells, which spreadsheets understand.
-  static func plainText(_ slice: Slice) -> String {
+  static func plainText(_ slice: Slice, titles: ReferenceTitle = { _ in nil }) -> String {
     func text(_ node: Node) -> String {
       if let text = node.text { return text }
+      if node.referenceID != nil { return node.label(titles) }
       if node.type.name == "hardBreak" { return "\n" }
       if node.type.name == "tableRow" { return node.content.children.map { cellText($0) }.joined(separator: "\t") }
       if node.type.name == "horizontalRule" { return "---" }
@@ -595,8 +642,14 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
   }
   public override func pasteAsPlainText(_ sender: Any?) {
     guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
+    let note = Node.note(inLink: text.trimmingCharacters(in: .whitespacesAndNewlines))
     perform { edit in
       if !edit.selection.isEmpty { _ = try edit.press(.backspace) }
+      if let note, let title = root.noteTitle?(note),
+        try edit.insertNoteLink(to: note, title: title, replacing: edit.selection.from, edit.selection.from)
+      {
+        return true
+      }
       return try edit.insertPlainText(text)
     }
   }

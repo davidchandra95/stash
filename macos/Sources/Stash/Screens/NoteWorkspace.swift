@@ -5,18 +5,34 @@ import SwiftUI
 struct NoteWorkspace: View {
   let app: AppModel
   let note: OpenNote
+  @State private var width: CGFloat = 1200
 
   var body: some View {
     VStack(spacing: 0) {
-      if let entry = app.library.note(note.id) { NoteBar(app: app, note: entry) }
-      if app.tabs.count > 1 { TabRow(app: app) }
-      Divider().overlay(Color.line)
+      if !app.isFocusMode {
+        if let entry = app.library.note(note.id) { NoteBar(app: app, note: entry) }
+        if app.tabs.count > 1 { TabRow(app: app) }
+        Divider().overlay(Color.line)
+      }
       HStack(spacing: 0) {
-        if app.showsNoteList {
+        // The list makes room when the window is too narrow for everything.
+        if app.showsNoteList, !app.isFocusMode, width >= (app.besideNote != nil ? 1080 : app.notePane != nil ? 960 : 0) {
           SideList(app: app).frame(width: 280)
           Divider().overlay(Color.line)
         }
-        NoteScreen(note: note, keepsToolbar: app.preferences.alwaysShowsToolbar)
+        NoteScreen(app: app, note: note).frame(maxWidth: .infinity)
+        if !app.isFocusMode { pane }
+      }
+    }
+    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+  }
+  @ViewBuilder private var pane: some View {
+    if let pane = app.notePane {
+      Divider().overlay(Color.line)
+      switch pane {
+      case .info: InfoPane(app: app, note: note).id(note.id).frame(width: 300)
+      case .history: HistoryPane(app: app, note: note).id(note.id).frame(width: 320)
+      case .beside: if let beside = app.besideNote { BesidePane(app: app, note: beside).frame(maxWidth: .infinity) }
       }
     }
   }
@@ -28,7 +44,7 @@ private struct NoteBar: View {
   var body: some View {
     let notebook = app.library.notebook(of: note)
     HStack(spacing: 6) {
-      IconButton(title: "Back (⌘[)", symbol: "chevron.left") { app.leaveNote() }
+      IconButton(title: app.previousNote.map { "Back to “\($0.displayTitle)” (⌘[)" } ?? "Back (⌘[)", symbol: "chevron.left") { app.goBack() }
       IconButton(title: app.showsNoteList ? "Hide note list (⌘\\)" : "Show note list (⌘\\)", symbol: "sidebar.left", isOn: app.showsNoteList) {
         app.showsNoteList.toggle()
       }
@@ -50,6 +66,8 @@ private struct NoteBar: View {
       IconButton(title: note.isPinned ? "Unpin" : "Pin", symbol: note.isPinned ? "pin.fill" : "pin") {
         app.library.updateNote(note.id) { $0.isPinned.toggle() }
       }
+      IconButton(title: "About this note (⌥⌘I)", symbol: "info.circle", isOn: app.notePane == .info) { app.toggle(.info) }
+      IconButton(title: "Focus mode (⌘.)", symbol: "arrow.up.left.and.arrow.down.right") { app.isFocusMode = true }
       Menu { NoteItems(app: app, note: note, isOpen: true) } label: {
         Image(systemName: "ellipsis").font(.system(size: 15, weight: .medium)).frame(width: 36, height: 36).contentShape(.rect)
       }
@@ -111,7 +129,7 @@ private struct SideList: View {
       LazyVStack(alignment: .leading, spacing: 2) {
         ForEach(app.library.notes(in: scope)) { note in
           let isOn = app.noteID == note.id
-          Button { app.open(note.id) } label: {
+          Button { app.openByClick(note) } label: {
             VStack(alignment: .leading, spacing: 3) {
               Text(note.displayTitle).font(.system(size: 15, weight: .semibold)).lineLimit(1)
               Text(note.text.isEmpty ? "No text yet" : note.text).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).lineLimit(1)
