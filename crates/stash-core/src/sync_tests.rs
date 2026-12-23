@@ -608,6 +608,33 @@ fn downloaded_tasks_apply_without_requeueing_and_bump_local_revisions() {
 }
 
 #[test]
+fn edits_made_after_an_accepted_upload_build_on_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Store::open(dir.path()).unwrap();
+    identity(&s);
+    s.save_note_record(&note("a", "first", 0)).unwrap();
+    for (conflict, base) in [(false, 7), (true, 7)] {
+        s.prepare_sync().unwrap();
+        let (seq, op) = s.next_outbox_operation().unwrap().unwrap();
+        let mut current = incoming(&s, "a", if conflict { 9 } else { 7 });
+        if conflict {
+            current.data["title"] = json!("remote");
+        }
+        let receipt = json!({ "operationId": op.operation_id, "conflict": conflict, "message": null, "current": current });
+        s.record_push_receipt(seq, &op, serde_json::from_value(receipt).unwrap()).unwrap();
+        let revision = s.note("a", false).unwrap().revision;
+        s.save_note_record(&note("a", if conflict { "third" } else { "second" }, revision)).unwrap();
+        s.conn.execute("UPDATE sync_state SET target=page_cursor", []).unwrap();
+        s.finish_sync().unwrap();
+        s.prepare_sync().unwrap();
+        // The server's record of a conflict was not taken in here, so it still conflicts.
+        assert_eq!(outbox(&s)[0].base_revision, base);
+        s.conn.execute("DELETE FROM sync_outbox", []).unwrap();
+        s.conn.execute("UPDATE sync_state SET active=0", []).unwrap();
+        s.save_note_record(&note("a", "again", revision + 1)).unwrap();
+    }
+}
+#[test]
 fn offline_task_edits_survive_a_download_and_upload_with_the_old_base() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = Store::open(dir.path()).unwrap();
