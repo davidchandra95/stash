@@ -113,7 +113,11 @@ extension AppModel {
     do {
       let library = try Library.sample()
       library.add(OpenNote.sampleNote(updated: Date().addingTimeInterval(-3 * 3600)))
-      return AppModel(library: library)
+      let app = AppModel(library: library)
+      var work = TaskFilter(id: "work", name: "Work"), errands = TaskFilter(id: "errands", name: "Errands")
+      (work.projects, work.dates, errands.tags) = (["shop"], [.next7], ["errands"])
+      app.preferences.filters = [work, errands]
+      return app
     } catch {
       fatalError("The bundled sample library is damaged: \(error)")
     }

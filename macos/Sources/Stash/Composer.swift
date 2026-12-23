@@ -17,6 +17,7 @@ final class Composer {
     var priority = Priority.none
     var projectID: String?
     var schedule: (day: Day, time: Clock?)?
+    var tags: [String] = []
   }
 
   private(set) var draft: TaskDraft
@@ -54,6 +55,7 @@ final class Composer {
     let priority = defaults.priority == .none ? usual.priority : defaults.priority
     var draft = TaskDraft(due: defaults.isToday ? .today : nil, priority: priority, length: usual.length, projectID: defaults.projectID)
     if let (day, time) = defaults.schedule { draft.setSchedule(Schedule(day, time, to: time?.adding(minutes: usual.length))) }
+    for tag in defaults.tags { draft.setTag(tag, true) }
     return draft
   }
   private func startOver() {

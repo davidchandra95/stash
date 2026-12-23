@@ -398,7 +398,7 @@ public final class Library {
     return tasks.remove(at: index)
   }
 
-  private static func byTime(_ a: TaskItem, _ b: TaskItem) -> Bool {
+  static func byTime(_ a: TaskItem, _ b: TaskItem) -> Bool {
     if a.due != b.due { return b.due == nil || a.due.map { $0 < b.due! } ?? false }
     if a.time != b.time { return a.time == nil || b.time.map { a.time! < $0 } ?? false }
     // The newest first, so an added task appears next to where it was typed.

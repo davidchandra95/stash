@@ -97,7 +97,7 @@ struct MenuPill: View {
   }
 }
 
-private struct PillLabel: View {
+struct PillLabel: View {
   let title: String
   let symbol: String
   init(_ title: String, _ symbol: String) { (self.title, self.symbol) = (title, symbol) }

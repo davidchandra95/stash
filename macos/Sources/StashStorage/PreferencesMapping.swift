@@ -35,6 +35,10 @@ extension Preferences {
     if let timed = json["defaultTaskTimedReminder"] { reminders.timed = timed.int }
     if let allDay = json["defaultTaskAllDayReminder"] { reminders.allDay = allDay.int }
 
+    for filter in (json["taskFilters"]?.array ?? []).compactMap(TaskFilter.init) where filters.count < TaskFilter.limit {
+      if !filters.contains(where: { $0.id == filter.id }) { filters.append(filter) }
+    }
+
     let own = json[Self.own]
     startsWithLastNote = own?["startsWithLastNote"]?.bool ?? startsWithLastNote
     lastNoteID = own?["lastNoteId"]?.string
@@ -83,6 +87,7 @@ extension Preferences {
     }
     set("defaultTaskTimedReminder", \.reminders.timed, in: &all) { $0.map { .int($0) } ?? .null }
     set("defaultTaskAllDayReminder", \.reminders.allDay, in: &all) { $0.map { .int($0) } ?? .null }
+    set("taskFilters", \.filters, in: &all) { .array($0.map(\.json)) }
 
     set("startsWithLastNote", \.startsWithLastNote, in: &own) { .bool($0) }
     set("lastNoteId", \.lastNoteID, in: &own) { $0.map { .string($0) } ?? .null }
@@ -93,5 +98,29 @@ extension Preferences {
     set("showsDoneInCalendar", \.calendar.showsDone, in: &own) { .bool($0) }
     if !own.isEmpty { all[Self.own] = .object(own) }
     return .object(all)
+  }
+}
+
+extension TaskFilter {
+  /// Nil when it is damaged. Choices that mean nothing here are left out, as in the current app.
+  init?(_ json: JSONValue) {
+    guard let id = json["id"]?.string, id.wholeMatch(of: #/[a-zA-Z0-9_-]{1,64}/#) != nil else { return nil }
+    let name = (json["name"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.maxName)
+    if name.isEmpty { return nil }
+    func choices<Value: Equatable>(_ key: String, _ read: (JSONValue) -> Value?) -> [Value] {
+      (json[key]?.array ?? []).compactMap(read).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
+    self.init(id: id, name: String(name))
+    projects = choices("projects") { $0.string.flatMap { $0.isEmpty ? nil : $0 } }
+    tags = choices("tags") { $0.string.flatMap { $0.isEmpty ? nil : $0 } }
+    priorities = choices("priorities") { $0.int.flatMap(Priority.init) }
+    dates = choices("dates") { $0.string.flatMap(Due.init) }
+    status = json["status"]?.string.flatMap(Status.init) ?? .open
+  }
+  var json: JSONValue {
+    .object([
+      "id": .string(id), "name": .string(name), "projects": .array(projects.map { .string($0) }), "tags": .array(tags.map { .string($0) }),
+      "priorities": .array(priorities.map { .int($0.rawValue) }), "dates": .array(dates.map { .string($0.rawValue) }), "status": .string(status.rawValue),
+    ])
   }
 }

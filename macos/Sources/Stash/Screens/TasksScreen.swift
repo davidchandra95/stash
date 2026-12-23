@@ -9,32 +9,25 @@ struct TasksScreen: View {
 
   var body: some View {
     let list = app.taskList
-    let sections = app.library.sections(list, today: app.today)
+    let filter = app.filter(app.filterID)
+    let sections = filter.map { app.library.sections($0, today: app.today) } ?? app.library.sections(list, today: app.today)
     HStack(spacing: 0) {
       ScrollView {
         VStack(alignment: .leading, spacing: 0) {
-          PageTitle("Tasks")
-          ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-              ForEach(TaskList.allCases) { list in
-                let count = app.library.count(list, today: app.today)
-                Button {
-                  app.taskList = list
-                  app.selectedTaskID = nil
-                } label: {
-                  HStack(spacing: 6) {
-                    Text(list.label)
-                    if count > 0, app.preferences.showsCounts { Text("\(count)").monospacedDigit().opacity(0.65) }
-                  }
-                }
-                .buttonStyle(PillStyle(isOn: app.taskList == list))
-                .focusable(false)
-              }
-            }
+          HStack(spacing: 8) {
+            PageTitle("Tasks")
+            Spacer(minLength: 0)
+            if let filter { FilterButtons(app: app, filter: filter) }
           }
-          .scrollIndicators(.never)
-          .padding(.vertical, 18)
-          if list != .completed {
+          .frame(height: 39)
+          TaskTabs(app: app).padding(.vertical, 18)
+          if let filter {
+            Text(app.library.summary(of: filter)).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).padding(.bottom, 14)
+            if filter.status != .done {
+              // A changed filter starts new tasks differently.
+              AddTaskField(app, "Add a task to “\(filter.name)”", .init(filter, app)).id(filter).zIndex(1)
+            }
+          } else if list != .completed {
             AddTaskField(
               app, "Add a task, like “call the plumber 3pm”",
               .init(isToday: list == .today, priority: list == .high ? .high : .none)
@@ -46,14 +39,18 @@ struct TasksScreen: View {
             ForEach(sections) { section in
               SectionHeading(title: section.title, count: section.tasks.count).padding(.top, 28).padding(.bottom, 6)
               ForEach(section.tasks) { task in
-                TaskRow(app: app, task: task, showsDate: showsDate(list, section), isCompact: isNarrow, drag: section.order == .fixed ? nil : drag)
+                TaskRow(app: app, task: task, showsDate: filter != nil || showsDate(list, section), isCompact: isNarrow, drag: section.order == .fixed ? nil : drag)
                 Divider().overlay(Color.line)
               }
             }
           }
           .taskRows(drag, sections)
           .onGeometryChange(for: Bool.self) { $0.size.width < 480 } action: { isNarrow = $0 }
-          if !sections.contains(where: { $0.title != "Done" }) { empty(list) }
+          if let filter {
+            if sections.isEmpty { EmptyMessage(title: "No tasks match", message: "“\(filter.name)” updates by itself as tasks change.") }
+          } else if !sections.contains(where: { $0.title != "Done" }) {
+            empty(list)
+          }
         }
         .padding(.horizontal, 32)
         .padding(.top, 28)
@@ -80,6 +77,52 @@ struct TasksScreen: View {
     case .high: EmptyMessage(title: "Nothing urgent", message: "Type p1 in a task to put it here.")
     case .completed: EmptyMessage(title: "Nothing completed yet", message: "Tasks you finish are kept here.")
     }
+  }
+}
+
+/// The lists, and then the filters.
+private struct TaskTabs: View {
+  let app: AppModel
+  var body: some View {
+    ScrollViewReader { scroll in
+      ScrollView(.horizontal) {
+        HStack(spacing: 8) {
+          ForEach(TaskList.allCases) { list in
+            pill(list.label, app.library.count(list, today: app.today), isOn: open == nil && app.taskList == list) {
+              app.taskList = list
+              app.selectedTaskID = nil
+            }
+          }
+          Rectangle().fill(Color.line).frame(width: 1, height: 24).padding(.horizontal, 4)
+          ForEach(app.preferences.filters) { filter in
+            pill(filter.name, app.library.count(filter, today: app.today), symbol: "funnel", isOn: open == filter.id) { app.openFilter(filter.id) }
+              .contextMenu { FilterItems(app: app, filter: filter) }
+              .id(filter.id)
+          }
+          Button { app.newFilter() } label: { PillLabel("Filter", "plus") }.buttonStyle(PillStyle()).focusable(false)
+            .help("New filter").accessibilityLabel("New filter")
+        }
+      }
+      .scrollIndicators(.never)
+      .task(id: open) {
+        // A filter that was just made is out of reach until the row has grown.
+        try? await Task.sleep(for: .milliseconds(100))
+        // Centered, as a filter half in sight would otherwise stay so.
+        if !Task.isCancelled, let open { withAnimation { scroll.scrollTo(open, anchor: .center) } }
+      }
+    }
+  }
+  private var open: String? { app.filter(app.filterID)?.id }
+  private func pill(_ title: String, _ count: Int, symbol: String? = nil, isOn: Bool, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      HStack(spacing: 6) {
+        if let symbol { Icon(symbol, size: 15) }
+        Text(title).lineLimit(1)
+        if count > 0, app.preferences.showsCounts { Text("\(count)").monospacedDigit().opacity(0.65) }
+      }
+    }
+    .buttonStyle(PillStyle(isOn: isOn))
+    .focusable(false)
   }
 }
 

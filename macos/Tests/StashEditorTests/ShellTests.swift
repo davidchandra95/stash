@@ -1181,6 +1181,93 @@ struct ShellTests {
     try await time("settle after typing") { app.note!.settle() }
   }
 
+  // MARK: Filters
+
+  @Test func makesAndUsesAFilter() async throws {
+    app.show(.tasks)
+    app.newFilter()
+    try await settle(0.3)
+    #expect(window.firstResponder === (try field("Name, like")), "The name can be typed at once")
+    try await returnKey()
+    #expect(app.overlay == .filter, "It needs a name")
+    try await type("Soon")
+    try await returnKey()
+    try await settle()
+    let made = try #require(app.filter(app.filterID))
+    #expect(app.overlay == nil && made.name == "Soon" && app.preferences.filters.map(\.name) == ["Work", "Errands", "Soon"])
+
+    app.editFilter(made.id)
+    var changed = try #require(app.editedFilter)
+    (changed.projects, changed.tags, changed.priorities, changed.dates) = (["shop"], ["travel"], [.high], [.tomorrow])
+    app.save(changed)
+    try await settle(0.3)
+    #expect(app.filterID == made.id && app.filter(made.id) == changed)
+    // What is added there also lands there.
+    let line = try field("Add a task to")
+    window.makeFirstResponder(line)
+    try await type("Book seats")
+    try await returnKey()
+    let task = try #require(app.library.tasks.first { $0.title == "Book seats" })
+    #expect(changed.matches(task, today: app.today) && task.projectID == "shop" && task.tags == ["travel"] && task.priority == .high)
+    #expect(app.library.count(changed, today: app.today) == 1)
+
+    app.deleteFilter(made.id)
+    #expect(app.filterID == nil && app.taskList == .today && app.preferences.filters.count == 2)
+    app.undoToast()
+    #expect(app.filterID == made.id && app.preferences.filters.last == changed)
+    app.taskList = app.taskList
+    #expect(app.filterID == nil, "Any list leaves the filter")
+    app.duplicateFilter("work")
+    #expect(app.filter(app.filterID)?.name == "Work copy" && app.filter(app.filterID)?.projects == ["shop"])
+    app.reveal(task)
+    #expect(app.filterID == nil && app.selectedTaskID == task.id)
+  }
+
+  @Test func showsAllOfANewFilter() async throws {
+    func row(_ view: NSView) -> NSScrollView? {
+      if let scroll = view as? NSScrollView, (30...40).contains(scroll.frame.height), scroll.frame.width > 400 { return scroll }
+      return view.subviews.lazy.compactMap(row).first
+    }
+    app.show(.tasks)
+    try await settle(0.3)
+    let scroll = try #require(row(window.contentView!))
+    for _ in 0..<3 {
+      app.newFilter()
+      try await settle(0.3)
+      try await type("A longer name")
+      try await returnKey()
+      try await settle(0.8)
+      // Only the button for another one, and the space before it, may be out of sight.
+      let hidden = scroll.documentView!.frame.width - scroll.contentView.bounds.maxX
+      #expect(hidden < 92, "\(hidden) hidden")
+    }
+  }
+
+  /// Set `STASH_SNAPSHOTS` to a folder.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
+  func drawsFilters() async throws {
+    let folder = URL(filePath: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"]!)
+    let work = { (app: AppModel) in app.openFilter("work") }
+    let form = { (app: AppModel) in app.openFilter("work"); app.editFilter("work") }
+    let many = { (app: AppModel) in
+      for index in 0..<40 { app.library.add(Project(name: "Project number \(index)", tint: .blue)) }
+      app.show(.tasks)
+      app.newFilter()
+    }
+    for (name, dark, width, prepare) in [
+      ("filter", false, 1240.0, work), ("filter-dark", true, 1240, work), ("filter-form", false, 1240, form), ("filter-form-dark", true, 1240, form),
+      ("filter-many", false, 1240, many), ("narrow-filter", false, 720, { $0.openFilter("work"); $0.selectedTaskID = "task-1" }),
+    ] as [(String, Bool, Double, (AppModel) -> Void)] {
+      let app = AppModel.sample()
+      prepare(app)
+      let window = try await Self.window(app, NSSize(width: width, height: 760), dark: dark)
+      try await settle(0.5)
+      let view = window.contentView!, image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+      view.cacheDisplay(in: view.bounds, to: image)
+      try image.representation(using: .png, properties: [:])!.write(to: folder.appending(path: "\(name).png"))
+    }
+  }
+
   // MARK: Pictures
 
   /// Draws every screen to PNG files for a visual check. Set `STASH_SNAPSHOTS` to a folder.

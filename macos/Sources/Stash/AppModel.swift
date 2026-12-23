@@ -34,7 +34,7 @@ struct Toast: Identifiable {
 /// What the window shows, and the actions shared by its screens, menus and shortcuts.
 @MainActor @Observable
 final class AppModel {
-  enum Overlay { case quickAdd, search, project, habit, notebook, settings }
+  enum Overlay { case quickAdd, search, project, habit, notebook, filter, settings }
 
   let library: Library
   /// Nil for the sample, which isn't saved.
@@ -60,7 +60,16 @@ final class AppModel {
   var noteSort = NoteSort.edited
   var showsCovers = true
 
-  var taskList = TaskList.today { didSet { if taskList != oldValue { finishEdit() } } }
+  var taskList = TaskList.today {
+    didSet {
+      if taskList != oldValue || filterID != nil { finishEdit() }
+      filterID = nil
+    }
+  }
+  /// The filter that is open instead of a list.
+  private(set) var filterID: String?
+  /// The filter in the form, which may be a new one.
+  private(set) var editedFilter: TaskFilter?
   var selectedTaskID: String?
   /// The task being changed in its row.
   struct TaskEdit {
@@ -617,6 +626,47 @@ final class AppModel {
     if taskEdit?.id == id { taskEdit = nil }
     guard let task = library.deleteTask(id) else { return }
     say("Task deleted") { [library] in library.add(task) }
+  }
+
+  // MARK: Filters
+
+  func filter(_ id: String?) -> TaskFilter? { preferences.filters.first { $0.id == id } }
+  func openFilter(_ id: String) {
+    show(.tasks)
+    filterID = id
+  }
+  func newFilter() {
+    guard preferences.filters.count < TaskFilter.limit else { return say("You can save \(TaskFilter.limit) filters. Delete one to add another.") }
+    editedFilter = TaskFilter()
+    present(.filter)
+  }
+  func editFilter(_ id: String) {
+    editedFilter = filter(id)
+    if editedFilter != nil { present(.filter) }
+  }
+  func save(_ filter: TaskFilter) {
+    dismissOverlay()
+    if let index = preferences.filters.firstIndex(where: { $0.id == filter.id }) { return preferences.filters[index] = filter }
+    preferences.filters.append(filter)
+    openFilter(filter.id)
+  }
+  func duplicateFilter(_ id: String) {
+    guard var copy = filter(id), preferences.filters.count < TaskFilter.limit else { return NSSound.beep() }
+    (copy.id, copy.name) = (newID(), String("\(copy.name) copy".prefix(TaskFilter.maxName)))
+    save(copy)
+  }
+  func deleteFilter(_ id: String) {
+    guard let index = preferences.filters.firstIndex(where: { $0.id == id }) else { return }
+    let filter = preferences.filters.remove(at: index), wasOpen = filterID == id
+    if wasOpen {
+      taskList = .today
+      selectedTaskID = nil
+    }
+    say("Filter “\(filter.name)” deleted") { [weak self] in
+      guard let self, self.filter(id) == nil else { return }
+      preferences.filters.insert(filter, at: min(index, preferences.filters.count))
+      if wasOpen, area == .tasks { openFilter(id) }
+    }
   }
 
   // MARK: Overlays and messages

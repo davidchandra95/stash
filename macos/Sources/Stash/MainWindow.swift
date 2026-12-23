@@ -54,6 +54,8 @@ struct MainWindow: View {
                 if let project = app.editedProject { ProjectForm(app: app, project: project).padding(.top, window.size.height * 0.14) }
               case .habit:
                 if let habit = app.editedHabit { HabitForm(app: app, habit: habit).padding(.top, window.size.height * 0.16) }
+              case .filter:
+                if let filter = app.editedFilter { FilterForm(app: app, filter: filter).padding(.top, window.size.height * 0.1).padding(.bottom, 24) }
               case .notebook:
                 if let notebook = app.editedNotebook { NotebookForm(app: app, notebook: notebook).padding(.top, window.size.height * 0.18) }
               case .settings: SettingsPanel(app: app).frame(maxHeight: min(640, window.size.height * 0.86)).padding(.top, window.size.height * 0.07)

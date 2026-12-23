@@ -54,6 +54,9 @@ public struct Preferences: Equatable, Sendable {
   }
   public var calendar = Calendar()
 
+  /// The filters in Tasks, in the order they were made.
+  public var filters: [TaskFilter] = []
+
   public init() {}
 }
 

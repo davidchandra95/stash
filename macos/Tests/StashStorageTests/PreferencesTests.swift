@@ -19,6 +19,9 @@ final class PreferencesTests {
     (all.noteNotebookID, all.noteStatus, all.newTasks.priority, all.newTasks.length) = ("home", .active, .medium, 90)
     (all.reminders, all.remindersSeen) = (ReminderDefaults(timed: 15, allDay: nil), Date(timeIntervalSince1970: 1_798_000_000))
     (all.calendar.firstWeekday, all.calendar.hourHeight, all.calendar.showsDone) = (0, 72, false)
+    var filter = TaskFilter(id: "f1", name: "Work this week")
+    (filter.projects, filter.tags, filter.priorities, filter.dates, filter.status) = (["p1", TaskFilter.inbox], ["work"], [.high, .none], [.overdue, .next7], .all)
+    all.filters = [filter, TaskFilter(id: "f2", name: "Everything")]
     return all
   }()
 
@@ -48,6 +51,27 @@ final class PreferencesTests {
     var expected = current.object!
     expected["density"] = .string("compact")
     #expect(preferences.written(over: current) == .object(expected), "Only what was changed is written")
+  }
+
+  /// The same cases as in `src/projects/filters.test.ts`.
+  @Test func readsTheFiltersOfTheCurrentApp() throws {
+    let saved = #"""
+      {"taskFilters": [
+        {"id": "a", "name": "  Work  ", "projects": ["p1", "p1", 4], "tags": ["deep-work", ""], "priorities": [3, 9, 3], "dates": ["today", "someday"], "status": "nope"},
+        {"id": "a", "name": "Duplicate id"}, {"id": "b", "name": "   "}, {"id": "bad id!", "name": "Bad id"}, null, "text",
+        {"id": "c", "name": "Done", "status": "done"}
+      ]}
+      """#
+    let json = try JSONValue(data: Data(saved.utf8))
+    var work = TaskFilter(id: "a", name: "Work"), done = TaskFilter(id: "c", name: "Done")
+    (work.projects, work.tags, work.priorities, work.dates, done.status) = (["p1"], ["deep-work"], [.high], [.today], .done)
+    let preferences = Preferences(json)
+    #expect(preferences.filters == [work, done])
+    #expect(preferences.written(over: json) == json, "Reading changes nothing")
+    let written = work.json
+    #expect(written == (try JSONValue(data: Data(#"{"id":"a","name":"Work","projects":["p1"],"tags":["deep-work"],"priorities":[3],"dates":["today"],"status":"open"}"#.utf8))))
+    let many = JSONValue.object(["taskFilters": .array((0..<60).map { .object(["id": .string("f\($0)"), "name": .string("x")]) })])
+    #expect(Preferences(many).filters.count == 50 && Preferences(.object(["taskFilters": .object([:])])).filters.isEmpty)
   }
 
   /// Through the real library, which checks every value.
