@@ -1,5 +1,9 @@
 //! The shared storage as a C library: one call that takes and returns JSON. The records have the
 //! shape of the Tauri commands, so both apps rely on the same tested format. See include/stash.h.
+mod credentials;
+mod folders;
+#[cfg(target_os = "macos")]
+mod dictation;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 use stash_core::{
@@ -46,23 +50,61 @@ fn call(service: &Service, name: &str, input: &[u8]) -> Result<Value> {
         serde_json::to_value(value).map_err(|e| format!("Invalid reply: {e}"))
     }
     match name {
+        #[cfg(target_os = "macos")]
+        "dictation" => dictation::call(input),
         "library" => reply(service.access(|s| s.library())?),
+        "list_pdfs" => service.access(|s| {
+            Ok(json!({"documents": s.list_pdfs()?, "companions": s.list_pdf_companions()?}))
+        }),
+        "import_pdf" => {
+            #[derive(Deserialize)]
+            struct Import {
+                path: String,
+            }
+            let request: Import = read(input)?;
+            reply(service.import_pdf(Path::new(&request.path))?)
+        }
+        "pdf_path" => {
+            let Id { id } = read(input)?;
+            reply(service.access(|s| s.managed_pdf_path(&id))?)
+        }
+        "save_pdf_reading" => {
+            #[derive(Deserialize)]
+            struct Reading {
+                id: String,
+                reading: stash_core::pdf::ReadingState,
+            }
+            let Reading { id, reading } = read(input)?;
+            service.access(|s| s.save_pdf_reading(&id, &reading))?;
+            Ok(json!(true))
+        }
+        "ensure_pdf_companion" => {
+            let Id { id } = read(input)?;
+            reply(service.access(|s| s.ensure_pdf_companion(&id))?)
+        }
         "projects" => reply(service.access(|s| s.project_data())?),
         "habits" => reply(service.access(|s| s.habit_data())?),
         "activity" => reply(service.access(|s| s.note_activity())?),
         "checklists" => reply(service.access(|s| s.checklists())?),
-        "note" => {
-            let Id { id } = read(input)?;
-            let note = service.access(|s| s.note(&id, true))?;
-            if note.source.is_some() {
-                return Err(LINKED.into());
-            }
-            reply(note)
+        "write_note_asset" => {
+            #[derive(Deserialize)]
+            struct Asset { id: String, name: String, data: String }
+            let asset: Asset = read(input)?;
+            reply(service.access(|s| s.write_asset(&asset.id, &asset.name, &asset.data))?)
         }
+        "parse_markdown" => {
+            #[derive(Deserialize)]
+            struct Draft { markdown: String }
+            Ok(stash_core::linked_markdown::parse(&read::<Draft>(input)?.markdown)["content"].take())
+        }
+        "open_folders" => reply(service.access(|s| s.open_linked_library())?),
+        "scan_folder" | "link_folder" | "reselect_folder" | "create_child" | "refresh_folder"
+        | "convert_folder" | "resolve_file" => folders::command(service, name, read(input)?),
+        "note" => folders::note(service, &read::<Id>(input)?.id),
         "save_note" => {
             let mut input: SaveNote = read(input)?;
             service.access(|s| {
-                check_unlinked(s, &input)?;
+                check_markdown(s, &input)?;
                 // Without content only the note's details change, so its text stays too.
                 if input.content.is_none() {
                     input.text = s.note(&input.id, false)?.text;
@@ -72,7 +114,9 @@ fn call(service: &Service, name: &str, input: &[u8]) -> Result<Value> {
             let saved = service.save_note(&input)?;
             // The library reads the tags out of the note.
             let tags = service.access(|s| Ok(s.note(&input.id, false)?.tags))?;
-            Ok(json!({ "revision": saved.revision, "updated": saved.updated, "tags": tags }))
+            Ok(json!({ "revision": saved.revision, "updated": saved.updated, "tags": tags,
+                "source": saved.note.as_ref().and_then(|n| n.source.as_ref()),
+                "title": saved.note.as_ref().map(|n| &n.title) }))
         }
         "save_preferences" => {
             let input = read(input)?;
@@ -129,7 +173,10 @@ fn call(service: &Service, name: &str, input: &[u8]) -> Result<Value> {
             let input: DeviceToken = read(input)?;
             reply(service.configure_sync(&input.url, &input.token)?)
         }
-        "transfer_changes" => Ok(json!({ "protocol": service.transfer_changes()? })),
+        "transfer_changes" | "transfer_changes_automatically" => {
+            let automatic = name == "transfer_changes_automatically";
+            Ok(json!({ "protocol": service.transfer_changes(automatic)? }))
+        }
         "apply_changes" => {
             let input: Transferred = read(input)?;
             reply(service.apply_changes(input.protocol)?)
@@ -137,25 +184,26 @@ fn call(service: &Service, name: &str, input: &[u8]) -> Result<Value> {
         _ => Err(format!("Unknown storage call: {name}")),
     }
 }
-const LINKED: &str = "Notes in linked folders can't be opened or changed here yet.";
-/// Saving a linked note writes its file, which this app doesn't support yet.
-fn check_unlinked(store: &mut Store, input: &SaveNote) -> Result<()> {
+const LINKED: &str = "Editing a linked file requires Markdown.";
+/// Never send a rich document alone to the file writer.
+fn check_markdown(store: &mut Store, input: &SaveNote) -> Result<()> {
     let into_folder = store
         .notebooks()?
         .iter()
         .any(|b| b.root_id.is_some() && input.notebook_ids.contains(&b.id));
-    if into_folder || store.file_source(&input.id, false)?.is_some() {
+    let existing = store.file_source(&input.id, false)?.is_some();
+    if (into_folder || existing) && input.markdown.is_none() && (!existing || input.content.is_some()) {
         return Err(LINKED.into());
     }
     Ok(())
 }
 
 #[cfg(not(feature = "sync-test"))]
-fn credentials(_folder: &Path) -> Arc<dyn CredentialStore> {
+fn backing_store(_folder: &Path) -> Arc<dyn CredentialStore> {
     Arc::new(stash_core::credentials::SystemCredentials)
 }
 #[cfg(feature = "sync-test")]
-fn credentials(folder: &Path) -> Arc<dyn CredentialStore> {
+fn backing_store(folder: &Path) -> Arc<dyn CredentialStore> {
     struct TokenFile(std::path::PathBuf);
     impl CredentialStore for TokenFile {
         fn save(&self, _device: &str, token: &str) -> Result<()> {
@@ -164,8 +212,18 @@ fn credentials(folder: &Path) -> Arc<dyn CredentialStore> {
         fn load(&self, _device: &str) -> Result<String> {
             std::fs::read_to_string(&self.0).map_err(|e| e.to_string())
         }
+        fn load_silently(&self, device: &str) -> Result<String> {
+            if self.0.with_extension("needs-approval").exists() {
+                return Err("Approval required".into());
+            }
+            self.load(device)
+        }
     }
     Arc::new(TokenFile(folder.join("test-token")))
+}
+
+fn credentials(folder: &Path) -> Arc<dyn CredentialStore> {
+    Arc::new(credentials::Session::new(backing_store(folder)))
 }
 
 /// # Safety
@@ -203,6 +261,8 @@ pub unsafe extern "C" fn stash_call(
     .unwrap_or_else(|_| Err("Storage error: a call stopped unexpectedly.".into()));
     let reply = match result {
         Ok(value) => json!({ "ok": value }),
+        Err(error) if error == credentials::UNAVAILABLE => json!({ "error": error, "code": "keychain" }),
+        Err(error) if error == stash_core::sync::SIGNED_OUT => json!({ "error": error, "code": "signedOut" }),
         Err(error) => json!({ "error": error }),
     };
     let bytes = reply.to_string().into_bytes().into_boxed_slice();
@@ -275,7 +335,7 @@ mod tests {
         assert_eq!(call(&service, "backlinks", id).unwrap(), json!(["m"]));
     }
     #[test]
-    fn leaves_linked_folders_alone() {
+    fn linked_notes_require_markdown_for_body_changes() {
         let (dir, service) = service();
         let folder = dir.path().join("folder");
         std::fs::create_dir(&folder).unwrap();
@@ -285,7 +345,8 @@ mod tests {
             .unwrap();
         let (id, book) = (&library.notes[0].id, &library.notebooks[0].id);
         let open = json!({ "id": id }).to_string().into_bytes();
-        assert_eq!(call(&service, "note", &open).unwrap_err(), LINKED);
+        assert_eq!(call(&service, "note", &open).unwrap()["originals"][0], "Text
+");
         assert_eq!(call(&service, "save_note", &note(id, 1, "1", json!([]))).unwrap_err(), LINKED);
         assert_eq!(call(&service, "save_note", &note("new", 0, "2", json!([book]))).unwrap_err(), LINKED);
         assert_eq!(std::fs::read_to_string(folder.join("Plan.md")).unwrap(), "Text\n");

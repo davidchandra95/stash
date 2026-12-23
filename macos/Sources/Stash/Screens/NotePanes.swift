@@ -52,7 +52,7 @@ struct InfoPane: View {
         }
       }
       section("Details") {
-        hint(words == 0 ? "No words yet" : "\(words.formatted()) \(words == 1 ? "word" : "words"), about \(max(1, Int((Double(words) / 200).rounded()))) min to read").monospacedDigit()
+        hint(words == 0 ? "No words yet" : "\(words.formatted()) \(words == 1 ? "word" : "words"), about \(max(1, Int((Double(words) / 225).rounded()))) min to read").monospacedDigit()
         if app.storage != nil {
           Button("Version history") { app.notePane = .history }.buttonStyle(BlockButtonStyle()).focusable(false).padding(.top, 12)
         }
@@ -168,7 +168,7 @@ struct HistoryPane: View {
   }
 }
 extension View {
-  fileprivate func inScroll(height: CGFloat) -> some View { ScrollView { self }.frame(height: height) }
+  fileprivate func inScroll(height: CGFloat) -> some View { StashScrollView { self }.frame(height: height) }
 }
 
 /// A second note, to read or write next to the first.
@@ -200,7 +200,7 @@ private struct PaneFrame<Content: View>: View {
   let close: () -> Void
   @ViewBuilder let content: Content
   var body: some View {
-    ScrollView {
+    StashScrollView {
       VStack(alignment: .leading, spacing: 0) { content }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 18).padding(.bottom, 28)

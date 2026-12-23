@@ -4,21 +4,23 @@ import StashDocument
 
 /// The native writing surface for one note, with its title on top.
 public final class NoteTextView: BlockTextView {
+  public internal(set) var isSelectingText = false
   /// Called after every change, for toolbar state and saving.
   public var onUpdate: (() -> Void)?
   public var onError: ((String) -> Void)?
   public var onTitleChange: ((String) -> Void)?
 
   /// Follows a link: to a note or task, or an address.
-  public enum Link: Equatable { case note(String), task(String), tag(String), address(URL) }
+  public enum Link: Equatable { case note(String), task(String), tag(String), address(URL), pdf(String) }
   public var onOpen: ((_ link: Link, _ inNewTab: Bool) -> Void)?
   /// Called when the cursor comes into the note or one of its tables.
   public var onFocus: (() -> Void)?
   /// Gets a key's command first, for a list that floats over the text. Returns whether it used it.
-  public var onWidthChange: (() -> Void)?
   public var onKey: ((Selector) -> Bool)?
   /// What a note is called now. Nil when there is no such note.
   public var noteTitle: ((String) -> String?)? { didSet { renameReferences() } }
+  public var taskAppearance: ((String) -> TaskAppearance?)? { didSet { renameReferences() } }
+  public var toggleTask: ((String) -> Void)?
   public var taskTitle: ((String) -> String?)? { didSet { renameReferences() } }
   var referenceTitle: ReferenceTitle {
     { [weak self] node in
@@ -27,6 +29,10 @@ public final class NoteTextView: BlockTextView {
     }
   }
 
+  public internal(set) var folds = HeadingFolds()
+  public var onFoldsChanged: (() -> Void)?
+  var hoveredHeading: Int?
+  var foldButtons: [Int: FoldButton] = [:]
   private var opened: Set<Int> = []
   override var openedSections: Set<Int> { opened }
 
@@ -37,8 +43,23 @@ public final class NoteTextView: BlockTextView {
   private var query = ""
   private var searching: Task<Void, Never>?
   private var followsCursor = true
+  /// The floating controls cover part of the scroll view, even when faded.
+  public var toolbarInset: CGFloat = 0
+  public var writingRect: NSRect {
+    var page = visibleRect
+    page.size.height = max(0, page.height - toolbarInset)
+    return page
+  }
 
   public let titleField = TitleField()
+  public var metadata: NSView? {
+    didSet {
+      oldValue?.removeFromSuperview()
+      if let metadata { addSubview(metadata) }
+      updateInsets()
+    }
+  }
+  private var titleBottom: CGFloat { titleField.frame.maxY + (metadata == nil ? 12 : 48) }
   private var topInset: CGFloat = 0
   /// Room below the last line: to click in, and for it to get to the middle of a typewriter.
   private var bottomInset: CGFloat { Look.current.isTypewriter ? 600 : 220 }
@@ -70,8 +91,18 @@ public final class NoteTextView: BlockTextView {
 
   private func noteChanged(_ edits: [Transaction]) {
     let changed = projection.container !== editor.state.doc
-    if changed { follow(edits) }
-    if changed { show(editor.state.doc) }
+    if changed {
+      hoveredHeading = nil
+      follow(edits)
+      if !folds.ranges.isEmpty {
+        folds.follow(edits, in: editor.state.doc)
+        if folds.reveal(editor.state.selection.head) || folds.ranges.isEmpty { onFoldsChanged?() }
+      }
+      show(editor.state.doc)
+    } else if folds.reveal(editor.state.selection.head) {
+      show(editor.state.doc)
+      onFoldsChanged?()
+    }
     showSelection()
     if changed, followsCursor { showCursor() }
   }
@@ -100,10 +131,22 @@ public final class NoteTextView: BlockTextView {
   private func showCursor() {
     let view = active
     view.scrollRangeToVisible(view.selectedRange())
-    guard Look.current.isTypewriter, window?.firstResponder === view, let clip = enclosingScrollView?.contentView, let line = view.cursorLine else { return }
+    guard Look.current.isTypewriter, window?.firstResponder === view else { return keepCaretAboveToolbar() }
+    guard let clip = enclosingScrollView?.contentView, let line = view.cursorLine else { return }
     let y = convert(line, from: view).midY - clip.bounds.height / 2
     scroll(NSPoint(x: clip.bounds.minX, y: max(0, y.rounded())))
   }
+
+  /// Leave a little space below the line. Keep ordinary scrolling independent of the caret.
+  func keepCaretAboveToolbar() {
+    guard toolbarInset > 0, editor.state.selection.isEmpty, window?.firstResponder === active,
+      let line = active.cursorLine else { return }
+    let page = writingRect
+    guard page.height > line.height else { return }
+    let overflow = convert(line, from: active).maxY + 12 - page.maxY
+    if overflow > 0 { scroll(NSPoint(x: page.minX, y: ceil(page.minY + overflow))) }
+  }
+
   /// Changes the selection without showing it yet.
   func select(_ selection: Selection) {
     guard selection != editor.state.selection else { return }
@@ -145,6 +188,7 @@ public final class NoteTextView: BlockTextView {
   override func placeSubviews() {
     super.placeSubviews()
     placeImageFrame()
+    placeFoldButtons()
   }
   private func placeImageFrame() {
     let selection = editor.state.selection, view = active
@@ -224,6 +268,7 @@ public final class NoteTextView: BlockTextView {
 
   /// Scrolls to a place in the note. Closed sections around it are shown until their arrow is clicked.
   public func reveal(_ position: Int, atTop: Bool = false) {
+    if folds.reveal(position) { onFoldsChanged?() }
     let place = editor.state.doc.resolve(position)
     var isInTable = false, hidden: [Int] = []
     for depth in stride(from: 1, through: place.depth, by: 1) {
@@ -273,6 +318,7 @@ public final class NoteTextView: BlockTextView {
   func open(_ link: String) {
     if let id = Node.note(inLink: link) { onOpen?(.note(id), true) }
     else if let id = Node.task(inLink: link) { onOpen?(.task(id), false) }
+    else if link.lowercased().hasPrefix("upnote2://pdf") { onOpen?(.pdf(link), false) }
     else if let url = URL(string: link), ["http", "https", "mailto"].contains(url.scheme?.lowercased()) { onOpen?(.address(url), false) }
   }
   /// Replaces what was typed to find a note with a link to it.
@@ -304,8 +350,8 @@ public final class NoteTextView: BlockTextView {
     let widthChanged = size.width != frame.width
     super.setFrameSize(size)
     if widthChanged {
+      onBlockHover?(nil)
       updateInsets()
-      onWidthChange?()
     }
   }
   private var sideInset: CGFloat { max(40, ((bounds.width - Theme.writingWidth) / 2).rounded(.down)) }
@@ -314,17 +360,60 @@ public final class NoteTextView: BlockTextView {
     let height = titleField.height(for: width)
     // The field pads its text by two points, so shift it to line up with the note.
     titleField.frame = NSRect(x: sideInset - 2, y: 36, width: width + 4, height: height)
-    if topInset != titleField.frame.maxY + 12 { updateInsets() }
+    metadata?.frame = NSRect(x: sideInset, y: titleField.frame.maxY + 3, width: width, height: 26)
+    if topInset != titleBottom { updateInsets() }
   }
   private func updateInsets() {
     let side = sideInset
     titleField.frame.size.width = max(1, bounds.width - 2 * side) + 4
-    topInset = 36 + titleField.height(for: max(1, bounds.width - 2 * side)) + 12
+    topInset = 36 + titleField.height(for: max(1, bounds.width - 2 * side)) + (metadata == nil ? 12 : 48)
     let inset = NSSize(width: side, height: (topInset + bottomInset) / 2)
     if textContainerInset != inset { textContainerInset = inset }
     layoutTitle()
   }
   public override var textContainerOrigin: NSPoint { NSPoint(x: textContainerInset.width, y: topInset) }
+
+  // MARK: Block handle
+
+  public var onBlockHover: ((CGPoint?) -> Void)?
+  private var blockTracking: NSTrackingArea?
+
+  public override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    if let blockTracking { removeTrackingArea(blockTracking) }
+    let area = NSTrackingArea(rect: .zero, options: [.inVisibleRect, .mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow],
+      owner: self, userInfo: nil)
+    addTrackingArea(area)
+    blockTracking = area
+  }
+  public override func mouseMoved(with event: NSEvent) {
+    super.mouseMoved(with: event)
+    onBlockHover?(convert(event.locationInWindow, from: nil))
+  }
+  public override func mouseExited(with event: NSEvent) {
+    super.mouseExited(with: event)
+    if event.trackingArea === blockTracking { onBlockHover?(nil) }
+  }
+
+  public func writingBlock(at point: CGPoint) -> (block: WritingBlock, frame: NSRect, codeTop: CGFloat?)? {
+    let origin = textContainerOrigin
+    guard point.y >= origin.y, let layout = textLayoutManager,
+      let fragment = layout.textLayoutFragment(for: CGPoint(x: 1, y: point.y - origin.y)),
+      fragment.layoutFragmentFrame.maxY >= point.y - origin.y else { return nil }
+    let offset = layout.offset(from: layout.documentRange.location, to: fragment.rangeInElement.location)
+    guard offset < projection.textLength,
+      let block = WritingBlock(editor.state.doc, at: docPosition(offset)) else { return nil }
+    let first = projection.blocks[projection.index(atDoc: block.position + (block.isItem ? 2 : 1))]
+    let last = projection.blocks[projection.index(atDoc: block.end - 1)]
+    guard let start = line(at: first.textStart), let end = line(at: last.textStart + last.length) else { return nil }
+    var codeTop: CGFloat?
+    if block.node.type.name == "codeBlock", let location = layout.location(layout.documentRange.location, offsetBy: first.textStart),
+      let top = layout.textLayoutFragment(for: location)?.layoutFragmentFrame.minY {
+      codeTop = origin.y + top + first.style.spacingBefore
+    }
+    let frame = NSRect(x: origin.x, y: start.minY, width: bounds.width - 2 * origin.x, height: end.maxY - start.minY)
+    return (block, frame, codeTop)
+  }
 
   // MARK: Keys
 

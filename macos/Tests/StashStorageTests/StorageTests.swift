@@ -37,7 +37,203 @@ final class StorageTests {
       "content": .array(texts.map { .object(["type": .string("paragraph"), "content": .array([.object(["type": .string("text"), "text": .string($0)])])]) }),
     ]))
   }
+  @Test func linkedMarkdownPreservesOtherBlocksAndDetectsConflicts() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let path = root.appending(path: "Plan.md")
+    let prefix = "\u{feff}---\r\na: b\r\n---\r\n\r\n##   Title  \r\n\r\n"
+    let suffix = "\r\n\r\n* [x] **Done**\r\n* [/] Doing\r\n\r\n<div>Hello</div>\r\n"
+    let original = prefix + "body" + suffix
+    try Data(original.utf8).write(to: path)
+    try await reopened { library, storage in
+      let scan = try await storage.scanFolder(root)
+      #expect(scan.files == 1)
+      try await storage.linkFolder(scan, named: "Work")
+      let note = try #require(library.notes.first)
+      #expect(note.isLinked && note.linkedPath == "Plan.md")
+      try await storage.load(note.id)
+      let doc = try #require(library.note(note.id)?.content)
+      try doc.check()
+      #expect(doc.child(1).type.name == "heading")
+      #expect(doc.child(3).type.name == "mixedList")
+      library.updateNote(note.id) { $0.isPinned = true }
+      #expect(await storage.save(), "\(storage.problem ?? "")")
+      #expect(try Data(contentsOf: path) == Data(original.utf8))
+      let editor = try NoteEditor(doc)
+      let end = doc.child(0).nodeSize + doc.child(1).nodeSize + 5
+      #expect(try editor.type(" changed", replacing: end, end))
+      library.updateNote(note.id) { $0.content = editor.state.doc }
+      #expect(await storage.save(), "\(storage.problem ?? "")")
+      #expect(try Data(contentsOf: path) == Data((prefix + "body changed" + suffix).utf8))
+      try Data("external".utf8).write(to: path)
+      let local = try document("local")
+      library.updateNote(note.id) { $0.content = local }
+      #expect(await storage.save() == false)
+      #expect(storage.conflictTitle == "Plan")
+      #expect(try String(contentsOf: path, encoding: .utf8) == "external")
+      try await storage.keepBoth()
+      #expect(library.notes.contains { !$0.isLinked && $0.content?.textContent == "local" })
+      #expect(library.note(note.id)?.content?.textContent == "external")
+      #expect(storage.conflictTitle == nil)
+    }
+    try await reopened { library, storage in
+      #expect(storage.roots.count == 1)
+      #expect(library.notes.count == 2)
+      #expect(storage.conflictTitle == nil)
+    }
+  }
+
+  @Test func linkedPastedImagesUseTheAssetFolder() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let path = root.appending(path: "Pics.md")
+    try Data("Pictures".utf8).write(to: path)
+    try await reopened { library, storage in
+      try await storage.linkFolder(storage.scanFolder(root), named: "Pictures")
+      let note = try #require(library.notes.first)
+      try await storage.load(note.id)
+      let editor = try NoteEditor(#require(library.note(note.id)?.content))
+      #expect(try editor.perform { try $0.insertImages([("data:image/png;base64,AQID", "test.png")]) })
+      library.updateNote(note.id) { $0.content = editor.state.doc }
+      #expect(await storage.save(), "\(storage.problem ?? "")")
+      let text = try String(contentsOf: path, encoding: .utf8)
+      #expect(text.contains("](assets/") && !text.contains("base64"))
+      let files = try FileManager.default.contentsOfDirectory(at: root.appending(path: "assets"), includingPropertiesForKeys: nil)
+      let image = try #require(files.first)
+      #expect(try Data(contentsOf: image) == Data([1, 2, 3]))
+    }
+  }
+
+  @Test func linkedConflictSurvivesRestart() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let path = root.appending(path: "Shared.md")
+    try Data("Original".utf8).write(to: path)
+    do {
+      let (library, storage) = try await open()
+      try await storage.linkFolder(storage.scanFolder(root), named: "Work")
+      let note = try #require(library.notes.first)
+      try await storage.load(note.id)
+      try Data("External".utf8).write(to: path)
+      let local = try document("Unsent changes")
+      library.updateNote(note.id) { $0.content = local }
+      #expect(await storage.save() == false)
+    }
+    try await reopened { library, storage in
+      #expect(storage.conflictTitle == "Shared")
+      try await storage.keepBoth()
+      #expect(library.notes.count == 2)
+      #expect(library.notes.contains { !$0.isLinked && $0.content?.textContent == "Unsent changes" })
+      #expect(try String(contentsOf: path, encoding: .utf8) == "External")
+    }
+  }
+
+  @Test func linkedReferencesAndImagesSurviveEditsAndConversion() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let path = root.appending(path: "Home.md")
+    try Data("Hi [there](Plan.md) ![picture](photo.png)\n".utf8).write(to: path)
+    try Data("Plan".utf8).write(to: root.appending(path: "Plan.md"))
+    try Data([1, 2, 3]).write(to: root.appending(path: "photo.png"))
+    try await reopened { library, storage in
+      try await storage.linkFolder(storage.scanFolder(root), named: "Pages")
+      let book = try #require(library.notebooks.first)
+      let note = try #require(library.notes.first { $0.title == "Home" })
+      let target = try #require(library.notes.first { $0.title == "Plan" })
+      try await storage.load(note.id)
+      let doc = try #require(library.note(note.id)?.content)
+      try doc.check()
+      #expect(doc.linkedNotes.contains(target.id))
+      #expect(doc.child(0).content.children.last?.attrs["src"]?.string == "data:image/png;base64,AQID")
+      let editor = try NoteEditor(doc)
+      #expect(try editor.type("Oh ", replacing: 1, 1))
+      library.updateNote(note.id) { $0.content = editor.state.doc }
+      #expect(await storage.save(), "\(storage.problem ?? "")")
+      #expect(try String(contentsOf: path, encoding: .utf8) == "Oh Hi [there](Plan.md) ![picture](photo.png)\n")
+      library.updateNote(target.id) { $0.title = "Roadmap" }
+      #expect(await storage.save(), "\(storage.problem ?? "")")
+      #expect(try String(contentsOf: path, encoding: .utf8).contains("Roadmap.md"))
+      try await storage.convertFolder(book.id)
+      let converted = try #require(library.note(note.id)?.content)
+      #expect(converted.linkedNotes.contains(target.id))
+      #expect(converted.child(0).content.children.last?.attrs["src"]?.string == "data:image/png;base64,AQID")
+    }
+  }
+
+  @Test func linkedFolderLifecycle() async throws {
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try await reopened { library, storage in
+      try await storage.linkFolder(storage.scanFolder(root), named: "Work")
+      let book = try #require(library.notebooks.first)
+      let rootID = try #require(book.rootID)
+      try await storage.createChild(book.id, named: "Ideas")
+      let child = try #require(library.notebooks.first { $0.parentID == book.id })
+      let note = library.addNote(titled: "Start", in: book.id)
+      let doc = try document("Hello")
+      library.updateNote(note.id) { $0.content = doc }
+      #expect(await storage.save(), "\(storage.problem ?? "")")
+      #expect(try String(contentsOf: root.appending(path: "Start.md"), encoding: .utf8) == "Hello\n")
+      library.updateNote(note.id) { $0.title = "Finish"; $0.notebookIDs = [child.id] }
+      #expect(await storage.save(), "\(storage.problem ?? "")")
+      let path = root.appending(path: "Ideas/Finish.md")
+      #expect(FileManager.default.fileExists(atPath: path.path))
+      library.updateNote(note.id) { $0.isTrashed = true }
+      #expect(await storage.save(), "\(storage.problem ?? "")")
+      #expect(!FileManager.default.fileExists(atPath: path.path))
+      library.updateNote(note.id) { $0.isTrashed = false }
+      #expect(await storage.save(), "\(storage.problem ?? "")")
+      try Data("Outside\n".utf8).write(to: path)
+      try await storage.refreshFolder(rootID)
+      #expect(library.note(note.id)?.content?.textContent == "Outside")
+      try await storage.convertFolder(book.id)
+      #expect(storage.roots.isEmpty)
+      #expect(library.note(note.id)?.isLinked == false)
+      #expect(try String(contentsOf: path, encoding: .utf8) == "Outside\n")
+    }
+  }
+
   private let day = Day("2026-12-23")!
+
+  @Test func readsSpeechModelsWithoutStartingTheMicrophone() async throws {
+    let (_, storage) = try await open()
+    let models = try await storage.speechModels()
+    #expect(Set(models.map(\.id)) == ["base", "small"])
+    #expect(models.allSatisfy { $0.bytes > 0 })
+    await #expect(throws: StorageError.self) {
+      try await storage.startSpeech("invalid", model: "unknown", language: "auto", download: false)
+    }
+  }
+
+  @Test func editorCommandsSurviveOpeningTheLibraryAgain() async throws {
+    let editor = try NoteEditor(document("Buy tickets", "Travel details"))
+    let task = TaskItem(title: "Buy tickets")
+    editor.select(1, 12)
+    #expect(try editor.perform { try $0.makeTaskReferences([task.id]) })
+    editor.select(4, editor.state.doc.content.size - 1)
+    #expect(try editor.perform { try $0.setColor("#216f9c", highlight: false) })
+    #expect(try editor.perform { try $0.insertSection(wrapping: true) })
+    let expected = editor.state.doc
+    try expected.check()
+    var noteID = ""
+    try await reopened { library, _ in
+      let note = library.addNote(titled: "Weekend", in: nil)
+      noteID = note.id
+      library.add(task)
+      library.updateNote(note.id) { $0.content = expected }
+    }
+    try await reopened { library, storage in
+      try await storage.load(noteID)
+      #expect(library.note(noteID)?.content == expected)
+      #expect(library.task(task.id)?.title == "Buy tickets")
+      #expect(try await storage.taskMentions(task.id) == [noteID])
+    }
+  }
 
   @Test func keepsEverything() async throws {
     let content = try document("Pack the tent", "And a #trip list")
@@ -116,6 +312,69 @@ final class StorageTests {
     try await reopened { library, storage in
       try await storage.load(note.id)
       #expect(library.note(note.id)?.title == "Draft" && library.note(note.id)?.content == typed)
+    }
+  }
+
+  @Test func pdfAndCompanionSurviveRestartAndRepair() async throws {
+    let fixture = URL(filePath: #filePath).appending(path: "../../../../tests/pdf/fixtures/text.pdf").standardizedFileURL
+    let reading = PDFReading(page: 3, x: 0.12, y: 0.42, zoom: .scale(1.75))
+    var id = "", companion = ""
+    try await reopened { library, storage in
+      let item = try await storage.importPDF(fixture)
+      id = item.id
+      #expect(library.notes.isEmpty)
+      storage.rememberPDF(id, reading: PDFReading(page: 2, zoom: .height))
+      storage.rememberPDF(id, reading: reading)
+      companion = try await storage.ensureCompanion(for: id)
+      let note = try #require(library.note(companion))
+      #expect(note.title == "text - Notes" && note.content?.plainText.contains("text.pdf") == true)
+      library.updateNote(companion) { $0.title = "My own title" }
+    }
+    try await reopened { library, storage in
+      let shelf = try await storage.listPDFs()
+      #expect(shelf.companions[id] == companion && shelf.documents.first?.reading == reading)
+      #expect(try await storage.ensureCompanion(for: id) == companion)
+      #expect(library.note(companion)?.title == "My own title" && library.notes.count == 1)
+      library.updateNote(companion) { $0.isTrashed = true }
+      let url = try await storage.pdfURL(id)
+      #expect(url.lastPathComponent == "\(id).pdf" && url != fixture)
+      try FileManager.default.removeItem(at: url)
+    }
+    try await reopened { library, storage in
+      #expect(try await storage.listPDFs().documents.first?.unavailable == true)
+      let repaired = try await storage.importPDF(fixture)
+      #expect(repaired.id == id && repaired.reading == reading)
+      #expect(try await storage.ensureCompanion(for: id) == companion)
+      #expect(library.note(companion)?.isTrashed == true && library.notes.count == 1)
+    }
+  }
+
+  @Test func keepsWorkSeparateFromTheDeadline() async throws {
+    let days = day.following(7)
+    var planned = TaskItem(title: "Draft article")
+    planned.due = days[6]
+    planned.place(.time(day, minute: 900), fromTray: true)
+    planned.place(.length(90))
+    var trip = TaskItem(title: "Visit")
+    trip.place(.allDay(day), fromTray: true)
+    try await reopened { library, _ in
+      library.add(planned)
+      library.add(trip)
+    }
+    try await reopened { library, _ in
+      #expect(library.task(planned.id)?.work == planned.work)
+      #expect(library.task(trip.id)?.work == trip.work && library.task(trip.id)?.due == day)
+      library.updateTask(planned.id) { $0.place(.time(days[1], minute: 720)) }
+    }
+    try await reopened { library, _ in
+      let task = try #require(library.task(planned.id))
+      #expect(task.due == days[6] && task.work?.first == days[1])
+      let block = try #require(CalendarLayout.blocks([task], on: days[1]).first)
+      #expect(block.start == 720 && block.end == 810)
+      library.updateTask(task.id) { $0.work = nil }
+    }
+    try await reopened { library, _ in
+      #expect(library.task(planned.id)?.due == days[6] && library.task(planned.id)?.work == nil)
     }
   }
 

@@ -10,6 +10,7 @@ struct MenuChoice {
   var enabled = true
   var destructive = false
   var children: (() -> [MenuChoice])?
+  var notebooks: (() -> NotebookOptions)?
   var action: () -> Void = {}
 
   init(_ title: String, _ icon: String, tint: Color = .ink, selected: Bool = false,
@@ -39,6 +40,8 @@ struct NativeChoices: View {
       let item = items[index]
       if item.isDivider {
         Divider()
+      } else if let options = item.notebooks {
+        Button(item.title + "…", icon: item.icon) { options().showFromContextMenu() }
       } else if let children = item.children {
         Menu { NativeChoices(items: children()) } label: { MenuLabel(title: item.title, icon: item.icon) }
       } else if item.selected {
@@ -100,6 +103,7 @@ struct DropdownList: View {
   let width: CGFloat
   let close: () -> Void
   @State private var navigation = DropdownNavigation()
+  @State private var notebooks: NotebookOptions?
   @State private var highlight: Int?
   @FocusState private var focused: Bool
 
@@ -110,7 +114,10 @@ struct DropdownList: View {
 
   private func choose(_ item: MenuChoice, at index: Int) {
     guard item.enabled else { return }
-    if navigation.navigate(item, at: index) {
+    if let options = item.notebooks {
+      notebooks = options()
+      highlight = nil
+    } else if navigation.navigate(item, at: index) {
       highlight = nil
     } else {
       close()
@@ -119,10 +126,18 @@ struct DropdownList: View {
   }
 
   var body: some View {
+    if let notebooks {
+      NotebookPicker(options: notebooks, back: { self.notebooks = nil }, close: close)
+    } else {
+      menu
+    }
+  }
+
+  @ViewBuilder private var menu: some View {
     let choices = navigation.rows(items)
     let height = choices.reduce(CGFloat.zero) { $0 + ($1.isDivider ? 9 : Self.rowHeight) }
     ScrollViewReader { proxy in
-      ScrollView {
+      StashScrollView(rowInset: 5) {
         LazyVStack(spacing: 0) {
           ForEach(choices.indices, id: \.self) { index in
             let item = choices[index]
@@ -136,7 +151,7 @@ struct DropdownList: View {
                     .foregroundStyle(item.destructive ? Color.late : .ink)
                   Spacer(minLength: 0)
                   if item.selected { Icon("check", size: 16).foregroundStyle(Color.accent) }
-                  if item.children != nil { Icon("chevron-right", size: 15).foregroundStyle(Color.secondaryInk) }
+                  if item.children != nil || item.notebooks != nil { Icon("chevron-right", size: 15).foregroundStyle(Color.secondaryInk) }
                 }
                 .font(.system(size: 14, weight: .medium))
                 .padding(.horizontal, 9).frame(height: Self.rowHeight).contentShape(.rect)
@@ -156,7 +171,7 @@ struct DropdownList: View {
       }
       .onChange(of: highlight) { if let highlight { proxy.scrollTo(highlight) } }
     }
-    .padding(5).frame(width: width)
+    .padding(.vertical, 5).frame(width: width)
     .background(Color.raised, in: .rect(cornerRadius: 12))
     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.raisedLine, lineWidth: 1).allowsHitTesting(false))
     .focusable().focusEffectDisabled().focused($focused).onAppear { focused = true }
@@ -173,7 +188,7 @@ struct DropdownList: View {
         highlight = available[(start + (down ? 1 : -1) + available.count) % available.count]
       default:
         guard let index = highlight, choices.indices.contains(index) else { return .ignored }
-        if key.key != .rightArrow || choices[index].children != nil { choose(choices[index], at: index) }
+        if key.key != .rightArrow || choices[index].children != nil || choices[index].notebooks != nil { choose(choices[index], at: index) }
       }
       return .handled
     }
@@ -226,14 +241,6 @@ extension MenuChoice {
   static func statuses(_ current: NoteStatus?, none: String, choose: @escaping (NoteStatus?) -> Void) -> [Self] {
     [Self(none, "circle", selected: current == nil) { choose(nil) }] + NoteStatus.allCases.map { status in
       Self(status.label, status.menuIcon, selected: current == status) { choose(status) }
-    }
-  }
-
-  @MainActor static func notebooks(_ library: Library, _ current: String?, none: String, choose: @escaping (String?) -> Void) -> [Self] {
-    [Self(none, "minus", selected: current == nil) { choose(nil) }] + library.notebooksInOrder.map { entry in
-      let book = entry.notebook
-      return Self(String(repeating: "    ", count: entry.depth) + book.name, "notebook",
-                  tint: book.tint.waves[0], selected: book.id == current) { choose(book.id) }
     }
   }
 

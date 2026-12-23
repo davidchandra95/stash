@@ -516,7 +516,7 @@ struct TagPicker: View {
       }
       .padding(.horizontal, 10).padding(.vertical, 6)
       .background(Color.raisedFill, in: .rect(cornerRadius: 9))
-      ScrollView {
+      StashScrollView {
         VStack(spacing: 0) {
           ForEach(Array(choices.enumerated()), id: \.element) { index, tag in
             let isOn = tags.contains(tag)

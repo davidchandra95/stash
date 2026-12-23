@@ -25,6 +25,8 @@ public struct Preferences: Equatable, Sendable {
   public var writingWidth = WritingWidth.normal
   public var lineSpacing = LineSpacing.normal
   public var usesMarkdownShortcuts = true
+  /// Absent means default. An empty binding explicitly disables a shortcut.
+  public var shortcuts: [String: String] = [:]
   public var checksSpelling = true
   public var alwaysShowsToolbar = false
   public var isTypewriter = false
@@ -51,6 +53,9 @@ public struct Preferences: Equatable, Sendable {
     /// In points.
     public var hourHeight = 54
     public var showsDone = true
+    public var view = CalendarView.week
+    public var dayCount = 5
+    public var weekCount = 2
     public init() {}
   }
   public var calendar = Calendar()

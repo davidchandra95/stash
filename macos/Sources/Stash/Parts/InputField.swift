@@ -3,7 +3,7 @@ import StashEditor
 import SwiftUI
 
 /// Keys a field can hand to its owner before using them itself.
-enum FieldKey { case up, down, submit, escape, tab, deleteBackward, deleteForward }
+enum FieldKey { case up, down, left, right, submit, escape, tab, deleteBackward, deleteForward }
 
 /// One line of text that can mark the words it understood. Used wherever a task or search is typed.
 struct InputField: NSViewRepresentable {
@@ -212,6 +212,7 @@ final class LineView: NSTextView {
 
   override func doCommand(by selector: Selector) {
     let keys: [Selector: FieldKey] = [
+      #selector(moveLeft(_:)): .left, #selector(moveRight(_:)): .right,
       #selector(moveUp(_:)): .up, #selector(moveDown(_:)): .down, #selector(insertNewline(_:)): .submit,
       #selector(cancelOperation(_:)): .escape, #selector(insertTab(_:)): .tab,
       #selector(deleteBackward(_:)): .deleteBackward, #selector(deleteForward(_:)): .deleteForward,

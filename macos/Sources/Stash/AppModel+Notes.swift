@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import StashDocument
 import StashEditor
 import StashModel
@@ -13,6 +14,23 @@ extension AppModel {
 
   func connectLinks(_ open: OpenNote) {
     let id = open.id
+    open.writingApp = self
+    let metadata = NSHostingView(rootView: NoteMetadata(note: open))
+    metadata.sizingOptions = []
+    open.view.metadata = metadata
+    open.view.taskAppearance = { [weak self] id in
+      guard let task = self?.library.task(id) else { return nil }
+      var detail: [String] = []
+      if task.due != nil { detail.append(task.when()) }
+      if task.repeats != nil { detail.append("Repeats") }
+      if !task.steps.isEmpty { detail.append("\(task.steps.filter(\.isDone).count)/\(task.steps.count)") }
+      if task.priority != .none { detail.append(task.priority.label) }
+      detail += task.tags.map { "#" + $0 }
+      return TaskAppearance(done: task.isDone, doing: task.isStarted, detail: detail.joined(separator: " · "))
+    }
+    open.view.toggleTask = { [weak self] id in
+      if let task = self?.library.task(id) { self?.toggle(task) }
+    }
     open.view.taskTitle = { [weak self] in self?.library.task($0)?.title }
     open.view.noteTitle = { [weak self] in self?.library.note($0)?.displayTitle }
     open.view.onOpen = { [weak self] link, inNewTab in self?.follow(link, from: id, inNewTab: inNewTab) }
@@ -28,6 +46,7 @@ extension AppModel {
   }
   func follow(_ link: NoteTextView.Link, from source: String, inNewTab: Bool) {
     switch link {
+    case .pdf(let link): followPDF(link, from: source)
     case .address(let url): NSWorkspace.shared.open(url)
     case .tag(let tag):
       show(.notes)
@@ -75,6 +94,7 @@ extension AppModel {
   /// The note that the menus work on: the one typed in last.
   var writingNote: OpenNote? {
     if let keyNoteID { return openNote(keyNoteID) }
+    if pdfs.reader != nil { return readingPDF == nil ? pdfNote : nil }
     if let beside = besideNote, beside.id == focusedNoteID { return beside }
     return note
   }

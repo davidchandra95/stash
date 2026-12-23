@@ -75,7 +75,7 @@ struct FilterForm: View {
       // With many projects or tags the choices scroll, and the buttons stay in sight.
       ViewThatFits(in: .vertical) {
         choices
-        ScrollView { choices }
+        StashScrollView { choices }
       }
       HStack(spacing: 8) {
         let count = app.library.tasks.count { filter.matches($0, today: app.today) }

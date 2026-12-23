@@ -9,7 +9,7 @@ let package = Package(
   platforms: [.macOS("27.0")],
   targets: [
     .target(name: "StashDocument", resources: [.process("Resources")]),
-    .target(name: "StashEditor", dependencies: ["StashDocument"]),
+    .target(name: "StashEditor", dependencies: ["StashDocument"], resources: [.process("Resources")]),
     .target(name: "StashModel", dependencies: ["StashDocument"], resources: [.process("Resources")]),
     // The Rust storage shared with the current app. Built by build-core.sh.
     .binaryTarget(name: "StashCore", path: core),

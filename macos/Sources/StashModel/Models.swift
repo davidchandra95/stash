@@ -45,6 +45,7 @@ public struct Notebook: Identifiable, Equatable, Codable, Sendable {
   public var name: String
   public var tint: Tint
   public var parentID: String?
+  public var rootID: String?, relativePath: String?
   public init(id: String = newID(), name: String, tint: Tint, parentID: String? = nil) {
     (self.id, self.name, self.tint, self.parentID) = (id, name, tint, parentID)
   }
@@ -80,8 +81,9 @@ public struct Note: Identifiable, Equatable {
   public var isPinned = false
   public var isQuickAccess = false
   public var isTrashed = false
-  /// Its text is a Markdown file in a linked folder, which this app can't open yet.
+  /// Its text lives in a Markdown file in a linked folder.
   public var isLinked = false
+  public var linkedPath: String?, fileUnavailable: String?
   public var updated: Date
   /// Nil until the note is opened, so that a big library opens fast.
   public var content: Node? { didSet { if content !== oldValue { summarize() } } }
@@ -178,8 +180,7 @@ public struct TaskItem: Identifiable, Equatable, Codable, Sendable {
   public var dayOrder: Int?
   /// Minutes before the task. Nil is the usual ones from Settings, none at all is off.
   public var reminders: [Int]?
-  /// When work on it starts, where that isn't the date shown here. Only the storage sets it.
-  public var workStart: Date?
+  public var work: CalendarWork?
 
   public init(id: String = newID(), title: String, created: Date = Date()) {
     (self.id, self.title, self.created) = (id, title, created)

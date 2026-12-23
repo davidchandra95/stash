@@ -74,6 +74,7 @@ private final class TableScroller: NSScrollView {
     super.init(frame: .zero)
     drawsBackground = false
     hasHorizontalScroller = true
+    useStashScrollbars()
     verticalScrollElasticity = .none
     documentView = table
   }
@@ -363,7 +364,9 @@ final class CellTextView: BlockTextView {
   init(_ table: TableView, _ node: Node, _ style: CellStyle, offset: Int) {
     self.table = table
     self.offset = offset
-    super.init(table.root.editor, Projection(node, cell: style, titles: table.root.referenceTitle))
+    var projection = Projection(node, cell: style, titles: table.root.referenceTitle)
+    projection.taskAppearance = table.root.taskAppearance
+    super.init(table.root.editor, projection)
     drawsBackground = false
     isVerticallyResizable = false
     textContainerInset = Self.padding
@@ -428,6 +431,7 @@ final class CellTextView: BlockTextView {
     guard command(edit) else { return true }
     editor.select(edit.selection)
     root.active.scrollRangeToVisible(root.active.selectedRange())
+    root.keepCaretAboveToolbar()
     return editor.state.selection != before
   }
 

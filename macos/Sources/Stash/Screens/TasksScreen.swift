@@ -12,7 +12,7 @@ struct TasksScreen: View {
     let filter = app.filter(app.filterID)
     let sections = filter.map { app.library.sections($0, today: app.today) } ?? app.library.sections(list, today: app.today)
     HStack(spacing: 0) {
-      ScrollView {
+      StashScrollView {
         VStack(alignment: .leading, spacing: 0) {
           HStack(spacing: 8) {
             PageTitle("Tasks")

@@ -37,6 +37,11 @@ struct NoteTextViewTests {
   }
   private func verify(_ view: BlockTextView, showing node: Node, _ cell: CellStyle?, _ context: String) throws {
     let expected = Projection(node, cell: cell)
+    try #require(expected.blocks.count == view.projection.blocks.count)
+    for (a, b) in zip(expected.blocks, view.projection.blocks) {
+      try #require(a.node === b.node && a.docStart == b.docStart && a.textStart == b.textStart && a.markerPos == b.markerPos,
+        "Block positions differ after \(context)")
+    }
     let text = expected.attributedString(expected.blocks.indices)
     try #require(view.string == text.string, "Text differs after \(context)")
     let storage = view.textStorage!

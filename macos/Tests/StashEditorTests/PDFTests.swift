@@ -1,0 +1,186 @@
+import AppKit
+import PDFKit
+import SwiftUI
+import Testing
+
+@testable import Stash
+@testable import StashDocument
+@testable import StashModel
+@testable import StashStorage
+
+@MainActor @Suite(.serialized)
+struct PDFTests {
+  let folder = URL.temporaryDirectory.appending(path: "stash-pdf-\(UUID().uuidString)")
+  let app = AppModel(library: Library())
+  let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800), styleMask: .titled, backing: .buffered, defer: false)
+
+  init() async throws {
+    try await app.open(folder)
+    window.isReleasedWhenClosed = false
+    let host = NSHostingView(rootView: MainWindow(app: app))
+    host.sizingOptions = []
+    window.contentView = host
+    window.setContentSize(NSSize(width: 1280, height: 800))
+    window.appearance = NSAppearance(named: .aqua)
+    window.contentView?.layoutSubtreeIfNeeded()
+  }
+  private func finish() {
+    app.leavePDF()
+    window.contentView = nil
+    try? FileManager.default.removeItem(at: folder)
+  }
+  private func fixture(_ file: String) -> URL {
+    URL(filePath: #filePath).appending(path: "../../../../tests/pdf/fixtures/\(file).pdf").standardizedFileURL
+  }
+  private func open(_ file: String) async throws -> PDFReader {
+    await app.importPDF(fixture(file))
+    let reader = try #require(app.pdfs.reader)
+    for _ in 0..<60 where reader.count == 0 && reader.error == nil { try await Task.sleep(for: .milliseconds(30)) }
+    try await settle()
+    return reader
+  }
+  private func settle() async throws {
+    try await Task.sleep(for: .milliseconds(240))
+    window.contentView?.layoutSubtreeIfNeeded()
+  }
+
+  @Test func shortcutCyclesBetweenPDFAndNoteTabs() async throws {
+    defer { finish() }
+    app.newNote(titled: "Keep open")
+    let id = try #require(app.noteID)
+    let reader = try await open("text")
+    app.cycleTab(1)
+    #expect(app.noteID == id && app.pdfs.reader == nil)
+    app.cycleTab(-1)
+    #expect(app.pdfs.reader?.item.id == reader.item.id)
+  }
+
+  @Test func capturesAndReopens() async throws {
+    defer { finish() }
+    let reader = try await open("text")
+    #expect(reader.count == 6)
+    #expect(app.library.notes.isEmpty)
+    let page = try #require(reader.view.document?.page(at: 1))
+    let selection = try #require(page.selection(for: NSRange(location: 0, length: 25)))
+    reader.view.setCurrentSelection(selection, animate: false)
+    let (citation, quote) = try #require(reader.capture(quote: true))
+    #expect(citation.page == 2 && !citation.regions.isEmpty)
+    #expect(PDFCitation(link: try #require(citation.link)) == citation)
+    #expect(PDFCitation(link: citation.link! + "&page=3") == nil)
+    #expect(PDFCitation(link: citation.link!.replacingOccurrences(of: "/v1/", with: "/v2/")) == nil)
+    #expect(PDFCitation(link: citation.link!.replacingOccurrences(of: "page=2", with: "page=0")) == nil)
+    await app.pdfAction(.quote)
+    try await settle()
+    let note = try #require(app.pdfNote)
+    #expect(note.doc.plainText.contains("(p. 2)") && note.doc.plainText.contains(String(quote!.prefix(6))))
+    #expect(app.library.notes.count == 1)
+    let editor = note.view.editor
+    let before = editor.state.selection
+    await app.pdfAction(.reference)
+    #expect(before == editor.state.selection)
+    #expect(try editor.undo())
+    #expect(note.doc.plainText.contains("(p. 2)"))
+    #expect(try editor.redo())
+    await app.pdfAction(.reference)
+    let size = note.doc.childCount
+    editor.placeCursor(near: note.doc.content.size - 1)
+    try editor.perform { try $0.insertText("Keep this later writing"); return true }
+    app.undoToast()
+    #expect(note.doc.childCount == size - 1 && note.doc.plainText.contains("Keep this later writing"))
+    await app.pdfAction(.reference)
+    let inserted = note.doc.child(note.doc.childCount - 2)
+    editor.placeCursor(near: note.doc.content.size - inserted.nodeSize - 1)
+    try editor.perform { try $0.insertText("Changed link"); return true }
+    app.undoToast()
+    #expect(note.doc.plainText.contains("Changed link"))
+    #expect(await app.save())
+    app.open(note.id)
+    #expect(app.note === note && app.pdfs.reader == nil)
+    app.follow(.pdf(citation.link!), from: note.id, inNewTab: false)
+    try await settle()
+    #expect(app.pdfNote === note)
+    #expect(app.pdfs.reader?.view.visiblePages.contains { $0.document?.index(for: $0) == 1 } == true)
+    app.hidePDFNote()
+    await app.pdfAction(.takeNotes)
+    #expect(app.pdfNote === note && app.library.notes.count == 1)
+    #expect(await app.save())
+  }
+
+  @Test func readingSurvivesRotationResizeAndRepeatImport() async throws {
+    defer { finish() }
+    let reader = try await open("rotated")
+    let storage = try #require(app.storage)
+    reader.zoom(.scale(2))
+    reader.go(4)
+    try await settle()
+    let clip = try #require(reader.view.documentView?.enclosingScrollView?.contentView)
+    let page = try #require(reader.view.document?.page(at: 3))
+    #expect(reader.view.visiblePages.contains(page))
+    let original = clip.bounds.origin
+    clip.scroll(to: CGPoint(x: original.x + 100, y: original.y + (clip.isFlipped ? 160 : -160)))
+    try await settle()
+    let reading = reader.position
+    #expect(reading.page == 4 && reading.y > 0.05 && reading.zoom == .scale(2))
+    #expect(await app.save())
+    let stored = try await storage.listPDFs()
+    #expect(stored.documents.first?.reading == reading)
+    app.leavePDF()
+    window.setContentSize(NSSize(width: 900, height: 650))
+    let restored = try await open("rotated")
+    #expect(app.pdfs.library.documents.count == 1 && reader.item.id == restored.item.id)
+    #expect(restored.position.page == 4 && restored.position.zoom == .scale(2))
+    #expect(abs(restored.position.y - reading.y) < 0.01 && abs(restored.position.x - reading.x) < 0.01)
+    await app.pdfAction(.takeNotes)
+    try await settle()
+    #expect(abs(restored.position.y - reading.y) < 0.01, "Expected \(reading), got \(restored.position)")
+    #expect(await app.save())
+  }
+
+  @Test func searchesDistantPages() async throws {
+    defer { finish() }
+    let reader = try await open("large")
+    #expect(reader.count == 300)
+    reader.query = "Needle on the distant page"
+    for _ in 0..<100 where reader.searching { try await Task.sleep(for: .milliseconds(50)) }
+    try await settle()
+    #expect(reader.matches.count == 1)
+    #expect(reader.view.visiblePages.contains { $0.document?.index(for: $0) == 289 })
+    reader.query = ""
+    #expect(reader.matches.isEmpty)
+    #expect(await app.save())
+  }
+
+  @Test func handlesImagesAndUnavailableFiles() async throws {
+    defer { finish() }
+    let scanned = try await open("scanned")
+    #expect(scanned.count == 1 && scanned.capture(quote: true) == nil)
+    await app.pdfAction(.reference)
+    #expect(app.pdfNote?.doc.plainText.contains("(p. 1)") == true)
+    let encrypted = try await open("encrypted")
+    #expect(encrypted.error?.contains("Password") == true)
+    let corrupt = try await open("corrupt")
+    #expect(corrupt.error != nil)
+    #expect(await app.save())
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
+  func drawsReader() async throws {
+    defer { finish() }
+    let reader = try await open("text")
+    let page = try #require(reader.view.document?.page(at: 0))
+    reader.view.setCurrentSelection(page.selection(for: NSRange(location: 0, length: 55)), animate: false)
+    await app.pdfAction(.quote)
+    try await settle()
+    for (name, appearance, width, height) in [("wide", NSAppearance.Name.aqua, 1280, 800), ("narrow", .darkAqua, 900, 650), ("compact", .aqua, 700, 650)] {
+      window.appearance = NSAppearance(named: appearance)
+      window.setContentSize(NSSize(width: width, height: height))
+      try await settle()
+      let view = try #require(window.contentView)
+      let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      view.cacheDisplay(in: view.bounds, to: image)
+      let target = URL(filePath: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"]!).appending(path: "p5-\(name).png")
+      try image.representation(using: .png, properties: [:])!.write(to: target)
+    }
+    #expect(await app.save())
+  }
+}

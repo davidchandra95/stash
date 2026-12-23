@@ -192,7 +192,7 @@ impl Service {
     }
     pub fn sync_library(&self, progress: impl Fn(&str)) -> Result<sync::Outcome> {
         let _running = self.start_sync()?;
-        let protocol = self.exchange_changes(&progress)?;
+        let protocol = self.exchange_changes(&progress, false)?;
         progress("Saving synced notes…");
         self.access(|s| {
             s.finish_sync()?;
@@ -206,9 +206,13 @@ impl Service {
     /// The slow half of a sync: uploads, and downloads without changing any record yet. Saves can
     /// go on meanwhile. What they change stays local and is sent by the next sync.
     /// Returns the server's protocol, for `apply_changes`.
-    pub fn transfer_changes(&self) -> Result<i64> {
+    pub fn transfer_changes(&self, automatic: bool) -> Result<i64> {
         let _running = self.start_sync()?;
-        self.exchange_changes(&|_| {})
+        let result = self.exchange_changes(&|_| {}, automatic);
+        if result.as_ref().is_err_and(|e| e == sync::SIGNED_OUT) {
+            self.credentials.forget_cached_token();
+        }
+        result
     }
     /// The quick half: takes what was downloaded into the library, all at once.
     pub fn apply_changes(&self, protocol: i64) -> Result<sync::Status> {
@@ -222,9 +226,13 @@ impl Service {
     fn start_sync(&self) -> Result<Running<'_>> {
         Running::start(&self.syncing).ok_or_else(|| "Sync is already in progress.".to_string())
     }
-    fn exchange_changes(&self, progress: &dyn Fn(&str)) -> Result<i64> {
+    fn exchange_changes(&self, progress: &dyn Fn(&str), automatic: bool) -> Result<i64> {
         let (url, device, identity) = self.access(|s| s.sync_connection())?;
-        let token = self.credentials.load(&device)?;
+        let token = if automatic {
+            self.credentials.load_silently(&device)?
+        } else {
+            self.credentials.load(&device)?
+        };
         let http = sync::http_client()?;
         let info = sync::fetch_server_info(&http, &url, &token)?;
         if info.library_id != identity {

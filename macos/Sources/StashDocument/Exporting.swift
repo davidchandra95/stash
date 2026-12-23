@@ -7,6 +7,8 @@ public struct NoteExport {
   public var noteLink: (String) -> String = Node.link(toNote:)
   /// Where an image is, for example a file written next to the note. Its source by default.
   public var image: (String) -> String = { $0 }
+  /// Original relative destinations for Markdown files with resolved note links.
+  public var originalLinks: [String: String] = [:]
   public var titles: ReferenceTitle = { _ in nil }
   public init() {}
 
@@ -15,7 +17,7 @@ public struct NoteExport {
     return node.type.name == "noteReference" ? noteLink(id) : Node.link(toTask: id)
   }
   /// A link to a note leads to its file, any other one stays.
-  private func address(_ link: String) -> String { Node.note(inLink: link).map(noteLink) ?? link }
+  private func address(_ link: String) -> String { originalLinks[link] ?? Node.note(inLink: link).map(noteLink) ?? link }
   private func drawing(_ node: Node) -> String? {
     node.attrs["data"]?["preview"]?.string.flatMap { $0.hasPrefix("data:image/") ? image($0) : nil }
   }
@@ -42,6 +44,7 @@ public struct NoteExport {
   private func blocks(_ nodes: [Node], separator: String = "\n\n") -> String {
     nodes.map(block).filter { !$0.isEmpty }.joined(separator: separator)
   }
+  public func markdownBlock(_ node: Node) -> String { block(node) }
   private func block(_ node: Node) -> String {
     switch node.type.name {
     case "paragraph": return Self.guarded(inline(node.content.children))

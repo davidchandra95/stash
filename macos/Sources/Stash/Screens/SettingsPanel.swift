@@ -40,7 +40,7 @@ struct SettingsPanel: View {
           IconButton(title: "Close", symbol: "x") { app.dismissOverlay() }.keyboardShortcut(.cancelAction)
         }
         .padding(.leading, 28).padding(.trailing, 18).padding(.top, 16).padding(.bottom, 6)
-        ScrollView {
+        StashScrollView {
           VStack(alignment: .leading, spacing: 0) {
             if words.isEmpty {
               page
@@ -68,6 +68,9 @@ struct SettingsPanel: View {
     } else if app.settingsPage == .sync {
       Text("This is the sample. It isn’t saved, so there is nothing to sync.").settingsNote()
     } else {
+      if app.settingsPage == .shortcuts {
+        Text("Click a shortcut to change it, clear it, or restore its default.").settingsNote().padding(.vertical, 10)
+      }
       ForEach(list.settings(app.settingsPage)) { $0 }
     }
   }
@@ -139,6 +142,7 @@ extension SyncState {
   func summary(now: Date = Date()) -> String {
     if isRunning { return "Syncing…" }
     if !isConnected { return "Sync is off" }
+    if isPaused { return "Automatic sync paused" }
     if problem != nil { return "Couldn’t sync" }
     guard let lastSync else { return "Not synced yet" }
     let ago = lastSync.ago(from: now)
@@ -265,7 +269,7 @@ private struct SyncSettings: View {
       if sync.isConnected {
         SettingRow(title: "Your server", details: sync.serverName) {
           HStack(spacing: 12) {
-            if !signsIn { Text("Connected").font(.system(size: 14)).foregroundStyle(Color.secondaryInk) }
+            if !signsIn && !sync.needsCredentials { Text("Connected").font(.system(size: 14)).foregroundStyle(Color.secondaryInk) }
             Button(signsIn ? "Cancel" : "Sign in again") { signsIn.toggle() }.buttonStyle(BlockButtonStyle(isRaised: true)).disabled(sync.isRunning)
           }
         }

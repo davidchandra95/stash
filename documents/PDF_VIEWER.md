@@ -55,3 +55,34 @@ Native review uses a separate identifier/product name and `UPNOTE2_DATA_DIR` in 
 Latest checks: 5 browser tests passed; 74 Rust tests passed with 2 ignored; the full frontend suite passed 510 tests and failed the existing AccountMenu focus-return test. Production and isolated native builds passed.
 
 Known unrelated checks: the existing AccountMenu Escape focus-return test fails in isolation; npm audit reports a low-severity DOMPurify issue. Neither was changed in this task. Production build also reports the large-bundle warning; the PDF reader is loaded as a separate lazy chunk.
+
+## Native macOS reader
+
+Open **Notes > PDFs > Import PDF** or press ⌘O. Stash keeps a local copy. Reimporting
+identical bytes reuses the existing document ID and can repair a missing or truncated copy.
+Open the zoom menu for Fit width, Fit height, Fit page or a percentage. Search with ⌘F
+and move between results with ⌘G or ⇧⌘G. The contents menu appears for PDFs with an outline.
+
+The native reader in `macos/Sources/Stash/PDFReader.swift` uses PDFKit. The Rust bridge
+resolves a registered document ID to its local managed file after checking its type and
+length. PDF bytes stay outside the JSON bridge. In-document page links work. External
+actions, password-protected documents and OCR are outside this reader's scope.
+
+The native reading state uses the same page number, normalized offsets and zoom values as
+the web app. PDFKit converts rotated page bounds into the scroll view's coordinate system.
+A numeric scale of 1 uses 96 display points per 72 PDF points, matching the web viewer's
+100% scale. Fit modes recalculate on resize. The save queue combines scroll updates per
+document and flushes them with pending note edits. Reading position survives a restart.
+Open tabs are session-only. The split ratio and pane choices are local Mac preferences.
+
+**Take notes** creates a single ordinary companion note on demand. Use the bookmark button
+to insert a linked page reference, including on a scan. Select text and use the quote button
+to capture it. Click a citation to return to the page. The reader temporarily outlines
+matching text regions when available. A citation copied to another note can find an
+identical local import by fingerprint. **Undo** in the confirmation removes only the
+unchanged capture, preserving later writing. Trashed companions can be restored.
+See [companion note formats and ownership](PDF_NOTES.md).
+
+The PDFTests suite uses the synthetic files in `tests/pdf/fixtures` and temporary
+libraries. StorageTests covers reopening, missing-file repair and retaining a renamed or
+trashed companion. These tests do not require opening a personal library or signing in.

@@ -11,7 +11,10 @@ final class CalendarModel {
     /// Nil in the all-day row and in months.
     let minute: Int?
   }
-  var view = CalendarView.week
+  var view: CalendarView {
+    get { options.view }
+    set { options.view = newValue }
+  }
   var date = Day.today
   var options = Preferences.Calendar() { didSet { if options != oldValue { onOptions(options) } } }
   /// Keeps the options, wherever they were changed.
@@ -19,14 +22,17 @@ final class CalendarModel {
   var slot: Slot?
   let drag = CalendarDrag()
 
-  var days: [Day] { view.days(around: date, firstWeekday: firstWeekday) }
+  var days: [Day] { view.days(around: date, firstWeekday: firstWeekday, dayCount: options.dayCount, weekCount: options.weekCount) }
   private var firstWeekday: Int { options.firstWeekday }
-  func move(by amount: Int) { date = view.shifted(date, by: amount, firstWeekday: firstWeekday) }
+  func move(by amount: Int) { date = view.shifted(date, by: amount, firstWeekday: firstWeekday, dayCount: options.dayCount, weekCount: options.weekCount) }
   func openDay(_ day: Day) { (date, view) = (day, .day) }
   var title: String {
     let days = days, first = days[0], last = days.last!
     switch view {
     case .day: return Day.format(date, date.year == Day.today.year ? "EEEE d MMMM" : "EEEE d MMMM yyyy")
+    case .year: return String(date.year)
+    case .agenda, .days, .weeks:
+      return Day.format(first, first.year == last.year ? "d MMM" : "d MMM yyyy") + " to " + Day.format(last, "d MMM yyyy")
     case .week where first.month != last.month:
       return "\(Day.format(first, first.year == last.year ? "MMM" : "MMM yyyy")) to \(Day.format(last, "MMM yyyy"))"
     default: return Day.format(view == .month ? date : first, "MMMM yyyy")
@@ -58,7 +64,7 @@ final class CalendarDrag {
     case block(TimeBlock, grab: Double)
     case end(TimeBlock)
     /// Anything without a place on the hours.
-    case task
+    case task, tray, chip(Day)
   }
 
   private(set) var task: TaskItem?
@@ -110,18 +116,27 @@ final class CalendarDrag {
     self.drop = drop
     preview = drop.map { drop in
       var task = task
-      task.apply(drop)
+      switch grip {
+      case .tray: task.place(drop, fromTray: true)
+      case .chip(let day): task.place(drop, from: day)
+      default: task.place(drop)
+      }
       return task
     }
   }
   private func day(in area: CGRect) -> Day? {
+    guard area.width > 0, area.contains(pointer) else { return nil }
     let index = Int((pointer.x - area.minX) / area.width * CGFloat(days.count))
-    return area.contains(pointer) && days.indices.contains(index) ? days[index] : nil
+    return days.indices.contains(index) ? days[index] : nil
   }
   private func target() -> CalendarDrop? {
     if case .end(let block) = grip {
-      let start = block.task.time!.minutes - (block.isContinued ? 1440 : 0)
       let end = min(1440, CalendarLayout.snapped(minute(at: pointer.y)))
+      if let start = block.task.workStart, let midnight = Date(block.day, Clock(minutes: 0)!) {
+        let until = Calendar.current.date(byAdding: .minute, value: end, to: midnight) ?? midnight
+        return .length(max(CalendarLayout.snap, Int(until.timeIntervalSince(start) / 60)))
+      }
+      let start = block.task.time!.minutes - (block.isContinued ? 1440 : 0)
       return .length(max(CalendarLayout.snap, end - start))
     }
     if monthArea.contains(pointer) {
@@ -132,6 +147,10 @@ final class CalendarDrag {
     }
     if let day = day(in: allDayArea) { return .allDay(day) }
     guard hoursInSight.contains(pointer), let day = day(in: hoursArea) else { return nil }
+    if case .chip(let source) = grip, let work = task?.work,
+      !work.covers(source) || (work.start == nil && work.first != work.last) {
+      return .allDay(day)
+    }
     let minute = minute(at: pointer.y)
     if case .block(let block, let grab) = grip {
       let top = CalendarLayout.snappedTop(of: block, grab: grab, pointer: minute)
@@ -171,16 +190,17 @@ extension AppModel {
   /// Puts a task somewhere else on the calendar.
   func schedule(_ task: TaskItem, _ drop: CalendarDrop) {
     var after = task
-    after.apply(drop)
+    after.place(drop)
     reschedule(task, after)
   }
   func reschedule(_ before: TaskItem, _ after: TaskItem) {
     func set(_ task: TaskItem) {
-      library.updateTask(task.id) { ($0.due, $0.time, $0.endTime) = (task.due, task.time, task.endTime) }
+      library.updateTask(task.id) { ($0.due, $0.time, $0.endTime, $0.work) = (task.due, task.time, task.endTime, task.work) }
     }
     guard before != after else { return }
     set(after)
-    say("“\(before.title)”: \(after.when(today))") { set(before) }
+    let label = before.work != after.work ? after.work?.label(today) : nil
+    say("“\(before.title)”: \(label ?? after.when(today))") { set(before) }
   }
 }
 

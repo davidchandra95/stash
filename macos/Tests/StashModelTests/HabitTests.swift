@@ -13,6 +13,23 @@ import Testing
   private func done(_ days: [String]) -> [Day: CheckIn] { Dictionary(uniqueKeysWithValues: days.map { (day($0), CheckIn(isDone: true)) }) }
   private func stats(_ habit: Habit, _ days: [String], _ today: String) -> HabitStats { HabitStats(habit, done(days), today: day(today)) }
 
+  @Test func countsOnlyDailyTargets() {
+    let monday = day("2026-11-02")
+    let library = Library()
+    library.add(habit())
+    var weekly = Habit(id: "w", name: "Run", tint: .teal, start: monday)
+    weekly.frequency = .weekly(2)
+    library.add(weekly)
+    library.setCheckIn("h", monday, today: monday) { $0.isDone = true }
+    #expect(library.dailyProgress(on: monday) == (1, 1))
+    library.updateHabit("h") { $0.frequency = .weekdays([2]) }
+    #expect(library.dailyProgress(on: monday) == (0, 0))
+    library.updateHabit("h") { $0.isArchived = true }
+    #expect(library.dailyProgress(on: monday.adding(days: 1)!) == (0, 0))
+    #expect(Habit.limited("A🇮🇩B", to: 2) == "A")
+    #expect(Habit.limited("A🇮🇩B", to: 3) == "A🇮🇩")
+  }
+
   @Test func describesFrequencies() {
     #expect(HabitFrequency.daily.label == "Every day")
     #expect(HabitFrequency.weekdays([5, 1, 2, 3, 4]).label == "Weekdays" && HabitFrequency.weekdays([6, 7]).label == "Weekends")

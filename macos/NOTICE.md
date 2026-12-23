@@ -38,3 +38,9 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 under the ISC License. Some of them come from [Feather](https://feathericons.com),
 copyright (c) 2013-present Cole Bemis, under the MIT License. The full text of both
 is in `Sources/Stash/Resources/icons-license.txt`, which is also copied into the app.
+
+## Code highlighting
+
+The native app bundles Highlight.js with the same twelve language grammars as the web
+editor. Its license is in `Sources/StashEditor/Resources/highlight-license.txt` and
+ships with the app. Run `node macos/bundle-highlighter.mjs` after `npm ci` to rebuild it.

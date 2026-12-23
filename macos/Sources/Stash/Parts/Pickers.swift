@@ -41,15 +41,17 @@ struct DayPill: View {
 /// A row of colors to choose from.
 struct TintPicker: View {
   @Binding var tint: Tint
+  var large = false
   var body: some View {
     HStack(spacing: 0) {
       ForEach(Tint.allCases, id: \.self) { tint in
         let isOn = self.tint == tint
         Button { self.tint = tint } label: {
-          Circle().fill(tint.waves[0]).frame(width: 22, height: 22)
-            .overlay(Circle().strokeBorder(Color.raised, lineWidth: isOn ? 2 : 0).padding(1.5))
-            .overlay(Circle().strokeBorder(isOn ? Color.ink : .clear, lineWidth: 2))
-            .frame(minWidth: 24, maxWidth: 36, minHeight: 32).contentShape(.rect)
+          let size: CGFloat = large ? 26 : 22
+          Circle().fill(tint.waves[0]).frame(width: size, height: size)
+            .overlay(Circle().strokeBorder(Color.raised, lineWidth: isOn && !large ? 2 : 0).padding(1.5))
+            .overlay(Circle().strokeBorder(isOn ? Color.ink : .clear, lineWidth: 2).padding(large ? -4 : 0))
+            .frame(minWidth: 24, maxWidth: 36, minHeight: large ? 34 : 32).contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tint.label)

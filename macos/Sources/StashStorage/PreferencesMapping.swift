@@ -9,6 +9,9 @@ extension Preferences {
 
   init(_ json: JSONValue) {
     self.init()
+    shortcuts = json["shortcuts"]?.object?.compactMapValues { value in
+      value == .null ? "" : value.string
+    } ?? [:]
     mode = json["colorMode"]?.string.flatMap { $0 == "sepia" ? .light : Mode(rawValue: $0) } ?? mode
     accent = json["accent"]?.string.flatMap(Self.accent) ?? accent
     isCompact = json["density"]?.string == "compact"
@@ -47,6 +50,9 @@ extension Preferences {
     remindersSeen = own?["remindersSeen"]?.int.map { Date(milliseconds: Int64($0)) }
     if let day = own?["firstWeekday"]?.int, day == 0 || day == 1 { calendar.firstWeekday = day }
     if let height = own?["hourHeight"]?.int, (30...120).contains(height) { calendar.hourHeight = height }
+    calendar.view = own?["calendarView"]?.string.flatMap(CalendarView.init(rawValue:)) ?? .week
+    if let days = own?["calendarDays"]?.int, (2...14).contains(days) { calendar.dayCount = days }
+    if let weeks = own?["calendarWeeks"]?.int, (2...8).contains(weeks) { calendar.weekCount = weeks }
     calendar.showsDone = own?["showsDoneInCalendar"]?.bool ?? calendar.showsDone
   }
   private static func accent(_ name: String) -> Accent? {
@@ -66,6 +72,13 @@ extension Preferences {
     var all = json.object ?? [:], own = all[Self.own]?.object ?? [:]
     func set<Value: Equatable>(_ key: String, _ value: KeyPath<Preferences, Value>, in object: inout [String: JSONValue], _ json: (Value) -> JSONValue) {
       if self[keyPath: value] != old[keyPath: value] { object[key] = json(self[keyPath: value]) }
+    }
+    if shortcuts != old.shortcuts {
+      var bindings = all["shortcuts"]?.object ?? [:]
+      for id in Set(shortcuts.keys).union(old.shortcuts.keys) where shortcuts[id] != old.shortcuts[id] {
+        bindings[id] = shortcuts[id].map { $0.isEmpty ? .null : .string($0) }
+      }
+      all["shortcuts"] = .object(bindings)
     }
     set("colorMode", \.mode, in: &all) { .string($0.rawValue) }
     set("accent", \.accent, in: &all) { .string([.blue: "blue", .violet: "purple", .teal: "teal", .coral: "orange", .pink: "pink"][$0]!) }
@@ -97,6 +110,9 @@ extension Preferences {
     set("remindersSeen", \.remindersSeen, in: &own) { $0.map { .int(Int($0.milliseconds)) } ?? .null }
     set("firstWeekday", \.calendar.firstWeekday, in: &own) { .int($0) }
     set("hourHeight", \.calendar.hourHeight, in: &own) { .int($0) }
+    set("calendarView", \.calendar.view, in: &own) { .string($0.rawValue) }
+    set("calendarDays", \.calendar.dayCount, in: &own) { .int($0) }
+    set("calendarWeeks", \.calendar.weekCount, in: &own) { .int($0) }
     set("showsDoneInCalendar", \.calendar.showsDone, in: &own) { .bool($0) }
     if !own.isEmpty { all[Self.own] = .object(own) }
     return .object(all)

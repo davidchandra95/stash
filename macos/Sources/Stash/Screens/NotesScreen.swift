@@ -11,10 +11,16 @@ struct NotesScreen: View {
   var body: some View {
     @Bindable var app = app
     let notes = app.library.notes(in: app.scope, filter: app.noteFilter, sort: app.noteSort)
-    ScrollView {
+    StashScrollView {
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 10) {
           PageTitle("Notes")
+          if let storage = app.storage {
+            Button { app.chooseFolder() } label: { Label("Link Folder", icon: "folder.badge.plus") }
+              .buttonStyle(BlockButtonStyle()).focusable(false).disabled(storage.workingOnFolder)
+            Button { app.pdfs.showingLibrary = true } label: { Label("PDFs", icon: "book-open") }
+              .buttonStyle(BlockButtonStyle()).focusable(false)
+          }
           Spacer()
           if case .notebook(let id) = app.scope, let notebook = app.library.notebook(id) {
             Dropdown(width: 274) { NotebookActions(app: app, notebook: notebook).choices } label: {
@@ -39,6 +45,17 @@ struct NotesScreen: View {
         }
         .padding(.bottom, 20)
         NotebookStrip(app: app)
+        if case .notebook(let id) = app.scope, let book = app.library.notebook(id),
+          let root = app.storage?.roots.first(where: { $0.id == book.rootID }) {
+          HStack(spacing: 8) {
+            Icon(root.error == nil ? "link" : "triangle-alert", size: 14)
+            Text(root.error ?? app.folderURL(book)?.path ?? root.path).lineLimit(1).truncationMode(.middle)
+            if root.error != nil { Button("Locate…") { app.chooseFolder(replacing: root.id) } }
+            Button { app.folderTask { try await $0.refreshFolder(root.id) } } label: { Icon("arrow.clockwise", size: 14) }
+              .help("Refresh folder").accessibilityLabel("Refresh folder")
+          }
+          .font(.system(size: 13)).foregroundStyle(Color.secondaryInk).buttonStyle(.plain).padding(.top, 12)
+        }
         NoteFilters(app: app).padding(.top, 18)
         Text("\(notes.count) \(notes.count == 1 ? "note" : "notes")")
           .font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit()
@@ -110,16 +127,22 @@ struct PillLabel: View {
 /// Every place notes can be, as a row of covers.
 private struct NotebookStrip: View {
   let app: AppModel
+  @State private var draft: Notebook?
   var body: some View {
     ScrollView(.horizontal) {
       HStack(alignment: .top, spacing: 4) {
         tile("Everything", .all) { symbol("notebook-pen", Color.ink, Color.strongFill) }
         tile("Quick Access", .quickAccess) { symbol("bookmark", Color.ink, Color.strongFill) }
         ForEach(app.library.children(of: nil)) { notebook in
-          tile(notebook.name, .notebook(notebook.id)) { Thumbnail(tint: notebook.tint, seed: notebook.id, size: 52) }
+          tile(notebook.name, .notebook(notebook.id)) {
+            Thumbnail(tint: notebook.tint, seed: notebook.id, size: 52)
+              .overlay(alignment: .bottomTrailing) {
+                if notebook.rootID != nil { Icon("link", size: 12).padding(4).background(.background, in: .circle) }
+              }
+          }
             .contextMenu { NotebookActions(app: app, notebook: notebook) }
         }
-        Button { app.newNotebook() } label: {
+        Button { draft = app.notebookDraft() } label: {
           label("New", isOn: false) {
             Icon("plus")
               .frame(width: 52, height: 52)
@@ -128,6 +151,7 @@ private struct NotebookStrip: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("New notebook")
+        .newNotebookPopover(app, draft: $draft)
         tile("Trash", .trash) { symbol("trash", Color.ink, Color.strongFill) }
       }
     }
@@ -318,8 +342,8 @@ struct NoteItems: View {
   var statuses: [MenuChoice] {
     MenuChoice.statuses(note.status, none: "None") { status in app.library.updateNote(note.id) { $0.status = status } }
   }
-  var notebooks: [MenuChoice] {
-    MenuChoice.notebooks(app.library, note.notebookIDs.first, none: "No notebook") { app.move(note.id, to: $0) }
+  var notebooks: NotebookOptions {
+    NotebookOptions(app.library, current: note.notebookIDs.first, linked: note.isLinked) { app.move(note.id, to: $0) }
   }
 
   var choices: [MenuChoice] {
@@ -334,9 +358,11 @@ struct NoteItems: View {
     }
     if place == .window {
       items.append(MenuChoice("Open in Main Window", "app-window") { app.openInMainWindow(note.id) })
-    } else {
+    } else if !note.isLinked {
       items.append(MenuChoice("Open in New Window", "app-window") { app.openInWindow(note.id) })
     }
+    var move = MenuChoice("Move to", "notebook") {}
+    move.notebooks = { notebooks }
     items += [
       .divider,
       MenuChoice(note.isPinned ? "Unpin" : "Pin", "pin") { app.library.updateNote(note.id) { $0.isPinned.toggle() } },
@@ -344,12 +370,12 @@ struct NoteItems: View {
         app.library.updateNote(note.id) { $0.isQuickAccess.toggle() }
       },
       .group("Status", "circle-play") { statuses },
-      .group("Move to", "notebook") { notebooks },
+      move,
       .divider,
     ]
     if place != .list { items.append(MenuChoice("Find in Note…", "search") { app.openNote(note.id)?.find() }) }
     if place == .open {
-      if app.storage != nil { items.append(MenuChoice("Version History", "clock") { app.notePane = .history }) }
+      if app.storage != nil && !note.isLinked { items.append(MenuChoice("Version History", "clock") { app.notePane = .history }) }
       items.append(.group("Open a Note Beside", "columns-2") {
         app.library.recentNotes.filter { $0.id != note.id }.prefix(12).map { other in
           MenuChoice(other.displayTitle, "file-text") { app.openBeside(other.id) }
@@ -376,7 +402,8 @@ struct NotebookActions: View {
   let notebook: Notebook
   var body: some View { NativeChoices(items: choices) }
   var choices: [MenuChoice] {
-    [
+    if let root = notebook.rootID { return app.folderChoices(notebook, root: root) }
+    return [
       MenuChoice("New Note Here", "notebook-pen") { app.newNote(in: notebook.id) },
       MenuChoice("New Notebook in “\(notebook.name)”…", "notebook") { app.newNotebook(in: notebook.id) },
       .divider,

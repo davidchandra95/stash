@@ -15,6 +15,9 @@ public struct SyncState: Equatable, Sendable {
   public internal(set) var warnings: [String] = []
   /// Why the last sync failed.
   public internal(set) var problem: String?
+  /// Only for this open library. The user's saved interval stays unchanged.
+  public internal(set) var needsCredentials = false
+  public var isPaused: Bool { needsCredentials && minutes > 0 }
   /// Syncs every few minutes. 0 is only by hand.
   public internal(set) var minutes = 0
 }
@@ -36,6 +39,7 @@ extension Storage {
   private func connect(_ call: String, _ input: [String: String]) async throws {
     let status: SyncRecord = try await file.call(call, input, usesNetwork: true)
     sync.problem = nil
+    sync.needsCredentials = false
     showSync(status)
     scheduleSync()
   }
@@ -63,13 +67,13 @@ extension Storage {
   /// Waits for a pause in what the user does, so that nothing changes in front of them while they work.
   func scheduleSync(minute: Duration = .seconds(60), pause: Duration = .seconds(30)) {
     automaticSync?.cancel()
-    guard sync.isConnected, sync.minutes > 0 else { return automaticSync = nil }
+    guard sync.isConnected, sync.minutes > 0, !sync.needsCredentials else { return automaticSync = nil }
     let interval = minute * sync.minutes
     automaticSync = Task { [weak self] in
       while !Task.isCancelled {
         try? await Task.sleep(for: interval)
         while let last = self?.lastChange, last + pause > .now, !Task.isCancelled { try? await Task.sleep(until: last + pause) }
-        if !Task.isCancelled { await self?.syncNow() }
+        if !Task.isCancelled { await self?.runSync(automatic: true) }
       }
     }
   }
@@ -77,19 +81,37 @@ extension Storage {
   // MARK: Syncing
 
   /// Sends what changed here and takes in what changed elsewhere. Editing and saving go on meanwhile.
-  public func syncNow() async {
-    guard sync.isConnected, !sync.isRunning else { return }
+  public func syncNow() async { await runSync(automatic: false) }
+
+  private func runSync(automatic: Bool) async {
+    guard !workingOnFolder, conflicts.isEmpty, sync.isConnected, !sync.isRunning, !automatic || !sync.needsCredentials else { return }
     (sync.isRunning, sync.problem) = (true, nil)
     defer { sync.isRunning = false }
     do {
       guard await save() else { throw StorageError(message: Self.unsaved) }
-      let transferred: Transferred = try await file.call("transfer_changes", usesNetwork: true)
+      if automatic && Task.isCancelled { return }
+      let call = automatic ? "transfer_changes_automatically" : "transfer_changes"
+      let transferred: Transferred
+      do {
+        transferred = try await file.call(call, usesNetwork: true)
+      } catch let error as StorageError {
+        // A network failure can retry normally. Only credentials need a person.
+        setCredentialPause(error.code == "keychain" || error.code == "signedOut")
+        throw error
+      }
+      setCredentialPause(false)
       try await takeChanges(transferred)
     } catch {
       sync.problem = error.localizedDescription
       if let status: SyncRecord = try? await file.call("sync_status") { showSync(status) }
     }
   }
+  private func setCredentialPause(_ paused: Bool) {
+    guard sync.needsCredentials != paused else { return }
+    sync.needsCredentials = paused
+    scheduleSync()
+  }
+
   private struct Transferred: Codable, Sendable { let `protocol`: Int64 }
   private static let unsaved = "Some changes on this Mac could not be saved, so they can’t be synced yet."
 
@@ -128,10 +150,18 @@ extension Storage {
       let id = loaded.notes[index].id
       guard let old = stored.notes[id], let content = old.note?.content else { continue }
       var latest = content
-      if old.revision != new.notes[id]?.revision {
-        let read = try await file.content(of: id)
+      if old.revision != new.notes[id]?.revision || old.source?.fingerprint != new.notes[id]?.source?.fingerprint
+          || old.source?.relativePath != new.notes[id]?.source?.relativePath
+          || (old.source != nil && old.markdown == nil) {
+        let loadedNote = try await file.loadedNote(id)
+        let read = loadedNote.content
+        new.notes[id]?.source = loadedNote.record.source
+        new.notes[id]?.revision = loadedNote.record.revision
+        new.notes[id]?.markdown = loadedNote.markdown
         // An unchanged note stays the same one, so an open editor keeps its place.
         if read != content { latest = read }
+      } else {
+        new.notes[id]?.markdown = old.markdown
       }
       loaded.notes[index].content = latest
       new.notes[id]?.note?.content = latest
@@ -140,6 +170,7 @@ extension Storage {
     library.load(loaded.library())
     library.storedNotes = Set(new.notes.keys)
     stored = new
+    (roots, conflicts) = (new.roots, new.conflicts)
     onSynced()
   }
 
@@ -168,7 +199,7 @@ extension Storage {
       let theirs = loaded.notes[index]
       if let content = mine.content, theirs.content != before?.content, content != before?.content {
         // Both wrote in it. As on the server, theirs stays and mine becomes a copy.
-        var copy = Note(id: newID(), title: mine.title + " (conflict copy)", notebookIDs: mine.notebookIDs, content: content, updated: mine.updated)
+        var copy = Note(id: newID(), title: mine.title + " (conflict copy)", notebookIDs: mine.isLinked ? [] : mine.notebookIDs, content: content, updated: mine.updated)
         (copy.status, copy.tags) = (mine.status, mine.tags)
         loaded.notes.append(copy)
         changed(.note(copy.id))

@@ -10,8 +10,7 @@ struct NoteWorkspace: View {
   var body: some View {
     VStack(spacing: 0) {
       if !app.isFocusMode {
-        if let entry = app.library.note(note.id) { NoteBar(app: app, note: entry) }
-        if app.tabs.count > 1 { TabRow(app: app) }
+        if app.tabs.count + app.pdfs.tabs.count > 1 { TabRow(app: app) }
         Divider().overlay(Color.line)
       }
       HStack(spacing: 0) {
@@ -38,51 +37,112 @@ struct NoteWorkspace: View {
   }
 }
 
-private struct NoteBar: View {
+struct NoteBar: View {
   let app: AppModel
   let note: Note
+  @Environment(\.colorScheme) private var scheme
+
   var body: some View {
-    let notebook = app.library.notebook(of: note)
-    HStack(spacing: 6) {
-      IconButton(title: app.previousNote.map { "Back to “\($0.displayTitle)” (⌘[)" } ?? "Back (⌘[)", symbol: "arrow-left") { app.goBack() }
-      IconButton(title: app.showsNoteList ? "Hide note list (⌘\\)" : "Show note list (⌘\\)", symbol: "panel-left", isOn: app.showsNoteList) {
-        app.showsNoteList.toggle()
-      }
-      Dropdown(width: 248) { NoteItems(app: app, note: note).notebooks } label: {
-        Badge(title: notebook?.name ?? "No notebook", tint: notebook?.tint ?? .grey)
-      }
-      .fixedSize().help("Move to another notebook").padding(.leading, 6)
-      Dropdown { NoteItems(app: app, note: note).statuses } label: {
-        if let status = note.status {
-          Badge(title: status.label, tint: status.tint)
-        } else {
-          Text("Set status").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk).frame(height: 25).contentShape(.rect)
+    GeometryReader { frame in
+      bar(width: frame.size.width)
+    }
+    .frame(height: 56)
+    .background { WindowHandle().background(Color.paper) }
+  }
+
+  private func bar(width: CGFloat) -> some View {
+    let pdf = app.pdfs.owner(note.id)
+    // Keep equal room on both sides, including the extra action for a PDF companion.
+    let side = CGFloat(pdf == nil ? 204 : 246) + 14 + 12
+    return HStack(spacing: 12) {
+      HStack(spacing: 6) {
+        Color.clear.frame(width: 70, height: 1)
+        IconButton(title: app.commandHelp(app.previousNote.map { "Back to “\($0.displayTitle)”" } ?? "Back", .back), symbol: "arrow-left") {
+          app.goBack()
+        }
+        IconButton(title: app.commandHelp(app.showsNoteList ? "Hide note list" : "Show note list", .sidebar), symbol: "panel-left", isOn: app.showsNoteList) {
+          app.showsNoteList.toggle()
         }
       }
-      .fixedSize()
-      Spacer()
-      Text("Edited \(note.updated.ago().lowercasedStart)").font(.system(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit()
-        .lineLimit(1).padding(.trailing, 6)
-      IconButton(title: note.isPinned ? "Unpin" : "Pin", symbol: note.isPinned ? "pin.fill" : "pin") {
-        app.library.updateNote(note.id) { $0.isPinned.toggle() }
+      .frame(maxWidth: .infinity, alignment: .leading)
+
+      HStack(spacing: 6) {
+        notebookButton
+          .frame(maxWidth: min(218, max(100, width - 2 * side - 112)))
+          .fixedSize(horizontal: true, vertical: false)
+        statusButton
       }
-      IconButton(title: "About this note (⌥⌘I)", symbol: "info", isOn: app.notePane == .info) { app.toggle(.info) }
-      IconButton(title: "Focus mode (⌘.)", symbol: "maximize-2") { app.isFocusMode = true }
-      Dropdown(width: 264) { NoteItems(app: app, note: note, place: .open).choices } label: {
-        Icon("ellipsis").frame(width: 36, height: 36).contentShape(.rect)
+      .layoutPriority(1)
+
+      HStack(spacing: 6) {
+        if let pdf {
+          IconButton(title: "Open PDF", symbol: "book-open") { app.openPDF(pdf, withNote: true) }
+        }
+        IconButton(title: note.isPinned ? "Unpin" : "Pin", symbol: note.isPinned ? "pin.fill" : "pin") {
+          app.library.updateNote(note.id) { $0.isPinned.toggle() }
+        }
+        IconButton(title: app.commandHelp("About this note", .contents), symbol: "info", isOn: app.notePane == .info) { app.toggle(.info) }
+        IconButton(title: "Text settings", symbol: "type") { app.showSettings(.writing) }
+        IconButton(title: app.commandHelp("Focus mode", .focus), symbol: "maximize-2") { app.isFocusMode = true }
+        Dropdown(width: 264) { NoteItems(app: app, note: note, place: .open).choices } label: {
+          Icon("ellipsis").frame(width: 36, height: 36).contentShape(.rect)
+        }
+        .fixedSize().accessibilityLabel("More")
       }
-      .fixedSize().accessibilityLabel("More")
+      .frame(maxWidth: .infinity, alignment: .trailing)
     }
     .padding(.horizontal, 14)
-    .frame(height: 48)
+    .frame(height: 56)
+  }
+
+  private var notebookButton: some View {
+    let notebook = app.library.notebook(of: note)
+    let name = notebook?.name ?? "No notebook"
+    return NotebookDropdown { NoteItems(app: app, note: note).notebooks } label: {
+      HStack(spacing: 6) {
+        Thumbnail(tint: notebook?.tint ?? .grey, seed: notebook?.id ?? note.id, size: 22)
+        Text(name).font(.system(size: 14, weight: .medium)).lineLimit(1).truncationMode(.middle)
+        Icon("chevron-down", size: 15)
+      }
+      .padding(.leading, 6).padding(.trailing, 14).frame(height: 32)
+      .background(Color.fill, in: .capsule).contentShape(.capsule)
+    }
+    .accessibilityLabel("Notebook, \(name)").help("Move to another notebook")
+  }
+
+  private var statusButton: some View {
+    Dropdown { NoteItems(app: app, note: note).statuses } label: {
+      if let status = note.status {
+        Label(status.label, icon: status.menuIcon, size: 14).labelStyle(.titleAndIcon)
+          .font(.system(size: 13, weight: .semibold)).foregroundStyle(status.tint.badgeInk(scheme))
+          .padding(.horizontal, 10).frame(height: 25)
+          .background(status.tint.badgeFill(scheme), in: .capsule)
+      } else {
+        Text("Set status").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk).frame(height: 25).contentShape(.rect)
+      }
+    }
+    .fixedSize().accessibilityLabel("Status, \(note.status?.label ?? "None")")
   }
 }
 
-private struct TabRow: View {
+struct TabRow: View {
   let app: AppModel
   var body: some View {
     ScrollView(.horizontal) {
       HStack(spacing: 4) {
+        ForEach(app.pdfs.tabs, id: \.self) { id in
+          if let item = app.pdfs.document(id) {
+            HStack(spacing: 6) {
+              Button { app.openPDF(item) } label: {
+                Label(item.name, icon: "file-text").font(.system(size: 14, weight: .semibold)).lineLimit(1).frame(maxWidth: 180)
+              }
+              Button { app.closePDF(id) } label: { Icon("x", size: 13).frame(width: 20, height: 20) }
+                .accessibilityLabel("Close \(item.name)")
+            }
+            .buttonStyle(.plain).padding(.horizontal, 8).frame(height: 34)
+            .background(app.pdfs.reader?.item.id == id ? Color.strongFill : .fill, in: .rect(cornerRadius: 10))
+          }
+        }
         ForEach(app.tabs, id: \.self) { id in
           let isOn = app.noteID == id
           let title = app.library.note(id)?.displayTitle ?? "Untitled"
@@ -113,7 +173,7 @@ private struct TabRow: View {
           }
           .fixedSize()
         }
-        IconButton(title: "New note (⌘N)", symbol: "plus") { app.newNote() }
+        IconButton(title: app.commandHelp("New note", .newNote), symbol: "plus") { app.newNote() }
       }
       .padding(.horizontal, 14)
       .focusable(false)
@@ -128,7 +188,7 @@ private struct SideList: View {
   let app: AppModel
   var body: some View {
     let scope = app.listScope
-    ScrollView {
+    StashScrollView(rowInset: 10) {
       LazyVStack(alignment: .leading, spacing: 2) {
         ForEach(app.library.notes(in: scope)) { note in
           let isOn = app.noteID == note.id
@@ -147,14 +207,13 @@ private struct SideList: View {
           .accessibilityAddTraits(isOn ? .isSelected : [])
         }
       }
-      .padding(.horizontal, 10)
       .padding(.bottom, 16)
     }
     .safeAreaInset(edge: .top, spacing: 0) {
       HStack {
         Text(app.title(of: scope)).font(.system(size: 17, weight: .bold)).lineLimit(1)
         Spacer()
-        IconButton(title: "New note (⌘N)", symbol: "plus") { app.newNote() }
+        IconButton(title: app.commandHelp("New note", .newNote), symbol: "plus") { app.newNote() }
       }
       .padding(.leading, 22).padding(.trailing, 10)
       .frame(height: 52)

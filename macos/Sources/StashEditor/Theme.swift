@@ -19,6 +19,7 @@ public enum Theme {
   public static let ink = NSColor.adaptive(0x0c0c0d, 0xf5f5f6)
   public static let secondary = NSColor.adaptive(0x5c5c61, 0xa6a6ad)
   public static let fill = NSColor.adaptive(0xf3f3f4, 0x1d1d20)
+  public static let strongFill = NSColor.adaptive(0xe7e7ea, 0x2b2b2f)
   public static let line = NSColor.adaptive(0xe5e5e8, 0x2a2a2e)
   public static var accent: NSColor { Look.current.accent }
   public static let highlight = NSColor.adaptive(0xffe27a, 0x6b5400)
@@ -29,7 +30,7 @@ public enum Theme {
 
   /// Tags have a color of their own, mixed with some ink to stay readable.
   public static func tag(_ tag: String) -> NSColor { tags[Hashtag.tone(of: tag)].text }
-  static func tagFill(_ tag: String) -> NSColor { tags[Hashtag.tone(of: tag)].fill }
+  public static func tagFill(_ tag: String) -> NSColor { tags[Hashtag.tone(of: tag)].fill }
   private static let tags: [(text: NSColor, fill: NSColor)] = [
     (0x494bcb, 0x8b8df0), (0x2b6cb0, 0x63a4e8), (0x2c7a7b, 0x4fc4ba), (0x2f855a, 0x68c98f),
     (0xc48a0e, 0xf2b01e), (0xdd6b20, 0xf6935a), (0xb83280, 0xf487b6), (0x6b46c1, 0xb794f4),

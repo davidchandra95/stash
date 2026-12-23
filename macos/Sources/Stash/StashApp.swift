@@ -150,31 +150,46 @@ private struct AppCommands: Commands {
   /// What is around a note is only in the main window.
   private var isOutsideNote: Bool { app.noteID == nil || app.keyNoteID != nil }
 
+  private var blocked: Bool { !isReady || app.keyNoteID == nil && app.overlay != nil }
+  private var canCycle: Bool {
+    app.keyNoteID == nil && (app.noteID != nil || app.pdfs.reader != nil) && app.tabs.count + app.pdfs.tabs.count > 1
+  }
+  private func noteButton(_ command: MacCommand) -> some View {
+    Button(command.definition.name) { app.runNoteCommand(command) }.keyboardShortcut(app.shortcut(command))
+  }
+
   var body: some Commands {
     CommandGroup(replacing: .newItem) {
       Group {
-        Button("New Note") { app.newNote() }.keyboardShortcut("n")
-        Button("New Task") { app.present(.quickAdd) }.keyboardShortcut("n", modifiers: [.command, .shift])
+        Button("New Note") { app.newNote() }.keyboardShortcut(app.shortcut(.newNote))
+        Button("New Task") { app.present(.quickAdd) }.keyboardShortcut(app.shortcut(.newTask))
         Button("New Project…") { app.newProject() }
+        Button("Import PDF…") { app.choosePDF() }.keyboardShortcut("o").disabled(app.storage == nil)
         Button("New Habit…") { app.newHabit() }
       }
-      .disabled(!isReady)
+      .disabled(blocked)
     }
     CommandGroup(replacing: .appSettings) {
       Group {
-        Button("Settings…") { app.showSettings() }.keyboardShortcut(",")
+        Button("Settings…") { app.showSettings() }.keyboardShortcut(app.shortcut(.settings))
       }
-      .disabled(!isReady)
+      .disabled(blocked)
     }
     CommandGroup(replacing: .saveItem) {
-      Button(app.noteID == nil || app.keyNoteID != nil ? "Close" : "Close Tab") {
-        if let id = app.keyNoteID { app.noteWindows[id]?.window.performClose(nil) } else if let id = app.noteID { app.closeTab(id) } else { app.closeMain() }
+      Button(app.noteID == nil && app.pdfs.reader == nil || app.keyNoteID != nil ? "Close" : "Close Tab") {
+        if let id = app.keyNoteID { app.noteWindows[id]?.window.performClose(nil) } else if let reader = app.pdfs.reader { app.closePDF(reader.item.id) } else if let id = app.noteID { app.closeTab(id) } else { app.closeMain() }
       }
-      .keyboardShortcut("w")
+      .keyboardShortcut(app.shortcut(.closeTab)).disabled(blocked)
       Button("Open Note in New Window") { if let id = app.writingNote?.id { app.openInWindow(id) } }
-        .keyboardShortcut("o", modifiers: [.command, .shift]).disabled(app.writingNote == nil || app.keyNoteID != nil)
+        .keyboardShortcut(app.shortcut(.openWindow)).disabled(blocked || app.writingNote == nil || app.keyNoteID != nil ||
+          app.writingNote.flatMap { app.library.note($0.id) }?.isLinked == true)
+      Group {
+        noteButton(.pin)
+        noteButton(.duplicate)
+        noteButton(.copyLink)
+      }.disabled(blocked || app.writingNote == nil)
       Divider()
-      Button("Export All Notes…") { app.export(notebook: nil) }.disabled(!isReady)
+      Button("Export All Notes…") { app.export(notebook: nil) }.disabled(blocked)
       Button("Sync Now") { app.sync() }.disabled(app.storage?.sync.isConnected != true || app.storage?.sync.isRunning == true)
     }
     CommandGroup(replacing: .undoRedo) {
@@ -188,44 +203,61 @@ private struct AppCommands: Commands {
       Button("Edit Task") { app.editTaskAtPointer() }.keyboardShortcut("e")
       Divider()
       Group {
-        Button("Find in Note…") { app.findInNote() }.keyboardShortcut("f")
-        Button("Find and Replace…") { app.findInNote(replacing: true) }.keyboardShortcut("f", modifiers: [.command, .option])
-        Button("Find Next") { app.moveMatch(1) }.keyboardShortcut("g")
-        Button("Find Previous") { app.moveMatch(-1) }.keyboardShortcut("g", modifiers: [.command, .shift])
+        Button(app.readingPDF == nil ? "Find in Note…" : "Find in PDF…") {
+          if let reader = app.readingPDF { reader.showsFind = true } else { app.findInNote() }
+        }.keyboardShortcut(app.shortcut(.find))
+        Button("Find and Replace…") { app.findInNote(replacing: true) }.keyboardShortcut("f", modifiers: [.command, .option]).disabled(app.readingPDF != nil)
+        Button("Find Next") { if let reader = app.readingPDF { reader.moveMatch(1) } else { app.moveMatch(1) } }.keyboardShortcut("g")
+        Button("Find Previous") { if let reader = app.readingPDF { reader.moveMatch(-1) } else { app.moveMatch(-1) } }.keyboardShortcut("g", modifiers: [.command, .shift])
       }
-      .disabled(app.writingNote == nil || app.keyNoteID == nil && app.overlay != nil)
+      .disabled(app.writingNote == nil && app.pdfs.reader == nil || app.keyNoteID == nil && app.overlay != nil)
     }
     CommandGroup(before: .toolbar) {
       Group {
-        Button("Search Everything") { app.present(.search) }.keyboardShortcut("k")
+        if let reader = app.readingPDF {
+          Button("Zoom In") { reader.zoom(.scale(min(5, max(0.25, reader.scale * 1.25)))) }.keyboardShortcut("+")
+          Button("Zoom Out") { reader.zoom(.scale(min(5, max(0.25, reader.scale / 1.25)))) }.keyboardShortcut("-")
+          Button("Actual Size") { reader.zoom(.scale(1)) }.keyboardShortcut("0")
+          Divider()
+        }
+        Button("Search Note Bodies…") { app.present(.bodySearch) }.keyboardShortcut(app.shortcut(.search))
+        Button("Search Everything") { app.present(.search) }.keyboardShortcut(app.shortcut(.quickOpen))
         Divider()
         ForEach(Array(Area.allCases.enumerated()), id: \.element) { index, area in
           Button(area.title) { app.show(area) }.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
         }
         Divider()
-        Button("Back") { if app.noteID != nil { app.goBack() } else { app.closeProject() } }
-          .keyboardShortcut("[").disabled(app.keyNoteID != nil || app.noteID == nil && app.projectID == nil)
+        Button("Back") { if app.pdfs.reader != nil { app.leavePDF() } else if app.noteID != nil { app.goBack() } else { app.closeProject() } }
+          .keyboardShortcut(app.shortcut(.back)).disabled(app.keyNoteID != nil || app.noteID == nil && app.projectID == nil && app.pdfs.reader == nil)
+        Group {
+          Button("Forward") { app.goForward() }
+            .keyboardShortcut(app.shortcut(.forward)).disabled(isOutsideNote || app.nextNote == nil)
+          Button("Next Tab") { app.cycleTab(1) }.keyboardShortcut(app.shortcut(.nextTab)).disabled(!canCycle)
+          Button("Previous Tab") { app.cycleTab(-1) }.keyboardShortcut(app.shortcut(.previousTab)).disabled(!canCycle)
+          noteButton(.title).disabled(app.writingNote == nil)
+          noteButton(.editor).disabled(app.writingNote == nil)
+        }
         Button(app.showsNoteList ? "Hide Note List" : "Show Note List") { app.showsNoteList.toggle() }
-          .keyboardShortcut("\\").disabled(isOutsideNote)
+          .keyboardShortcut(app.shortcut(.sidebar)).disabled(isOutsideNote)
         Button(app.notePane == .info ? "Hide Note Info" : "Show Note Info") { app.toggle(.info) }
-          .keyboardShortcut("i", modifiers: [.command, .option]).disabled(isOutsideNote)
+          .keyboardShortcut(app.shortcut(.contents)).disabled(isOutsideNote)
         Button(app.isFocusMode ? "Leave Focus Mode" : "Focus Mode") { app.isFocusMode.toggle() }
-          .keyboardShortcut(".").disabled(isOutsideNote)
+          .keyboardShortcut(app.shortcut(.focus)).disabled(isOutsideNote && app.pdfs.reader == nil)
         Divider()
       }
-      .disabled(!isReady)
+      .disabled(blocked)
     }
     CommandMenu("Format") {
       Group {
-        Button("Bold") { app.writingNote?.view.toggleBold(nil) }.keyboardShortcut("b")
-        Button("Italic") { app.writingNote?.view.toggleItalic(nil) }.keyboardShortcut("i")
-        Button("Underline") { app.writingNote?.view.toggleUnderline(nil) }.keyboardShortcut("u")
+        ForEach(MacCommand.writing) { noteButton($0) }
         Divider()
-        ForEach(BlockFormat.allCases) { format in
-          Button(format.title) { app.writingNote?.apply(format) }
+        Menu("Paragraph Style") {
+          ForEach(MacCommand.blocks) { noteButton($0) }
+          Button("Quote") { app.writingNote?.apply(.quote) }
         }
+        Menu("Sections") { ForEach(MacCommand.sections) { noteButton($0) } }
       }
-      .disabled(app.writingNote == nil)
+      .disabled(blocked || app.writingNote == nil)
     }
     CommandMenu("Insert") {
       if let note = app.writingNote { InsertItems(note: note) } else { Text("Open a note first") }

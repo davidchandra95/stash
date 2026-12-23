@@ -27,6 +27,7 @@ struct Toast: Identifiable {
   let id = UUID()
   let message: String
   var undo: (() -> Void)?
+  var viewCapture: (() -> Void)?
   /// What the button is called.
   var action = "Undo"
   /// It shows where it was asked for.
@@ -37,11 +38,12 @@ struct Toast: Identifiable {
 /// What the window shows, and the actions shared by its screens, menus and shortcuts.
 @MainActor @Observable
 final class AppModel {
-  enum Overlay { case quickAdd, search, project, habit, notebook, filter, settings }
+  enum Overlay { case quickAdd, search, bodySearch, project, habit, notebook, filter, settings }
 
   let library: Library
   /// Nil for the sample, which isn't saved.
   private(set) var storage: Storage?
+  let pdfs = PDFDesk()
   private(set) var area = Area.home
   /// The open note. It covers the area it was opened from.
   private(set) var noteID: String?
@@ -49,6 +51,8 @@ final class AppModel {
   var showsNoteList = true
   /// The notes that links were followed from to get to a tab's note, the last one at the end.
   private var trails: [String: [String]] = [:]
+  private var forwardTrails: [String: [String]] = [:]
+  var nextNote: Note? { noteID.flatMap { forwardTrails[$0]?.last }.flatMap { library.note($0) } }
   var notePane: NotePane? { didSet { if case .beside(let id) = oldValue, notePane != oldValue { close(id) } } }
   /// Only the note, without the bars around it.
   var isFocusMode = false
@@ -86,6 +90,7 @@ final class AppModel {
   /// The open project. Without one the area shows them all.
   private(set) var projectID: String?
   var projectLayout = ProjectLayout.cards
+  var showsAllProjects = false
   var projectSort = ProjectSort.health
   var isProjectSortDescending = false
   var showsBoard = false { didSet { if showsBoard != oldValue { finishEdit() } } }
@@ -152,6 +157,16 @@ final class AppModel {
     dayChanges = NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)
       .sink { [weak self] _ in MainActor.assumeIsolated { self?.today = .today } }
     calendar.onOptions = { [weak self] in self?.preferences.calendar = $0 }
+    followTaskReferences()
+  }
+
+  private func followTaskReferences() {
+    withObservationTracking { _ = library.tasks } onChange: { [weak self] in
+      Task { @MainActor in
+        self?.followTaskReferences()
+        self?.renameLinks()
+      }
+    }
   }
   private func apply(_ new: Preferences, since old: Preferences) {
     if new.mode != old.mode { NSApp?.appearance = new.mode.appearance }
@@ -187,6 +202,7 @@ final class AppModel {
     storage.onSynced = { [weak self] in self?.takeSyncedChanges() }
     preferences = storage.preferences
     self.storage = storage
+    await refreshPDFs()
     if preferences.startsWithLastNote, let id = preferences.lastNoteID { self.open(id) }
     startReminders()
   }
@@ -202,6 +218,7 @@ final class AppModel {
   /// Saves everything, including what was typed just now. False when something could not be saved.
   @discardableResult
   func save() async -> Bool {
+    pdfs.reader?.scrolled()
     settle()
     return await storage?.save() ?? true
   }
@@ -241,6 +258,7 @@ final class AppModel {
     let hadWindow = noteWindows[id] != nil
     closeWindow(of: id)
     defer { if hadWindow { say("“\(open.title.isEmpty ? "Untitled" : open.title)” was deleted on another device") } }
+    clearForwardHistory(id)
     for key in trails.keys { trails[key]?.removeAll { $0 == id } }
     if notePane == .beside(id) { notePane = nil }
     let index = tabs.firstIndex(of: id)
@@ -278,6 +296,7 @@ final class AppModel {
     finishEdit()
     leaveNote()
     (selectedTaskID, projectID, habitID) = (nil, nil, nil)
+    pdfs.showingLibrary = false
     self.area = area
   }
   /// The open note, ready for editing.
@@ -312,6 +331,9 @@ final class AppModel {
     finishEdit()
     let previous = noteID
     if previous != id { self.note?.settle() }
+    if let previous, previous != id, !inNewTab, source != nil || !tabs.contains(id) {
+      forwardTrails[previous] = nil
+    }
     let trail = source.map { (trails[$0] ?? []) + [$0] }
     if !tabs.contains(id) {
       if !inNewTab, let previous, let index = tabs.firstIndex(of: previous) {
@@ -328,6 +350,7 @@ final class AppModel {
     show(id)
   }
   private func show(_ id: String) {
+    leavePDF()
     noteID = id
     focusedNoteID = id
     if notePane == .beside(id) { notePane = nil }
@@ -341,6 +364,7 @@ final class AppModel {
   }
   private func connect(_ open: OpenNote) {
     connectLinks(open)
+    if storage != nil { open.rememberFolds() }
     open.onSettle = { [weak self] in self?.save($0) }
     open.onEdit = { [weak self, id = open.id] in self?.storage?.typed(in: id) }
   }
@@ -357,8 +381,10 @@ final class AppModel {
   var previousNote: Note? { noteID.flatMap { trails[$0]?.last }.flatMap { library.note($0) } }
   /// Goes back to where a link was followed, or else to the list.
   func goBack() {
-    guard let id = noteID, var trail = trails.removeValue(forKey: id), let previous = trail.popLast() else { return leaveNote() }
-    guard prepare(previous, { [weak self] in self?.open(previous) }) else { return }
+    guard let id = noteID, var trail = trails[id], let previous = trail.popLast() else { return leaveNote() }
+    guard prepare(previous, { [weak self] in self?.goBack() }) else { return }
+    trails[id] = nil
+    forwardTrails[previous] = (forwardTrails.removeValue(forKey: id) ?? []) + [id]
     note?.settle()
     if !tabs.contains(previous), let index = tabs.firstIndex(of: id) {
       tabs[index] = previous
@@ -367,7 +393,20 @@ final class AppModel {
     }
     show(previous)
   }
+  func goForward() {
+    guard let id = noteID, var trail = forwardTrails[id], let next = trail.popLast(),
+      prepare(next, { [weak self] in self?.goForward() }) else { return }
+    let back = (trails[id] ?? []) + [id]
+    open(next, followedFrom: id)
+    trails[next] = back
+    forwardTrails[next] = trail.isEmpty ? nil : trail
+  }
+  private func clearForwardHistory(_ id: String) {
+    forwardTrails[id] = nil
+    for key in Array(forwardTrails.keys) { forwardTrails[key]?.removeAll { $0 == id } }
+  }
   func leaveNote() {
+    leavePDF()
     loading?.cancel()
     guard let id = noteID else { return }
     note?.settle()
@@ -376,6 +415,8 @@ final class AppModel {
     if isBlank(id) { closeTab(id) }
   }
   func closeTab(_ id: String) {
+    clearForwardHistory(id)
+    if pdfs.companion == id { hidePDFNote() }
     openNotes[id]?.settle()
     let index = tabs.firstIndex(of: id)
     tabs.removeAll { $0 == id }
@@ -397,6 +438,7 @@ final class AppModel {
   }
   /// Closes a note everywhere, because it is going away.
   func forget(_ id: String) {
+    clearForwardHistory(id)
     for key in trails.keys { trails[key]?.removeAll { $0 == id } }
     if notePane == .beside(id) { notePane = nil }
     closeWindow(of: id)
@@ -407,6 +449,10 @@ final class AppModel {
 
   /// Moves a note to a window of its own, with its place and its undo steps.
   func openInWindow(_ id: String) {
+    if library.note(id)?.isLinked == true {
+      say("Linked Markdown notes open in the main window.")
+      return open(id)
+    }
     if let own = noteWindows[id] { return bringForward(own.window) }
     guard prepare(id, { [weak self] in self?.openInWindow(id) }), let open = openNotes[id] else { return }
     loading?.cancel()
@@ -415,13 +461,22 @@ final class AppModel {
     let own = NoteWindow(self, id, from: keyNoteID.flatMap { noteWindows[$0]?.window } ?? window)
     // Before it leaves the main window, so that it isn't let go of.
     noteWindows[id] = own
+    clearForwardHistory(id)
     for key in trails.keys { trails[key]?.removeAll { $0 == id } }
     if notePane == .beside(id) { notePane = nil }
     if tabs.contains(id) { closeTab(id) }
     openNotes[id] = new
     bringForward(own.window)
   }
-  func openInMainWindow(_ id: String) {
+  func attachPDFNote(_ id: String) {
+    guard let reader = pdfs.reader, noteWindows[id] == nil, library.note(id)?.content != nil,
+      prepare(id, {}) else { return }
+    if !tabs.contains(id) { tabs.append(id) }
+    openNotes[id]?.takesFocus = false
+    pdfs.companion = id
+    UserDefaults.standard.set(true, forKey: "pdf.notes." + reader.item.id)
+  }
+  func openInMainWindow(_ id: String, besidePDF: Bool = false) {
     guard let own = noteWindows.removeValue(forKey: id), let open = openNotes[id] else { return }
     let new = remake(open)
     new.takesFocus = true
@@ -429,7 +484,7 @@ final class AppModel {
     if keyNoteID == id { keyNoteID = nil }
     own.window.close()
     showMain()
-    self.open(id, inNewTab: noteID != nil)
+    if !besidePDF { self.open(id, inNewTab: noteID != nil) }
   }
   func noteWindowClosed(_ id: String) {
     guard noteWindows.removeValue(forKey: id) != nil else { return }
@@ -546,27 +601,47 @@ final class AppModel {
     say("“\(note.displayTitle)” restored") { [library] in library.updateNote(id) { $0.isTrashed = true } }
   }
   func move(_ id: String, to notebookID: String?) {
-    library.updateNote(id) { $0.notebookIDs = notebookID.map { [$0] } ?? [] }
+    guard let note = library.note(id), note.isLinked == (library.notebook(notebookID)?.rootID != nil) else { return }
+    let extra = note.isLinked ? note.notebookIDs.filter { library.notebook($0)?.rootID == nil } : []
+    library.updateNote(id) { $0.notebookIDs = (notebookID.map { [$0] } ?? []) + extra }
   }
 
-  /// The notebook being named, and the one it goes in.
-  struct NewNotebook { var parentID: String? }
-  var notebookBeingNamed: NewNotebook?
-  func newNotebook(in parentID: String? = nil) { notebookBeingNamed = NewNotebook(parentID: parentID) }
-  func addNotebook(named name: String) {
-    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-    defer { notebookBeingNamed = nil }
-    guard let parentID = notebookBeingNamed?.parentID, !name.isEmpty else {
-      if !name.isEmpty { open(library.addNotebook(named: name, tint: nextTint)) }
-      return
+  var notebookBeingNamed: Notebook?
+
+  func notebookDraft(in parentID: String? = nil) -> Notebook {
+    var parent = library.notebook(parentID)
+    if parentID == nil, area == .notes, case .notebook(let id) = scope,
+      let root = library.notebook(library.root(of: id)), root.rootID == nil {
+      parent = root
     }
-    open(library.addNotebook(named: name, tint: library.notebook(parentID)?.tint ?? nextTint, parentID: parentID))
+    return Notebook(name: "", tint: parent?.tint ?? nextTint, parentID: parent?.id)
+  }
+
+  func newNotebook(in parentID: String? = nil) { notebookBeingNamed = notebookDraft(in: parentID) }
+
+  func addNotebook(_ draft: Notebook) {
+    let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty else { return }
+    if let parentID = draft.parentID {
+      guard let parent = library.notebook(parentID) else {
+        say("The parent notebook is no longer available.")
+        return
+      }
+      if parent.rootID != nil {
+        folderTask { [self] storage in
+          try await storage.createChild(parentID, named: name)
+          if let created = library.children(of: parentID).first(where: { $0.name == name }) { open(created) }
+        }
+        return
+      }
+    }
+    open(library.addNotebook(named: name, tint: draft.tint, parentID: draft.parentID))
   }
   func editNotebook(_ id: String) {
     editedNotebook = library.notebook(id)
     if editedNotebook != nil { present(.notebook) }
   }
-  private func open(_ notebook: Notebook) {
+  func open(_ notebook: Notebook) {
     show(.notes)
     noteFilter = NoteFilter()
     scope = .notebook(notebook.id)
@@ -706,7 +781,7 @@ final class AppModel {
     say(message) { [library] in library.restore(before) }
   }
   func setSchedule(_ schedule: Schedule, of task: TaskItem) {
-    change(task.id, { $0.due == task.due ? nil : "“\($0.title)”: \($0.when(self.today))" }) { $0.schedule = schedule }
+    change(task.id, { $0.due == task.due && $0.work == task.work ? nil : "“\($0.title)”: \($0.when(self.today))" }) { $0.schedule = schedule }
   }
   func setPriority(_ priority: Priority, of id: String) {
     change(id, { "“\($0.title)”: \(priority == .none ? "no" : priority.label.lowercased()) priority" }) { $0.priority = priority }
@@ -813,8 +888,14 @@ final class AppModel {
       if self?.toast?.id == toast.id { self?.toast = nil }
     }
   }
-  func undoToast() {
-    toast?.undo?()
-    toast = nil
+  func sayCapture(_ message: String, view: @escaping () -> Void, undo: @escaping () -> Void) {
+    say(message, undo: undo)
+    toast?.viewCapture = view
   }
+  func undoToast() {
+    let action = toast?.undo
+    toast = nil
+    action?()
+  }
+  func dismissToast() { toast = nil }
 }

@@ -639,6 +639,78 @@ struct ShellTests {
     let area = app.calendar.drag.hoursArea
     return CGPoint(x: area.minX + (CGFloat(day) + 0.5) * area.width / 7, y: area.minY + CGFloat(minute) / 60 * CGFloat(app.calendar.options.hourHeight))
   }
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
+  func drawsPlanningViews() async throws {
+    let folder = URL(filePath: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"]!)
+    for (mode, appearance, width, height) in [("light", NSAppearance.Name.aqua, 900, 650), ("dark", .darkAqua, 1360, 850)] {
+      window.setContentSize(NSSize(width: width, height: height))
+      window.appearance = NSAppearance(named: appearance)
+      func capture(_ name: String) async throws {
+        try await settle(0.28)
+        let view = try #require(window.contentView)
+        view.layoutSubtreeIfNeeded()
+        let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: image)
+        try image.representation(using: .png, properties: [:])!.write(to: folder.appending(path: "p4-\(name)-\(mode).png"))
+      }
+      app.show(.projects)
+      app.projectLayout = .cards
+      try await capture("cards")
+      app.projectLayout = .table
+      try await capture("table")
+      app.show(.habits)
+      try await capture("habits")
+      app.show(.calendar)
+      app.calendar.options.dayCount = 14
+      for view in CalendarView.allCases {
+        app.calendar.view = view
+        try await capture(view.rawValue)
+      }
+    }
+  }
+
+  @Test func linkedFolderInMainWindow() async throws {
+    let data = Self.folder(), files = Self.folder()
+    defer {
+      try? FileManager.default.removeItem(at: data)
+      try? FileManager.default.removeItem(at: files)
+    }
+    try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+    let path = files.appending(path: "Field notes.md")
+    let markdown = "## Next steps\n\nReview **the plan** and the [project](https://example.com).\n\n- [x] Read notes\n- [ ] Share findings\n"
+    try Data(markdown.utf8).write(to: path)
+    try await app.open(data)
+    let storage = try #require(app.storage)
+    try await storage.linkFolder(storage.scanFolder(files), named: "Research")
+    let book = try #require(app.library.notebooks.first { $0.rootID != nil })
+    let note = try #require(app.library.notes.first { $0.isLinked })
+    app.open(book)
+    try await settle()
+    func capture(_ name: String) async throws {
+      guard let dir = ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] else { return }
+      for (mode, appearance, width) in [("light", NSAppearance.Name.aqua, 900), ("dark", .darkAqua, 1200)] {
+        window.setContentSize(NSSize(width: width, height: 740))
+        window.appearance = NSAppearance(named: appearance)
+        try await settle(0.25)
+        let view = try #require(window.contentView)
+        view.layoutSubtreeIfNeeded()
+        let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: image)
+        try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: dir).appending(path: "p6-\(name)-\(mode).png"))
+      }
+    }
+    try await capture("folder")
+    app.open(note.id)
+    try await settle(0.3)
+    #expect(app.note?.doc.firstChild?.type.name == "heading")
+    try await capture("note")
+    #expect(await app.save())
+    #expect(try Data(contentsOf: path) == Data(markdown.utf8))
+    try Data("From another editor".utf8).write(to: path)
+    try await storage.refreshFolder(try #require(book.rootID))
+    #expect(app.note?.doc.textContent == "From another editor")
+  }
+
   @Test func plansOnTheCalendar() async throws {
     let monday = app.today.startOfWeek(1)
     var event = TaskItem(title: "Studio visit")
@@ -659,6 +731,17 @@ struct ShellTests {
     try await settle(0.2)
     let scrolled = drag.hoursInSight.minY - drag.hoursArea.minY
     #expect(scrolled == 9 * 54 || scrolled == drag.hoursArea.height - drag.hoursInSight.height, "Dragging can scroll")
+
+    var draft = TaskItem(title: "Draft due Friday")
+    draft.due = monday.adding(days: 4)
+    app.library.add(draft)
+    drag.move(draft, .tray, to: point(1, minute: 12 * 60))
+    finish()
+    let planned = try #require(app.library.task(draft.id))
+    #expect(planned.work?.first == monday.adding(days: 1) && planned.due == draft.due)
+    #expect(!app.library.unplanned().contains { $0.id == draft.id })
+    app.undoToast()
+    #expect(app.library.task(draft.id)?.work == nil && app.library.task(draft.id)?.due == draft.due)
 
     let block = CalendarLayout.blocks([event], on: monday)[0]
     drag.move(event, .block(block, grab: 20), to: point(0, minute: 620))
@@ -802,6 +885,79 @@ struct ShellTests {
     let updated = app.library.note("garden")?.updated
     app.leaveNote()
     #expect(app.library.note("garden")?.updated == updated, "Reading a note does not change it")
+  }
+
+  @Test func shortcutBindingsKeepNativeDefaultsAndRespectOverrides() throws {
+    let bindings = MacCommand.allCases.map { $0.key(in: app.preferences) }.filter { !$0.isEmpty }
+    #expect(Set(bindings).count == bindings.count)
+    for key in bindings { #expect(MacCommand.shortcut(key) != nil, "\(key)") }
+    #expect(app.keyLabel(.quickOpen) == "⌘K")
+    #expect(app.keyLabel(.previousTab) == "⌃⇧Tab")
+    #expect(MacCommand.bold.conflict("Mod+k", in: app.preferences) != nil)
+    #expect(MacCommand.bold.conflict("Mod+c", in: app.preferences) != nil)
+    #expect(MacCommand.bold.conflict("n", in: app.preferences) != nil)
+    app.preferences.shortcuts["quick-open"] = "Mod+p"
+    app.preferences.shortcuts["link"] = "Mod+k"
+    app.preferences.shortcuts["bold"] = ""
+    #expect(app.keyLabel(.link) == "⌘K")
+    #expect(app.keyLabel(.quickOpen) == "⌘P")
+    #expect(app.shortcut(.bold) == nil)
+    let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .option],
+      timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "™", charactersIgnoringModifiers: "2", isARepeat: false, keyCode: 19))
+    #expect(MacCommand.binding(for: event) == "Mod+Alt+2")
+  }
+
+  @Test func shortcutCommandsUseTheFocusedNote() async throws {
+    app.newNote(titled: "Practice")
+    try await settle(0.25)
+    let note = try #require(app.note)
+    app.runNoteCommand(.title)
+    #expect(note.view.titleField.currentEditor() != nil)
+    app.runNoteCommand(.editor)
+    #expect(window.firstResponder === note.view)
+    app.runNoteCommand(.h3)
+    try await type("Sketch")
+    #expect(note.doc.firstChild?.attrs["level"]?.int == 3)
+    app.runNoteCommand(.paragraph)
+    #expect(note.doc.firstChild?.type.name == "paragraph")
+    app.runNoteCommand(.checklist)
+    #expect(note.doc.firstChild?.firstChild?.listKind == .task)
+    app.openBeside("soup")
+    try await settle()
+    let pinned = app.library.note("soup")?.isPinned
+    app.runNoteCommand(.pin)
+    #expect(app.library.note("soup")?.isPinned != pinned)
+    app.present(.settings)
+    app.runNoteCommand(.pin)
+    #expect(app.library.note("soup")?.isPinned != pinned)
+    app.dismissOverlay()
+    app.settle()
+    #expect(app.library.searchBodies("Sketch").contains { $0.id == note.id })
+    #expect(!app.library.searchBodies("Practice").contains { $0.id == note.id })
+  }
+
+  @Test func shortcutTabOrderAndForwardHistory() {
+    app.open("garden")
+    app.open("week", followedFrom: "garden")
+    app.open("soup", followedFrom: "week")
+    app.goBack()
+    app.goBack()
+    #expect(app.noteID == "garden")
+    app.goForward()
+    #expect(app.noteID == "week" && app.previousNote?.id == "garden")
+    app.goForward()
+    #expect(app.noteID == "soup")
+    app.goBack()
+    app.open("small", followedFrom: "week")
+    #expect(app.nextNote == nil)
+    app.open("garden", inNewTab: true)
+    app.cycleTab(1)
+    #expect(app.noteID == "small")
+    app.cycleTab(-1)
+    #expect(app.noteID == "garden")
+    app.present(.quickAdd)
+    app.cycleTab(1)
+    #expect(app.noteID == "garden")
   }
 
   @Test func opensAndClosesTabs() async throws {
@@ -961,8 +1117,43 @@ struct ShellTests {
     #expect(sync.summary(now: now) == "Synced just now")
     sync.problem = "No"
     #expect(sync.summary(now: now) == "Couldn’t sync")
+    sync.needsCredentials = true
+    #expect(sync.summary(now: now) == "Couldn’t sync")
+    sync.minutes = 5
+    #expect(sync.summary(now: now) == "Automatic sync paused")
     sync.isRunning = true
     #expect(sync.summary(now: now) == "Syncing…" && sync.waiting.isEmpty)
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
+  func drawsPausedSync() async throws {
+    let folder = URL(filePath: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"]!), data = Self.folder()
+    defer { try? FileManager.default.removeItem(at: data) }
+    try await app.open(data)
+    let storage = try #require(app.storage)
+    app.showSettings(.sync)
+    let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 304), styleMask: .borderless, backing: .buffered, defer: false)
+    panel.contentView = NSHostingView(rootView: SyncPopover(storage: storage, sync: {}, showSettings: {}))
+    panel.contentView?.layoutSubtreeIfNeeded()
+    try await settle()
+    // Only the view state is connected. Never schedule a sync or read credentials.
+    var state = SyncState()
+    (state.isConnected, state.server, state.minutes) = (true, "https://stash.example.com", 5)
+    (state.needsCredentials, state.pending) = (true, 3)
+    state.problem = "Stash couldn’t access the sync token in Keychain. Click Sync now to allow access, or sign in again."
+    storage.sync = state
+    for (mode, appearance, width, height) in [("light", NSAppearance.Name.aqua, 900, 650), ("dark", .darkAqua, 1280, 800)] {
+      window.setContentSize(NSSize(width: width, height: height))
+      for (name, target) in [("settings", window), ("popover", panel)] {
+        target.appearance = NSAppearance(named: appearance)
+        try await settle()
+        let view = try #require(target.contentView)
+        view.layoutSubtreeIfNeeded()
+        let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: image)
+        try image.representation(using: .png, properties: [:])!.write(to: folder.appending(path: "sync-\(name)-\(mode).png"))
+      }
+    }
   }
 
   @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))

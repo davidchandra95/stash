@@ -31,7 +31,7 @@ export MACOSX_DEPLOYMENT_TARGET=27.0 STASH_SYNC_TEST_CA_FILE=$work/ca.pem
 target=aarch64-apple-darwin
 cargo build --quiet --locked --manifest-path ../src-tauri/Cargo.toml -p stash-ffi --features sync-test --target $target
 library=../src-tauri/target/$target/debug/libstash_ffi.a
-if [[ ! -e $work/StashCore.xcframework || $library -nt $work/StashCore.xcframework ]]; then
+if [[ ! -e $work/StashCore.xcframework || $library -nt $work/StashCore.xcframework || ../crates/stash-ffi/include/stash.h -nt $work/StashCore.xcframework || ../crates/stash-ffi/include/module.modulemap -nt $work/StashCore.xcframework ]]; then
   rm -rf $work/StashCore.xcframework
   xcodebuild -create-xcframework -library $library -headers ../crates/stash-ffi/include -output $work/StashCore.xcframework >/dev/null
 fi

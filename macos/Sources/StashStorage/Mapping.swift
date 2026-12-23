@@ -13,6 +13,7 @@ private func keep<Stored, Shown: Equatable>(_ stored: Stored?, reads: (Stored) -
 extension Notebook {
   init(_ record: NotebookRecord) {
     self.init(id: record.id, name: record.name, tint: Tint(hex: record.color), parentID: record.parentId)
+    (rootID, relativePath) = (record.rootId, record.relativePath)
   }
 }
 extension NotebookRecord {
@@ -28,6 +29,7 @@ extension Note {
     self.init(
       id: record.id, title: record.title, notebookIDs: record.notebookIds, text: Note.oneLine(record.text), progress: progress,
       updated: Date(milliseconds: record.updated))
+    (isLinked, linkedPath, fileUnavailable) = (record.source != nil, record.source?.relativePath, record.source?.unavailable)
     (tags, status) = (record.tags, record.status.flatMap(NoteStatus.init))
     (isPinned, isQuickAccess, isTrashed) = (record.pinned, record.quickAccess, record.trashed)
   }
@@ -71,7 +73,7 @@ extension TaskItem {
     isStarted = record.status == "doing"
     completed = record.status == "done" ? Date(milliseconds: record.completedAt ?? record.created) : nil
     schedule = record.shown.schedule
-    (reminders, workStart) = (record.reminders, record.workStart)
+    (reminders, work) = (record.reminders, record.work)
   }
 }
 extension TaskRecord {
@@ -89,6 +91,21 @@ extension TaskRecord {
     deletedAt = nil
     // A date without room for its rule keeps the rule until one of them is changed.
     if stored?.shown.schedule != task.schedule { set(task.schedule) }
+    if let work = task.work {
+      guard stored?.work != work || stored?.shown.schedule != task.schedule else { return }
+      switch work.period {
+      case .allDay(let first, let last):
+        schedule = .allDay(start: first.text, end: last.adding(days: 1)!.text)
+      case .timed(let start, let end, let zone):
+        if let end { schedule = .range(start: start.milliseconds, end: end.milliseconds, timeZone: zone) }
+        else { schedule = .point(start: start.milliseconds, timeZone: zone) }
+      }
+      dueLinked = work.linked
+      dueDate = work.linked ? nil : task.due?.text
+      dueTime = work.linked ? nil : task.time?.text
+    } else if stored?.work != nil && task.time == nil {
+      (schedule, dueLinked, dueDate, dueTime) = (nil, false, task.due?.text, nil)
+    }
   }
 
   /// How the app shows the dates. `fits` is false when the stored schedule has more to it, such as several days.
@@ -97,8 +114,8 @@ extension TaskRecord {
       TaskRepeat(
         $0.unit, every: $0.interval, on: Set($0.weekdays ?? []), monthDay: $0.monthDay, afterCompletion: $0.from == "completion")
     }
-    // A deadline of its own comes first. The time set aside to work on it is not shown yet.
-    if dueDate != nil || !hasLinkedSchedule {
+    // A separate deadline stays in the date picker. Work is shown alongside it.
+    if !dueLinked || schedule == nil {
       let shown = StashModel.Schedule(dueDate.flatMap(Day.init), dueTime.flatMap(Clock.init), repeats: rule)
       return (shown, schedule == nil)
     }
@@ -116,30 +133,28 @@ extension TaskRecord {
       return (StashModel.Schedule(Day(Date(milliseconds: end - 1)), repeats: rule), false)
     }
   }
-  /// When work on it starts, where `shown` leaves that out.
-  var workStart: Date? {
-    guard !shown.fits else { return nil }
+  var work: CalendarWork? {
     switch schedule {
-    case .point(let start, _), .range(let start, _, _): return Date(milliseconds: start)
+    case .allDay(let start, let end):
+      guard let first = Day(start), let last = Day(end)?.adding(days: -1), first <= last else { return nil }
+      return CalendarWork(.allDay(first, last), linked: dueLinked)
+    case .point(let start, let zone) where !shown.fits:
+      return CalendarWork(.timed(Date(milliseconds: start), nil, zone: zone), linked: dueLinked)
+    case .range(let start, let end, let zone) where !shown.fits:
+      return CalendarWork(.timed(Date(milliseconds: start), Date(milliseconds: end), zone: zone), linked: dueLinked)
     default: return nil
     }
   }
-  private var hasLinkedSchedule: Bool { schedule != nil && (dueLinked || dueDate == nil) }
 
   /// Stores new dates the way the current app does: a time makes a schedule, a day alone is a due date.
   private mutating func set(_ new: StashModel.Schedule) {
-    let (old, fits) = shown
+    let old = shown.schedule
     self.repeat = new.repeats.map {
       Repeat(
         unit: $0.unit, interval: $0.interval, weekdays: $0.weekdays.isEmpty ? nil : $0.weekdays.sorted(), monthDay: $0.monthDay,
         from: $0.afterCompletion ? "completion" : "schedule")
     }
     if (old.day, old.time, old.endTime) == (new.day, new.time, new.endTime) { return }
-    if !fits, let from = old.day, let to = new.day, new.time == nil {
-      // Only the day was changed. What isn't shown moves along or stays.
-      if hasLinkedSchedule { schedule = schedule!.moved(days: from.days(until: to)) } else { (dueDate, dueTime) = (to.text, nil) }
-      return
-    }
     (schedule, dueLinked, dueDate, dueTime) = (nil, false, new.day?.text, new.time?.text)
     guard let day = new.day, let time = new.time, let start = Date(day, time) else { return }
     let zone = TimeZone.current.identifier
@@ -152,36 +167,6 @@ extension TaskRecord {
     (dueLinked, dueDate, dueTime) = (true, nil, nil)
   }
 }
-extension TaskRecord.Schedule {
-  fileprivate func moved(days: Int) -> Self {
-    func moved(_ moment: Int64, _ zone: String) -> Int64 {
-      var calendar = Calendar(identifier: .gregorian)
-      calendar.timeZone = TimeZone(identifier: zone) ?? .current
-      return calendar.date(byAdding: .day, value: days, to: Date(milliseconds: moment))!.milliseconds
-    }
-    func moved(_ day: String) -> String { Day(day)?.adding(days: days)?.text ?? day }
-    switch self {
-    case .allDay(let start, let end): return .allDay(start: moved(start), end: moved(end))
-    case .point(let start, let zone): return .point(start: moved(start, zone), timeZone: zone)
-    case .range(let start, let end, let zone): return .range(start: moved(start, zone), end: moved(end, zone), timeZone: zone)
-    }
-  }
-}
-extension Clock {
-  init?(_ date: Date) {
-    let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-    self.init(hour: parts.hour!, minute: parts.minute!)
-  }
-}
-extension Date {
-  /// Nil for a time that the clocks skip on that day.
-  init?(_ day: Day, _ time: Clock) {
-    let parts = DateComponents(year: day.year, month: day.month, day: day.day, hour: time.minutes / 60, minute: time.minutes % 60)
-    guard let date = Calendar.current.date(from: parts), Day(date) == day, Clock(date) == time else { return nil }
-    self = date
-  }
-}
-
 extension Habit {
   init?(_ record: HabitRecord) {
     guard let start = Day(record.startDate) else { return nil }

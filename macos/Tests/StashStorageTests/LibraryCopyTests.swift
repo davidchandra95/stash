@@ -30,10 +30,17 @@ struct LibraryCopyTests {
   @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_LIBRARY_COPY"] != nil))
   func keepsARealLibrary() async throws {
     let folder = URL(filePath: ProcessInfo.processInfo.environment["STASH_LIBRARY_COPY"]!)
+    try #require(FileManager.default.fileExists(atPath: folder.appending(path: ".isolated-copy").path))
     var library: Library! = Library()
     let start = ContinuousClock.now
     var storage: Storage? = try await Storage.open(folder, in: library)
     print("Copy: opened in \(ContinuousClock.now - start)")
+    let pdfs = try await storage!.listPDFs()
+    for pdf in pdfs.documents {
+      let path = try await storage!.pdfURL(pdf.id)
+      try #require(path.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL.path == folder.standardizedFileURL.path)
+    }
+    print("Copy: \(pdfs.documents.count) PDFs, \(pdfs.companions.count) companion notes")
     let progress = Dictionary(uniqueKeysWithValues: library.notes.map { ($0.id, $0.progress) })
     #expect(await storage!.save())
     _ = storage
@@ -49,7 +56,15 @@ struct LibraryCopyTests {
     var (notes, linked, unreadable, changed, texts, textsWithLinks, lists, tags, saved) = (0, 0, 0, 0, 0, 0, 0, 0, 0)
     var slowest = Duration.zero, kinds: [String: Int] = [:], words = 0
     for record in main.notes {
-      if record.source != nil { linked += 1; continue }
+      if record.source != nil {
+        linked += 1
+        let loaded = try await file.loadedNote(record.id)
+        try loaded.content.check()
+        let rebuilt = try MarkdownSource.write(loaded.content, over: loaded.markdown)
+        let matching = loaded.record.source?.markdown?.utf8.elementsEqual(rebuilt.utf8) == true
+        try #require(matching, "Linked Markdown changed while reading")
+        continue
+      }
       notes += 1
       let before = try await content(record.id)
       let clock = ContinuousClock.now
@@ -80,7 +95,10 @@ struct LibraryCopyTests {
       ]
       let reply: SavedNote = try await file.call("save_note", { try JSONValue.object(input).data() }, reply: LibraryFile.decode)
       if reply.tags.sorted() != record.tags.sorted() { tags += 1 }
-      if try await content(record.id) != before { saved += 1 }
+      let after = try await content(record.id)
+      let preserved = after == node.json
+      try #require(preserved, "Saving changed the decoded document")
+      if after != before { saved += 1 }
     }
     print("Copy: \(notes) notes, \(linked) more in linked folders. Slowest to read \(slowest)")
     print("Copy: unreadable \(unreadable), changed by reading \(changed), changed by saving \(saved)")

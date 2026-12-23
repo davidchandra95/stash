@@ -1,0 +1,130 @@
+import AppKit
+import SwiftUI
+import Testing
+
+@testable import Stash
+@testable import StashModel
+
+@MainActor @Suite(.serialized)
+struct NotebookPickerTests {
+  private let library = Library(notebooks: [
+    Notebook(id: "personal", name: "Personal", tint: .lime),
+    Notebook(id: "read", name: "To Read", tint: .lime, parentID: "personal"),
+    Notebook(id: "projects", name: "Fun Projects", tint: .lime),
+    Notebook(id: "work", name: "Work", tint: .blue),
+    Notebook(id: "chain", name: "chain-gate", tint: .lime, parentID: "work"),
+    Notebook(id: "job", name: "Job Prep", tint: .teal, parentID: "work"),
+    Notebook(id: "ideas", name: "Ideas", tint: .teal, parentID: "job"),
+    Notebook(id: "learn", name: "Learning", tint: .amber),
+    Notebook(id: "more", name: "Ideas", tint: .coral, parentID: "learn"),
+  ])
+
+  @Test func creatingInsideAnotherNotebook() async throws {
+    let app = AppModel.sample()
+    let parent = app.library.addNotebook(named: "Research", tint: .blue)
+    app.open(parent)
+    var draft = app.notebookDraft()
+    #expect(draft.parentID == parent.id)
+    draft.tint = .pink
+    var closed = false
+    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 344, height: 310), styleMask: .borderless, backing: .buffered, defer: false)
+    let host = NSHostingView(rootView: NewNotebookForm(app: app, draft: draft) { closed = true })
+    window.contentView = host
+    for dark in [false, true] {
+      window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      try await Task.sleep(for: .milliseconds(160))
+      try snapshot(host, "new-notebook", dark)
+    }
+    let field = try #require(window.firstResponder as? LineView)
+    field.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    #expect(!closed)
+    field.insertText("  Drafts  ", replacementRange: NSRange(location: NSNotFound, length: 0))
+    try await Task.sleep(for: .milliseconds(60))
+    field.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    let child = try #require(app.library.children(of: parent.id).first)
+    #expect(closed && child.name == "Drafts" && child.tint == .pink)
+    #expect(app.scope == .notebook(child.id))
+    app.library.updateNotebook(parent.id) { $0.rootID = "linked" }
+    #expect(app.notebookDraft().parentID == nil)
+    #expect(app.notebookDraft(in: parent.id).parentID == parent.id)
+  }
+
+  @Test func destinationsAndSearch() throws {
+    let options = NotebookOptions(library, current: "work") { _ in }
+    #expect(options.rows.first?.id == nil)
+    #expect(options.visible("", collapsed: ["work"]).compactMap(\.id) == ["personal", "read", "projects", "work", "learn", "more"])
+    #expect(options.visible("IDEAS", collapsed: ["work"]).map(\.path) == ["Work › Job Prep", "Learning"])
+    #expect(options.visible("work ideas", collapsed: ["work"]).compactMap(\.id) == ["ideas"])
+    #expect(options.visible("unknown", collapsed: []).isEmpty)
+    library.updateNotebook("personal") { $0.rootID = "link" }
+    library.updateNotebook("read") { $0.rootID = "link" }
+    let linked = NotebookOptions(library, current: "read", linked: true) { _ in }
+    #expect(linked.rows.map(\.id) == ["personal", "read"])
+    let regular = NotebookOptions(library, current: nil, linked: false) { _ in }
+    #expect(regular.rows.first?.id == nil)
+    #expect(!regular.rows.contains { $0.id == "read" })
+  }
+
+  @Test(arguments: [false, true]) func typingAndChoosing(dark: Bool) async throws {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 408), styleMask: .borderless, backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+    var chosen: [String?] = []
+    var closed = false
+    let options = NotebookOptions(library, current: "work") { chosen.append($0) }
+    let host = NSHostingView(rootView: NotebookPicker(options: options) { closed = true }
+      .frame(width: 340, height: 408).background(Color.fill))
+    window.contentView = host
+    try await Task.sleep(for: .milliseconds(130))
+    try snapshot(host, "notebooks", dark)
+    let field = try #require(window.firstResponder as? LineView)
+    func type(_ value: String) async throws {
+      field.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
+      try await Task.sleep(for: .milliseconds(90))
+    }
+    try await type("ideas")
+    try snapshot(host, "search", dark)
+    field.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+    try await Task.sleep(for: .milliseconds(80))
+    #expect(!closed && field.string.isEmpty)
+    field.doCommand(by: #selector(NSResponder.moveLeft(_:)))
+    try await Task.sleep(for: .milliseconds(90))
+    try snapshot(host, "collapsed", dark)
+    try await type("ideas")
+    field.doCommand(by: #selector(NSResponder.moveDown(_:)))
+    try await Task.sleep(for: .milliseconds(90))
+    field.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    try await Task.sleep(for: .milliseconds(80))
+    #expect(closed && chosen == ["more"])
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
+  func drawsNoteHeader() async throws {
+    for width in [720, 900, 1280] {
+      let app = AppModel.sample()
+      app.open("garden")
+      app.library.updateNote("garden") { $0.status = .active }
+      if let id = app.library.note("garden")?.notebookIDs.first, width == 720 {
+        app.library.updateNotebook(id) { $0.name = String(repeating: "Long notebook title ", count: 4) }
+      }
+      let size = CGSize(width: width, height: width == 1280 ? 800 : 650)
+      let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .titled, backing: .buffered, defer: false)
+      let host = NSHostingView(rootView: MainWindow(app: app))
+      host.sizingOptions = []
+      window.contentView = host
+      window.setContentSize(size)
+      for dark in [false, true] {
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        try await Task.sleep(for: .milliseconds(180))
+        try snapshot(host, "header-\(width)", dark)
+      }
+    }
+  }
+
+  private func snapshot(_ view: NSView, _ name: String, _ dark: Bool) throws {
+    guard let folder = ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] else { return }
+    let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: image)
+    let url = URL(filePath: folder).appending(path: "\(name)-\(dark ? "dark" : "light").png")
+    try image.representation(using: .png, properties: [:])!.write(to: url)
+  }
+}

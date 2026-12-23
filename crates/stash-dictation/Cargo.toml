@@ -1,0 +1,19 @@
+[package]
+name = "stash-dictation"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+workspace = "../../src-tauri"
+
+[dependencies]
+sha2 = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+tokio = { version = "1", features = ["time", "macros"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+whisper-rs = { version = "0.16", features = ["metal"] }
+cpal = "0.16"
+rubato = "0.16"
+block2 = "0.6"
+objc2-foundation = "0.3"
+objc2 = "0.6"

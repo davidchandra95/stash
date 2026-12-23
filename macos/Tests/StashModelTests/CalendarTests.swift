@@ -140,8 +140,50 @@ struct CalendarTests {
     #expect(!task.isDone && !task.isStarted)
   }
 
+  @Test func calendarRangesAndWork() throws {
+    let leap = Day("2024-02-29")!
+    #expect(CalendarView.year.days(around: leap, firstWeekday: 1).count == 366)
+    #expect(CalendarView.weeks.days(around: leap, firstWeekday: 0, weekCount: 3).first == Day("2024-02-25"))
+    #expect(CalendarView.weeks.shifted(leap, by: 1, firstWeekday: 1, weekCount: 3) == Day("2024-03-18"))
+    #expect(CalendarView.days.days(around: leap, firstWeekday: 1, dayCount: 14).count == 14)
+    #expect(CalendarView.agenda.days(around: leap, firstWeekday: 1).last == Day("2024-03-29"))
+    var task = TaskItem(title: "Trip")
+    let days = today.following(7)
+    task.due = days[6]
+    #expect(Library(tasks: [task]).unplanned(today: today).count == 1)
+    task.place(.time(today, minute: 1380), fromTray: true)
+    #expect(task.due == days[6] && task.work?.first == today)
+    task.place(.length(27 * 60))
+    #expect(Library(tasks: [task]).unplanned(today: today).isEmpty)
+    let entries = CalendarLayout.entries([task], days: days, showsDone: false)
+    #expect(entries.keys.sorted() == [today, days[1], days[2], days[6]])
+    #expect(CalendarLayout.blocks([task], on: days[6]).isEmpty)
+    let second = try #require(CalendarLayout.blocks([task], on: days[1]).first)
+    #expect(second.isContinued && second.start == 0 && second.end == 1440)
+    #expect(CalendarLayout.blocks([task], on: days[2]).first?.end == 120)
+    task.place(.day(days[5]), from: days[6])
+    #expect(task.due == days[5] && task.work?.first == today)
+    task.place(.day(days[2]), from: days[1])
+    #expect(task.due == days[5] && task.work?.first == days[1])
+    task.completed = Date()
+    #expect(CalendarLayout.entries([task], days: days, showsDone: false).isEmpty)
+  }
+
+  @Test func sortsByOpenTasks() throws {
+    let library = try Library.sample(now: today.date)
+    var late = TaskItem(title: "Follow up")
+    (late.projectID, late.due) = ("shop", today.adding(days: -1))
+    library.add(late)
+    let rows = library.summaries(today: today)
+    #expect(ProjectSort.open.sorted(rows, descending: false).map(\.open) == rows.map(\.open).sorted())
+    #expect(rows.first { $0.id == "shop" }?.overdue == 1)
+    library.complete(late.id)
+    #expect(library.summaries(today: today).first { $0.id == "shop" }?.overdue == 0)
+  }
+
   @Test func findsWhatNeedsATime() throws {
-    let titles = try Library.sample(now: today.date).unplanned(today: today).map(\.title)
+    let tasks = try Library.sample(now: today.date).unplanned(today: today)
+    let titles = tasks.filter { $0.due == nil || $0.due! <= today }.map(\.title)
     #expect(titles == [
       "Renew the library card", "Water the tomatoes", "Find the stud finder", "Compare tile samples", "Write to the climbing rose people",
     ])

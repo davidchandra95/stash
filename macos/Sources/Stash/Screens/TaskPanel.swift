@@ -20,7 +20,7 @@ struct TaskPanel: View {
     }
   }
   var body: some View {
-    ScrollView {
+    StashScrollView {
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 6) {
           Button { app.toggle(task) } label: {
@@ -74,8 +74,23 @@ struct TaskPanel: View {
       }
     }
     .accessibilityLabel("Project, \(project?.name ?? "Inbox")")
-    line("Date", "calendar-days", task.due == nil ? nil : task.when(app.today), color: task.isOverdue(app.today) ? .late : .ink, .date) {
+    line(task.work?.linked == false ? "Deadline" : "Date", "calendar-days", task.due == nil ? nil : task.when(app.today), color: task.isOverdue(app.today) ? .late : .ink, .date) {
       SchedulePicker(task.schedule, choose: setSchedule)
+    }
+    if let work = task.work {
+      Dropdown(width: 210) {
+        [MenuChoice("Show on calendar", "calendar-days") {
+          app.show(.calendar)
+          app.calendar.openDay(work.first)
+        }, MenuChoice("Remove work time", "x") {
+          var after = task
+          after.work = nil
+          app.reschedule(task, after)
+        }]
+      } label: {
+        PropertyLine(title: "Work", symbol: "clock", value: work.label(app.today)) { EmptyView() }
+      }
+      .accessibilityLabel("Work, \(work.label(app.today))")
     }
     line("Repeat", "repeat", task.repeats?.label, .repeats) { SchedulePicker(task.schedule, page: .repeats, choose: setSchedule) }
     let minutes = task.moment == nil ? [] : task.reminderMinutes(app.preferences.reminders)
@@ -99,7 +114,10 @@ struct TaskPanel: View {
       TagPicker(library: app.library, tags: task.tags) { app.setTag($0, $1, of: task.id) }
     }
   }
-  private func setSchedule(_ schedule: Schedule) { app.library.updateTask(task.id) { $0.schedule = schedule } }
+  private func setSchedule(_ schedule: Schedule) {
+    if task.work != nil { app.setSchedule(schedule, of: task) }
+    else { app.library.updateTask(task.id) { $0.schedule = schedule } }
+  }
 
   /// A line whose value is chosen in a popover.
   private func line(

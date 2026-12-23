@@ -20,7 +20,7 @@ struct ReminderTests {
     #expect(task("a").moment == date("2026-12-23", "09:00"), "A day without a time reminds in the morning")
     #expect(TaskItem(title: "Someday").moment == nil)
     var planned = task("a")
-    planned.workStart = date("2026-12-21", "14:00")
+    planned.work = CalendarWork(.timed(date("2026-12-21", "14:00"), nil, zone: TimeZone.current.identifier), linked: false)
     #expect(planned.moment == planned.workStart && planned.isTimed, "The time to work on it comes before its deadline")
 
     let defaults = ReminderDefaults(timed: 15, allDay: nil)

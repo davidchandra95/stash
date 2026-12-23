@@ -5,6 +5,7 @@ import StashDocument
 /// Why the library didn't do what was asked, in words for the person using it.
 public struct StorageError: Error, Equatable, LocalizedError {
   public let message: String
+  var code: String? = nil
   /// The file itself failed, for example on a full disk. Otherwise this one record was refused.
   public var isFile: Bool { message.hasPrefix(Self.prefix) }
   private static let prefix = "Storage error"
@@ -56,17 +57,21 @@ public final class LibraryFile: @unchecked Sendable {
   }
   static func decode<Reply: Decodable>(_ data: Data) throws -> Reply {
     let envelope = try JSONDecoder().decode(Envelope<Reply>.self, from: data)
-    guard let reply = envelope.ok else { throw StorageError(message: envelope.error ?? "Storage error: No reply.") }
+    guard let reply = envelope.ok else { throw StorageError(message: envelope.error ?? "Storage error: No reply.", code: envelope.code) }
     return reply
   }
   /// A note's content, which has its own reader that checks it against the note format.
-  func content(of id: String) async throws -> Node {
+  func content(of id: String) async throws -> Node { try await loadedNote(id).content }
+
+  func loadedNote(_ id: String) async throws -> (record: NoteRecord, content: Node, markdown: MarkdownSource?) {
     try await call("note", { try JSONEncoder().encode(["id": id]) }) { data in
       let reply = try JSONValue(data: data)
       guard let content = reply["ok"]?["content"] else {
         throw StorageError(message: reply["error"]?.string ?? "Storage error: The note has no content.")
       }
-      return try Node(json: content)
+      let record: NoteRecord = try Self.decode(data)
+      let doc = try Node(json: content)
+      return (record, doc, try MarkdownSource(record, doc))
     }
   }
 }
@@ -74,4 +79,5 @@ public final class LibraryFile: @unchecked Sendable {
 private struct Envelope<Reply: Decodable>: Decodable {
   let ok: Reply?
   let error: String?
+  let code: String?
 }

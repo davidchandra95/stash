@@ -2,6 +2,13 @@ import AppKit
 import StashEditor
 import SwiftUI
 
+enum WritingDock {
+  static let buttonHeight: CGFloat = 36
+  static let padding: CGFloat = 5
+  static let bottom: CGFloat = 22
+  static let inset = buttonHeight + 2 * padding + bottom
+}
+
 /// The page of a note with its floating toolbar.
 struct NoteScreen: View {
   let app: AppModel
@@ -14,10 +21,14 @@ struct NoteScreen: View {
     NoteScrollView(note: note)
       .id(ObjectIdentifier(note))
       .overlay(alignment: .bottom) {
-        Dock(note: note).padding(.bottom, 22)
-          .opacity(note.isTyping && !keepsToolbar && !isAtToolbar ? 0.14 : 1)
-          .animation(.easeOut(duration: 0.3), value: note.isTyping)
-          .onHover { isAtToolbar = $0 }
+        if let session = note.dictation {
+          DictationPanel(note: note, session: session).padding(.bottom, WritingDock.bottom)
+        } else {
+          Dock(note: note).padding(.bottom, WritingDock.bottom)
+            .opacity(note.isTyping && !keepsToolbar && !isAtToolbar ? 0.14 : 1)
+            .animation(.easeOut(duration: 0.3), value: note.isTyping)
+            .onHover { isAtToolbar = $0 }
+        }
       }
       .overlay(alignment: .top) {
         if let error = note.error {
@@ -43,18 +54,34 @@ private struct Dock: View {
 
   var body: some View {
     HStack(spacing: 2) {
-      ForEach(BlockFormat.allCases) { format in
-        DockButton(title: format.title, symbol: format.symbol, isOn: note.active.contains(format)) {
-          note.apply(format)
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 2) {
+          ForEach(BlockFormat.allCases) { format in
+            DockButton(title: format.title, symbol: format.symbol, isOn: note.active.contains(format)) {
+              note.apply(format)
+            }
+          }
+        }.fixedSize()
+        DockMenu(title: "Blocks", symbol: "pilcrow") {
+          BlockFormat.allCases.map { format in
+            MenuChoice(format.title, format.symbol, selected: note.active.contains(format)) { note.apply(format) }
+          }
         }
       }
       Rectangle().fill(.white.opacity(0.2)).frame(width: 1, height: 20).padding(.horizontal, 5)
       DockMenu(title: "Insert", symbol: "plus") { InsertItems(note: note).choices }
+      DockMenu(title: "Color and format", symbol: "baseline") {
+        let menu = WritingMenu(note: note)
+        return menu.colorMenus + [.divider] + menu.formats
+      }
       if note.isInTable { DockMenu(title: "Table", symbol: "table") { TableItems(note: note).choices } }
+      if let storage = note.writingApp?.storage {
+        DockButton(title: "Dictation", symbol: "mic") { note.dictation = Dictation(storage) }
+      }
       DockButton(title: "Undo", symbol: "undo-2") { note.view.undo(nil) }.disabled(!note.canUndo)
       DockButton(title: "Redo", symbol: "redo-2") { note.view.redo(nil) }.disabled(!note.canRedo)
     }
-    .padding(5)
+    .padding(WritingDock.padding)
     .background(Color(nsColor: .adaptive(0x0c0c0d, 0x2d2d31)), in: .capsule)
     .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
     .accessibilityElement(children: .contain)
@@ -72,7 +99,7 @@ private struct DockMenu: View {
     Dropdown(width: 234, edge: .top, choices: items) {
       Icon(symbol)
         .foregroundStyle(.white)
-        .frame(width: 40, height: 36)
+        .frame(width: 40, height: WritingDock.buttonHeight)
         .background(.white.opacity(isHovered ? 0.15 : 0), in: .capsule)
         .contentShape(.capsule)
     }
@@ -93,6 +120,11 @@ struct InsertItems: View {
       MenuChoice("Image…", "image") { note.chooseImages() },
       MenuChoice("Divider", "minus") { note.insertDivider() },
       MenuChoice("Link to a Note…", "link") { note.startLink() },
+      .divider,
+      MenuChoice("Task", "circle-check") { note.showWritingPanel(.task) },
+      MenuChoice("Date", "calendar-days") { note.showWritingPanel(.date) },
+      MenuChoice("Collapsible section", "chevrons-down-up") { note.runWriting { try $0.insertSection() } },
+      .group("All commands", "list") { WritingMenu(note: note).choices },
     ]
   }
 }
@@ -140,7 +172,7 @@ private struct DockButton: View {
     Button(action: action) {
       Icon(symbol)
         .foregroundStyle(isOn ? .black : .white.opacity(isEnabled ? 1 : 0.35))
-        .frame(width: 40, height: 36)
+        .frame(width: 40, height: WritingDock.buttonHeight)
         .background(isOn ? .white : .white.opacity(isHovered && isEnabled ? 0.15 : 0), in: .capsule)
         .contentShape(.capsule)
     }

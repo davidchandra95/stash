@@ -201,8 +201,9 @@ public final class Library {
 
   @discardableResult
   public func addNote(titled title: String = "", in notebookID: String?) -> Note {
-    let note = Note(
+    var note = Note(
       title: title, notebookIDs: notebookID.map { [$0] } ?? [], content: Schema.notes.emptyDocument)
+    note.isLinked = notebook(notebookID)?.rootID != nil
     add(note)
     return note
   }
@@ -267,13 +268,14 @@ public final class Library {
     }
   }
   public func summaries(today: Day = .today) -> [ProjectSummary] {
-    var counts: [String: (done: Int, total: Int)] = [:]
+    var counts: [String: (done: Int, total: Int, overdue: Int)] = [:]
     for task in tasks {
       guard let id = task.projectID else { continue }
-      counts[id, default: (0, 0)].total += 1
+      counts[id, default: (0, 0, 0)].total += 1
+      if task.isOverdue(today) { counts[id]!.overdue += 1 }
       if task.isDone { counts[id]!.done += 1 }
     }
-    return projects.map { ProjectSummary($0, done: counts[$0.id]?.done ?? 0, total: counts[$0.id]?.total ?? 0, today: today) }
+    return projects.map { ProjectSummary($0, done: counts[$0.id]?.done ?? 0, total: counts[$0.id]?.total ?? 0, overdue: counts[$0.id]?.overdue ?? 0, today: today) }
   }
   /// A project's tasks, the open ones first.
   public func tasks(in projectID: String) -> [TaskItem] {
@@ -309,15 +311,10 @@ public final class Library {
     if (task.due, task.time) != (old.due, old.time) { task.dayOrder = nil }
     replace(index, with: task)
   }
-  /// What the storage worked out. It is saved already.
-  public func adopt(task id: String, _ change: (inout TaskItem) -> Void) {
-    guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
-    var task = tasks[index]
-    change(&task)
-    if task != tasks[index] { tasks[index] = task }
-  }
   private func replace(_ index: Int, with task: TaskItem) {
     var old = tasks[index]
+    var task = task
+    task.reconcileWork(from: old)
     guard task != old else { return }
     tasks[index] = task
     if old.dayOrder != task.dayOrder { report(.dayOrder) }
@@ -447,9 +444,9 @@ public final class Library {
       return section("Completed", tasks.filter(\.isDone).sorted { $0.completed! > $1.completed! })
     }
   }
-  /// Open tasks to find a time for: without a date, or on a day up to today.
+  /// Open tasks to find a time for: a deadline alone does not reserve time.
   public func unplanned(today: Day = .today) -> [TaskItem] {
-    tasks.filter { !$0.isDone && $0.time == nil && $0.due.map { $0 <= today } ?? true }.sorted(by: Self.byTime)
+    tasks.filter { !$0.isDone && $0.time == nil && $0.work == nil }.sorted(by: Self.byTime)
   }
   /// How many open tasks a list has.
   public func count(_ list: TaskList, today: Day = .today) -> Int {
@@ -490,10 +487,20 @@ public final class Library {
     let old = checkIn(id, day)
     var new = old
     change(&new)
-    new.note = String(new.note.prefix(Habit.maxNote))
+    new.note = Habit.limited(new.note, to: Habit.maxNote)
     guard new != old else { return }
     checkIns[id, default: [:]][day] = new == CheckIn() ? nil : new
     report(.checkIn(id, day))
+  }
+  /// Weekly targets can be met on any day, so they have no daily quota.
+  public func dailyProgress(on day: Day) -> (done: Int, total: Int) {
+    var done = 0, total = 0
+    for habit in habits where !habit.isArchived && habit.isDue(day) {
+      if case .weekly = habit.frequency { continue }
+      total += 1
+      if checkIn(habit.id, day).isDone { done += 1 }
+    }
+    return (done, total)
   }
   /// The habits to do on a day, those for a number of times a week included.
   public func habits(on day: Day) -> [Habit] { habits.filter { !$0.isArchived && $0.isDue(day) } }
@@ -517,6 +524,14 @@ public final class Library {
     public var habits: [Habit] = []
     public var isEmpty: Bool { notes.isEmpty && tasks.isEmpty && projects.isEmpty && habits.isEmpty }
   }
+  /// Search just the body, as in the main app. Stop as soon as the list fills.
+  public func searchBodies(_ query: String, limit: Int = 12) -> [Note] {
+    let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+    return Array(recentNotes.lazy.filter { note in
+      words.allSatisfy { note.text.localizedStandardContains($0) }
+    }.prefix(limit))
+  }
+
   /// Notes, tasks, projects and habits that have every word. Matches in titles come first.
   public func search(_ query: String, limit: Int = 6) -> Results {
     let words = query.split(whereSeparator: \.isWhitespace).map(String.init)

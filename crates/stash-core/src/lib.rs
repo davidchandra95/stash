@@ -1566,6 +1566,7 @@ pub mod conversion;
 mod file_io;
 mod file_links;
 pub mod linked;
+pub mod linked_markdown;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

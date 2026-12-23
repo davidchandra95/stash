@@ -18,6 +18,11 @@ sync-test = ["stash-core/sync-test-ca"]
 stash-core = { path = "../stash-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+zeroize = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+stash-dictation = { path = "../stash-dictation" }
+tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]
 tempfile = "3"

@@ -8,7 +8,7 @@ struct HabitsScreen: View {
 
   var body: some View {
     HStack(spacing: 0) {
-      ScrollView {
+      StashScrollView {
         VStack(alignment: .leading, spacing: 0) {
           ViewThatFits(in: .horizontal) {
             HStack(spacing: 14) {
@@ -55,7 +55,9 @@ private struct HabitList: View {
     let habits = app.library.habits.filter { !$0.isArchived }, archived = app.library.habits.filter(\.isArchived)
     let days = (app.today.adding(days: -6) ?? app.today).following(7)
     VStack(alignment: .leading, spacing: 0) {
-      if let summary = summary(habits) {
+      let today = app.library.dailyProgress(on: app.today)
+      if today.total > 0 {
+        let summary = today.done == today.total ? "All done today" : "\(today.done) of \(today.total) done today"
         Text(summary).font(.system(size: 15)).foregroundStyle(Color.secondaryInk).monospacedDigit().padding(.top, 2)
       }
       if habits.isEmpty {
@@ -65,13 +67,25 @@ private struct HabitList: View {
           EmptyView()
         } days: {
           ForEach(days, id: \.self) { day in
-            VStack(spacing: 1) {
+            let progress = app.library.dailyProgress(on: day)
+            VStack(spacing: 4) {
               Text(Day.format(day, "EEE").prefix(2)).font(.system(size: 12, weight: .medium))
               Text("\(day.day)").font(.system(size: 14, weight: day == app.today ? .heavy : .medium)).monospacedDigit()
+              ZStack {
+                Circle().stroke(Color.line, lineWidth: 2.5)
+                if progress.total > 0 {
+                  Circle().trim(from: 0, to: CGFloat(progress.done) / CGFloat(progress.total))
+                    .stroke(Color.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
+                }
+              }
+              .frame(width: 14, height: 14).opacity(progress.total == 0 ? 0 : 1)
             }
             .foregroundStyle(day == app.today ? Color.ink : .secondaryInk)
             .habitColumn(isNarrow)
-            .accessibilityHidden(true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Day.format(day, "EEEE d MMMM"))
+            .accessibilityValue("\(progress.done) of \(progress.total) habits done")
+            .help(progress.total == 0 ? "No habits due" : "\(progress.done) of \(progress.total) done")
           }
         } streak: {
           Text("Streak").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk)
@@ -86,13 +100,6 @@ private struct HabitList: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .onGeometryChange(for: Bool.self) { $0.size.width < 560 } action: { isNarrow = $0 }
-  }
-  /// How far today is. A number of times a week isn't due on any one day.
-  private func summary(_ habits: [Habit]) -> String? {
-    let due = habits.filter { if case .weekly = $0.frequency { false } else { $0.isDue(app.today) } }
-    guard !due.isEmpty else { return nil }
-    let done = due.count { app.library.checkIn($0.id, app.today).isDone }
-    return done == due.count ? "All done today" : "\(done) of \(due.count) done today"
   }
   @ViewBuilder private func archive(_ habits: [Habit]) -> some View {
     Button { app.showsArchivedHabits.toggle() } label: {
@@ -321,7 +328,7 @@ private struct HabitPanel: View {
   var body: some View {
     let checkIns = app.library.checkIns[habit.id] ?? [:]
     let stats = HabitStats(habit, checkIns, today: app.today)
-    ScrollView {
+    StashScrollView {
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 2) {
           if habit.isArchived {
@@ -337,7 +344,7 @@ private struct HabitPanel: View {
           IconButton(title: "Close", symbol: "x") { app.selectHabit(nil) }
         }
         SettlingField("Name", text: habit.name) { name in
-          let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Habit.maxName))
+          let name = Habit.limited(name.trimmingCharacters(in: .whitespacesAndNewlines), to: Habit.maxName)
           if !name.isEmpty { app.library.updateHabit(habit.id) { $0.name = name } }
         }
         .font(.system(size: 22, weight: .bold)).padding(.vertical, 16)
@@ -521,7 +528,7 @@ struct HabitForm: View {
   }
   private func save() {
     guard canSave else { return }
-    habit.name = String(habit.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Habit.maxName))
+    habit.name = Habit.limited(habit.name.trimmingCharacters(in: .whitespacesAndNewlines), to: Habit.maxName)
     app.add(habit)
   }
 }

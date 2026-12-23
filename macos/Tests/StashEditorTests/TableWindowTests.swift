@@ -75,6 +75,22 @@ struct TableWindowTests {
     drag(cell, [NSPoint(x: cell.bounds.maxX - 14, y: cell.bounds.midY)], modifiers)
   }
 
+  @Test func navigatingAboveDock() throws {
+    click(cell(1, 0))
+    window.setContentSize(NSSize(width: 1080, height: 400))
+    settle()
+    let next = cell(2, 0)
+    let target = view.convert(try #require(next.line(at: 0)), from: next)
+    view.scroll(NSPoint(x: 0, y: target.maxY - view.visibleRect.height + 30))
+    settle()
+    try #require(target.maxY > view.visibleRect.maxY - 68 && target.maxY <= view.visibleRect.maxY)
+    arrow(.down)
+    settle()
+    #expect(window.firstResponder === next)
+    let line = view.convert(try #require(next.cursorLine), from: next)
+    #expect(line.maxY <= view.visibleRect.maxY - 68)
+  }
+
   @Test func typesInCells() throws {
     click(cell(1, 0))
     #expect(window.firstResponder === cell(1, 0))

@@ -23,7 +23,7 @@ The Tauri Mac app stays the daily app until the native app passes the cutover ga
 | Save contract | `SaveNote` carries content, plain text, tags, expected revision and operation ID. The client derives the text and tags. | Swift must derive them identically, or search, tags and sync drift. |
 | Autosave | [saveQueue.ts](../src/storage/saveQueue.ts): 750 ms idle, 2 s maximum, a failed job is retried with the same operation ID. | Port these rules exactly. |
 | Document | Ordinary notes have 22 node types and 11 marks. Linked Markdown notes use a second schema with 18 node types and 6 marks. | This is the main compatibility contract. |
-| Markdown | Parsing and lossless writing for linked folders live in TypeScript ([markdown.ts](../src/editor/markdown.ts)), not Rust. | Linked folders need a separate port and come late. |
+| Markdown | The web editor uses [markdown.ts](../src/editor/markdown.ts). The native app reads blocks in [Rust](../crates/stash-core/src/linked_markdown.rs) and keeps original source in [Swift](../macos/Sources/StashStorage/MarkdownSource.swift). | The shared file service manages writes and conflicts. |
 | Projects | About 15,200 non-test lines, larger than the editor's 9,400. | The editor is the riskiest part. Projects is the largest. |
 
 The native prototype supports only headings, paragraphs, bullets, breaks, rules and a few marks. It has no JSON export, saving, tables or images, so its speed does not prove that a complete native editor is as fast.
@@ -70,7 +70,7 @@ Android only views drawings, so after cutover nothing can edit them. Export any 
 These rules apply from the first build:
 
 - Development uses the ID `local.upnote2.native` and its own data folder. It never opens the live library.
-- Test copies are made with SQLite `VACUUM INTO`, not by copying files while Stash is open.
+- Use the SQLite backup API on a read-only connection for a consistent snapshot, including changes in the write-ahead log.
 - **A copied library must never sync.** It contains the original device ID, so signing in again would replace the live app's token. Each copy resets all `sync_state` fields, gets a new device ID, and empties the other sync tables (dirty, versions, outbox and inbox). Sync stays disabled in that build.
 - For later daily testing, the native app starts with a **fresh** library and signs in to sync as a separate device. This is allowed only after the Phase 3 round-trip gate and a server backup.
 - Real notes used in tests stay outside the repository. Reports contain only counts and hashes.
@@ -101,7 +101,7 @@ Each phase ends at a gate. Phases 1 and 2 do not depend on each other and can ru
 
 **Result, 23 December 2026:** the Rust and frontend tests, the Tauri Mac build and the Swift tests pass. Android was only compiled with `cargo check`, not built or started. The native app loads and saves notes, notebooks, projects, tasks, habits and check-ins in its own library.
 
-`macos/test-library-copy.sh` checks the native app against a private copy of the current library and prints only counts. On 117 notes, none were unreadable, tags and checklists matched, and the derived text was identical to what the current editor produces. Reading a note adds format fields that came later, with their defaults, as the current editor does. Notes that are not edited are not rewritten. Eight notes in linked folders were left out, because the native app does not open those yet.
+Run `macos/test-library-copy.sh` to check private snapshots of the previous and native libraries. The rehearsal covers cached linked Markdown, managed PDFs and a database restore. See [native Mac readiness](NATIVE_MACOS_READINESS.md) for findings and remaining checks.
 
 ### Phase 2: Risk spike (go or no-go)
 
@@ -154,6 +154,8 @@ Build disposable code that answers the hardest questions first:
 
 ### Phase 6: Projects, calendar and habits
 
+See the [native planning review](NATIVE_PLANNING_REVIEW.md) for current coverage and remaining differences.
+
 - Move repeat, schedule, filter, reminder and smart-input rules into Rust with shared fixtures.
 - Task lists, details, checklists, board, timeline and filters.
 - Week calendar with drag, resize, all-day items, time zones and daylight-saving cases.
@@ -163,14 +165,17 @@ Build disposable code that answers the hardest questions first:
 
 ### Phase 7: Linked folders, PDF and dictation
 
-- Port Markdown reading and writing with original-source preservation. Until this passes, linked notes are read-only in the native app.
-- Folder refresh, renames, moves, assets, conflicts and notebook conversion.
-- PDF viewing, reading positions and companion notes.
+- Linked Markdown folders open in the main window. The reader retains the byte order mark, original block text and line endings. Unrecognized syntax and frontmatter appear as editable source blocks. Only edited blocks go through the Markdown writer. Unsupported rich formatting can be undone or saved in a separate Stash note.
+- Link a directory from Notes. Stash refreshes at startup and on request. The folder menu creates subfolders, reveals or relocates the directory, and converts the whole root to regular notes after confirmation. The shared service handles file names, moves, Trash, local images, reference updates and conflicts. Keep Both saves an independent note before reloading the file. Linked files stay outside Stash sync.
+- Coverage includes temporary folders, mixed source formatting, external edits and recovery after restart, pasted images in existing files, relative links, conversion and a hidden native window. New files can contain inline image data on their first save. There is no continuous file watcher.
+- PDF viewing, reading positions and companion notes are implemented with PDFKit and the shared Rust service. See [the native reader](PDF_VIEWER.md#native-macos-reader).
 - Offline dictation and AI task parsing, reusing the existing Rust code where possible.
 
 **Gate:** opening and closing linked files leaves them byte-identical. Editing one block leaves other source blocks unchanged.
 
 ### Phase 8: Cutover
+
+[Priority 7 results and open checks](NATIVE_MACOS_READINESS.md) cover the keyboard, editor speed and migration rehearsal. The two libraries have different content. Keep them separate until the differences are resolved.
 
 - Accessibility, keyboard, light and dark mode, window size and multi-display review.
 - Developer signing and Keychain access. The new app may prompt for, or be unable to read, the old app's sync token, so support signing in again.

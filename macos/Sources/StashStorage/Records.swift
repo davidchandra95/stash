@@ -10,18 +10,36 @@ struct NotebookRecord: Codable, Equatable {
   var parentId: String?, rootId: String?, relativePath: String?
 }
 struct NoteRecord: Decodable {
-  struct Source: Decodable {}
+  struct Source: Decodable {
+    let rootId: String, relativePath: String, fingerprint: String
+    let unavailable: String?, markdown: String?, trashPath: String?
+  }
+  let originals: [String]?, prefix: String?, assets: [String: String]?, hrefs: [String: String]?
   let id: String, title: String, notebookIds: [String], quickAccess: Bool, tags: [String], text: String
   let pinned: Bool, trashed: Bool, updated: Int64, revision: Int64, status: String?
   let source: Source?
 }
+public struct FolderRoot: Decodable, Identifiable {
+  public let id: String, path: String, error: String?
+}
+struct FileConflict: Decodable {
+  struct Draft: Decodable {
+    let id: String, title: String, markdown: String?
+    var expectedFingerprint: String?
+  }
+  var fromDisk: Bool { draft.markdown != nil || draft.expectedFingerprint != nil }
+  let draft: Draft, error: String
+}
 struct LibraryRecord: Decodable {
+  let roots: [FolderRoot], conflicts: [FileConflict]
   let notes: [NoteRecord], notebooks: [NotebookRecord], preferencesRevision: Int64
 }
 struct ChecklistRecord: Decodable { let id: String, done: Int, total: Int }
 struct ActivityRecord: Decodable { let date: Day, notes: Int }
 struct Saved: Decodable { let revision: Int64 }
-struct SavedNote: Decodable { let revision: Int64, tags: [String] }
+struct SavedNote: Decodable {
+  let revision: Int64, tags: [String], title: String?, source: NoteRecord.Source?
+}
 
 struct ProjectRecord: Codable, Equatable {
   var id: String, name: String, description: String, status: String

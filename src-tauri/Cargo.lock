@@ -4293,13 +4293,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "stash-dictation"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "cpal",
+ "objc2",
+ "objc2-foundation",
+ "reqwest",
+ "rubato",
+ "sha2",
+ "tokio",
+ "whisper-rs",
+]
+
+[[package]]
 name = "stash-ffi"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
  "stash-core",
+ "stash-dictation",
  "tempfile",
+ "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -5315,20 +5333,19 @@ dependencies = [
  "base64 0.22.1",
  "block2",
  "core-text",
- "cpal",
  "jni 0.22.4",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-user-notifications",
  "reqwest",
- "rubato",
  "rustls-platform-verifier",
  "security-framework",
  "serde",
  "serde_json",
  "sha2",
  "stash-core",
+ "stash-dictation",
  "tauri",
  "tauri-build",
  "tauri-plugin-clipboard-manager",
@@ -5337,7 +5354,6 @@ dependencies = [
  "tauri-plugin-stash-platform",
  "tempfile",
  "tokio",
- "whisper-rs",
 ]
 
 [[package]]

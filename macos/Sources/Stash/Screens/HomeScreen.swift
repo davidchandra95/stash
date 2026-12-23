@@ -6,7 +6,7 @@ struct HomeScreen: View {
   @State private var width: CGFloat = 1120
 
   var body: some View {
-    ScrollView {
+    StashScrollView {
       VStack(alignment: .leading, spacing: 0) {
         Text("What’s on your mind?").font(.system(size: 46, weight: .heavy)).tracking(-1.2)
           .accessibilityAddTraits(.isHeader)

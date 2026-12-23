@@ -10,7 +10,7 @@ extension Color {
   static let card = Color(nsColor: .adaptive(0xffffff, 0x2f2f34))
   static let secondaryInk = Color(nsColor: Theme.secondary)
   static let fill = Color(nsColor: Theme.fill)
-  static let strongFill = Color(nsColor: .adaptive(0xe7e7ea, 0x2b2b2f))
+  static let strongFill = Color(nsColor: Theme.strongFill)
   static let line = Color(nsColor: Theme.line)
   /// The same on something raised, which is as light as `fill` in the dark.
   static let raisedFill = Color(nsColor: .adaptive(0xf0f0f1, 0x2c2c30))

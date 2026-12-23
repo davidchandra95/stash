@@ -13,6 +13,7 @@ final class BlockStyle: NSObject {
     case bullet(Int), label(String), task(done: Bool, doing: Bool), quote, section(open: Bool)
   }
   var kind = Kind.paragraph
+  var codeLanguage: String?
   var indent: CGFloat = 0
   var marker: Marker?
   var quoted = false
@@ -30,7 +31,7 @@ final class BlockStyle: NSObject {
   override func isEqual(_ object: Any?) -> Bool {
     guard let other = object as? BlockStyle else { return false }
     return self === other
-      || (kind == other.kind && indent == other.indent && marker == other.marker
+      || (kind == other.kind && codeLanguage == other.codeLanguage && indent == other.indent && marker == other.marker
         && quoted == other.quoted && done == other.done && panel == other.panel
         && panelStart == other.panelStart && panelEnd == other.panelEnd && alignment == other.alignment
         && spacingBefore == other.spacingBefore && spacingAfter == other.spacingAfter
@@ -48,12 +49,12 @@ extension NSAttributedString.Key {
 /// One line-level piece of a note or table cell and where it sits. Positions in the note count
 /// from the start of that note or cell, so a cell's blocks stay valid while text above it changes.
 struct Block {
-  let node: Node
+  var node: Node
   let style: BlockStyle
   /// For text, the position of its first character. For other blocks, the block itself.
-  let docStart: Int
+  var docStart: Int
   /// Where the item or section that owns the marker starts in the note.
-  let markerPos: Int
+  var markerPos: Int
   var textStart = 0
   /// The view of a table, which outlives changes to the table's content.
   var table: TableAttachment?
@@ -68,11 +69,13 @@ struct Block {
 /// Turns a note or one table cell into the flat text that TextKit edits, and maps positions between them.
 struct Projection {
   private(set) var blocks: [Block] = []
-  let container: Node
+  private(set) var container: Node
   let cell: CellStyle?
   /// Closed sections that are shown for now, by where they start.
   private let opened: Set<Int>
-  private let titles: ReferenceTitle
+  private var titles: ReferenceTitle
+  private let hasFolds: Bool
+  var taskAppearance: ((String) -> TaskAppearance?)?
   var textLength: Int { blocks.last.map { $0.textStart + $0.length + 1 } ?? 0 }
 
   private struct Context {
@@ -86,10 +89,11 @@ struct Projection {
     var tight = false
   }
 
-  init(_ container: Node, cell: CellStyle? = nil, opened: Set<Int> = [], titles: @escaping ReferenceTitle = { _ in nil }) {
+  init(_ container: Node, cell: CellStyle? = nil, opened: Set<Int> = [], folds: HeadingFolds = HeadingFolds(), titles: @escaping ReferenceTitle = { _ in nil }) {
     (self.container, self.cell, self.opened, self.titles) = (container, cell, opened, titles)
+    hasFolds = !folds.ranges.isEmpty
     var numbers = HeadingNumbers()
-    var pos = 0
+    var pos = 0, hiddenUntil = 0
     for child in container.content.children {
       var context = Context()
       if cell == nil, child.type.name == "heading", let value = numbers.next(child) {
@@ -97,7 +101,10 @@ struct Projection {
         context.markerPos = pos
         context.indent = child.attrs["level"]?.int == 1 ? 40 : Theme.listIndent
       }
-      add(child, pos, context)
+      if pos >= hiddenUntil {
+        add(child, pos, context)
+        if let folded = folds.ranges[pos] { hiddenUntil = folded.upperBound }
+      }
       pos += child.nodeSize
     }
     // The cell itself has padding.
@@ -107,6 +114,50 @@ struct Projection {
       blocks[index].textStart = text
       text += blocks[index].length + 1
     }
+  }
+
+  /// A normal keystroke replaces one immutable paragraph, heading or table.
+  /// Reuse the other blocks and their styles. If the structure, numbering or
+  /// visibility might have changed, let the full projection handle it.
+  mutating func updateOneBlock(_ next: Node, titles: @escaping ReferenceTitle) -> (index: Int, old: Block)? {
+    guard !hasFolds, opened.isEmpty, cell == nil, container !== next,
+      container.childCount == next.childCount, !blocks.isEmpty else { return nil }
+    var a = container, b = next, position = 0
+    // Lists and quotes can contain a changed paragraph too. Follow a single
+    // changed branch only while every container keeps its type and attributes.
+    while !a.isTextblock && !a.isTable {
+      guard a.childCount == b.childCount else { return nil }
+      var changed: Int?
+      let before = a.content.children, after = b.content.children
+      for index in before.indices {
+        if before[index] !== after[index] {
+          guard changed == nil else { return nil }
+          changed = index
+        } else if changed == nil { position += before[index].nodeSize }
+      }
+      guard let changed else { return nil }
+      if a !== container { position += 1 }
+      a = before[changed]
+      b = after[changed]
+      guard a.type.name == b.type.name, a.attrs == b.attrs else { return nil }
+    }
+    guard a.type.name == "paragraph" || a.type.name == "heading" || a.isTable else { return nil }
+    let index = self.index(atDoc: position + (a.isTable ? 0 : 1))
+    let old = blocks[index]
+    guard old.node === a, !a.isTable || old.table != nil else { return nil }
+    container = next
+    self.titles = titles
+    blocks[index].node = b
+    let delta = b.nodeSize - a.nodeSize
+    if delta != 0 {
+      // In TextKit a table is one attachment, regardless of its document size.
+      for i in (index + 1)..<blocks.count {
+        blocks[i].docStart += delta
+        if blocks[i].markerPos > position { blocks[i].markerPos += delta }
+        if !a.isTable { blocks[i].textStart += delta }
+      }
+    }
+    return (index, old)
   }
 
   /// Gives tables the views they had before, so typing in a cell never rebuilds its table.
@@ -203,6 +254,7 @@ struct Projection {
       style.spacingAfter = 6
     case "codeBlock":
       style.kind = .code
+      style.codeLanguage = CodeHighlight.language(node)
       style.panel = context.panel ?? context.indent
       style.indent += 18
       style.spacingBefore = 4
@@ -258,10 +310,13 @@ struct Projection {
   }
 
   func render(_ block: Block) -> NSAttributedString {
-    let base = Self.attributes(block.style, marks: [])
+    let base = Self.attributes(block.style, marks: [], isEmpty: block.length == 0)
     guard block.isText else {
       let result = NSMutableAttributedString(string: "\u{FFFC}\n", attributes: base)
-      let attachment = block.node.isTable ? block.table ?? TableAttachment(block.node) : LeafAttachment(block.node)
+      let attachment: NSTextAttachment
+      if block.node.isTable { attachment = block.table ?? TableAttachment(block.node) }
+      else if block.node.type.name == "drawing" { attachment = ImageAttachment(block.node) }
+      else { attachment = LeafAttachment(block.node) }
       result.addAttribute(
         .attachment, value: attachment, range: NSRange(location: 0, length: 1))
       return result
@@ -276,12 +331,15 @@ struct Projection {
       } else {
         let attachment = NSMutableAttributedString(string: "\u{FFFC}", attributes: attributes)
         let item =
-          child.type.name == "image" ? ImageAttachment(child) : InlineAttachment(child, title: child.label(titles), attributes)
+          child.type.name == "image" ? ImageAttachment(child) : InlineAttachment(child, title: child.label(titles), attributes, task: child.attrs["taskId"]?.string.flatMap { taskAppearance?($0) })
         attachment.addAttribute(
           .attachment, value: item,
           range: NSRange(location: 0, length: 1))
         result.append(attachment)
       }
+    }
+    if let language = block.style.codeLanguage {
+      CodeHighlight.apply(to: result, language: language)
     }
     result.append(NSAttributedString(string: "\n", attributes: base))
     // Code is one block here but several paragraphs to TextKit, so its lines must not spread apart.
@@ -291,7 +349,8 @@ struct Projection {
       while start < text.length {
         let line = text.paragraphRange(for: NSRange(location: start, length: 0))
         let style = Self.lineStyle(block.style, first: start == 0, last: NSMaxRange(line) == text.length)
-        result.addAttributes([.block: style, .paragraphStyle: Self.paragraphStyle(style)], range: line)
+        let paragraph = Self.paragraphStyle(style, isEmpty: line.length == 1)
+        result.addAttributes([.block: style, .paragraphStyle: paragraph], range: line)
         start = NSMaxRange(line)
       }
     }
@@ -300,6 +359,7 @@ struct Projection {
   private static func lineStyle(_ style: BlockStyle, first: Bool, last: Bool) -> BlockStyle {
     let line = BlockStyle()
     line.kind = style.kind
+    line.codeLanguage = first ? style.codeLanguage : nil
     line.indent = style.indent
     line.panel = style.panel
     line.marker = first ? style.marker : nil
@@ -322,14 +382,14 @@ struct Projection {
     }
   }
 
-  static func attributes(_ style: BlockStyle, marks: [Mark]) -> [NSAttributedString.Key: Any] {
+  static func attributes(_ style: BlockStyle, marks: [Mark], isEmpty: Bool = false) -> [NSAttributedString.Key: Any] {
     var size = fontSize(style)
     var weight: NSFont.Weight = style.quoted || style.cell == .header ? .semibold : .regular
     if case .heading = style.kind { weight = .bold }
     var italic = false, code = style.kind == .code
     var result: [NSAttributedString.Key: Any] = [
       .foregroundColor: style.done ? Theme.secondary : Theme.ink, .block: style,
-      .paragraphStyle: paragraphStyle(style),
+      .paragraphStyle: paragraphStyle(style, isEmpty: isEmpty),
     ]
     for mark in marks {
       switch mark.type.name {
@@ -364,13 +424,14 @@ struct Projection {
     return result
   }
 
-  private static func paragraphStyle(_ style: BlockStyle) -> NSParagraphStyle {
+  private static func paragraphStyle(_ style: BlockStyle, isEmpty: Bool) -> NSParagraphStyle {
     let paragraph = NSMutableParagraphStyle()
     paragraph.firstLineHeadIndent = style.indent
     paragraph.headIndent = style.indent
     if style.panel != nil { paragraph.tailIndent = -18 }
     paragraph.alignment = style.alignment
     paragraph.paragraphSpacingBefore = style.spacingBefore + (style.panel != nil && style.panelStart ? 12 : 0)
+    if style.kind == .code && style.panelStart { paragraph.paragraphSpacingBefore = 0 } // BlockFragment reserves the header.
     paragraph.paragraphSpacing = style.spacingAfter + (style.panel != nil && style.panelEnd ? 16 : 0)
     let size = fontSize(style)
     let height: CGFloat =
@@ -379,7 +440,14 @@ struct Projection {
       case .code: 1.6
       default: style.quoted || style.cell != nil ? 1.5 : Theme.lineHeight
       }
-    paragraph.lineSpacing = max(0, size * height - size * 1.2)
+    // On a line containing only a newline, TextKit includes line spacing in the caret.
+    // Keep that space above the line so the first character doesn't move or shrink the caret.
+    let spacing = max(0, size * height - size * 1.2)
+    if isEmpty {
+      paragraph.paragraphSpacingBefore += spacing
+    } else {
+      paragraph.lineSpacing = spacing
+    }
     paragraph.tabStops = []
     paragraph.defaultTabInterval = size * 2
     return paragraph

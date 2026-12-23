@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import StashDocument
 import StashEditor
 import StashModel
@@ -34,6 +35,7 @@ final class OpenNote: Identifiable {
   let id: String
   @ObservationIgnored let view: NoteTextView
   @ObservationIgnored let scroll = NSScrollView()
+  @ObservationIgnored private var viewportChanges: AnyCancellable?
   var title: String { didSet { if title != oldValue { changed() } } }
   private(set) var active: Set<BlockFormat> = []
   private(set) var canUndo = false
@@ -59,11 +61,16 @@ final class OpenNote: Identifiable {
 
   /// Set while something is looked for in the note.
   private(set) var finder: Finder?
+  var dictation: Dictation?
   // Links to other notes and tags, see LinkPicker.swift.
   @ObservationIgnored var linkOptions: ((String) -> [LinkPicker.Option])?
   @ObservationIgnored var tagOptions: ((String) -> [LinkPicker.Option])?
   /// Makes a note to link to and returns its ID.
   @ObservationIgnored var createLinked: ((String) -> String)?
+  @ObservationIgnored weak var writingApp: AppModel?
+  @ObservationIgnored var handle: BlockHandle?
+  @ObservationIgnored var selectionBar: NSHostingView<SelectionBar>?
+  @ObservationIgnored var writingPanel: NSPopover?
   @ObservationIgnored var picker: LinkPicker?
   @ObservationIgnored var linkList: NSHostingView<LinkList>?
   @ObservationIgnored var dismissedLink: Int?
@@ -72,6 +79,8 @@ final class OpenNote: Identifiable {
   /// The same note in the look that was chosen since. It keeps its undo steps.
   convenience init(again old: OpenNote) {
     self.init(id: old.id, title: old.title, old.view.editor)
+    dictation = old.dictation
+    if !old.view.folds.ranges.isEmpty { view.restoreFolds(Set(old.view.folds.ranges.keys)) }
     takePlace(of: old)
     refresh()
   }
@@ -82,11 +91,25 @@ final class OpenNote: Identifiable {
     settledDoc = editor.state.doc
     typedDoc = editor.state.doc
     scroll.hasVerticalScroller = true
+    scroll.useStashScrollbars()
     scroll.backgroundColor = Theme.background
     scroll.automaticallyAdjustsContentInsets = false
+    view.toolbarInset = WritingDock.inset
     scroll.documentView = view
+    // Wait for TextKit to wrap lines at the new width before measuring their positions.
+    scroll.contentView.postsBoundsChangedNotifications = true
+    viewportChanges = NotificationCenter.default.publisher(for: NSView.boundsDidChangeNotification, object: scroll.contentView)
+      .sink { [weak self] _ in
+        guard let self, self.picker != nil || !self.view.editor.state.selection.isEmpty else { return }
+        DispatchQueue.main.async { [weak self] in
+          guard let self else { return }
+          if let picker = self.picker, let host = self.linkList { self.placeLinks(host, picker, afterScroll: true) }
+          if !self.view.editor.state.selection.isEmpty { self.updateSelectionBar(repositionOnly: true) }
+        }
+      }
     view.titleField.stringValue = title
     view.onTitleChange = { [weak self] in self?.title = $0 }
+    view.onBlockHover = { [weak self] in self?.hoverBlock($0) }
     view.onUpdate = { [weak self] in self?.refresh() }
     view.onError = { [weak self] in self?.error = $0 }
   }
@@ -137,13 +160,13 @@ final class OpenNote: Identifiable {
     view.perform { try $0.insertDivider() }
     view.focus()
   }
-  func chooseImages() {
+  func chooseImages(replacing query: WritingQuery? = nil) {
     let panel = NSOpenPanel()
     panel.allowedContentTypes = [.image]
     panel.allowsMultipleSelection = true
     panel.prompt = "Insert"
     panel.begin { [view] response in
-      if response == .OK { view.insertImages(from: panel.urls) }
+      if response == .OK { view.insertImages(from: panel.urls, replacing: query) }
     }
   }
   func run(_ command: TableCommand) {
@@ -230,6 +253,7 @@ final class OpenNote: Identifiable {
     settling?.cancel()
     settling = nil
     settledDoc = doc
+    if !view.folds.ranges.isEmpty { view.onFoldsChanged?() }
     onSettle?(self)
   }
 
@@ -252,6 +276,8 @@ final class OpenNote: Identifiable {
     if canRedo != view.editor.canRedo { canRedo = view.editor.canRedo }
     if doc !== settledDoc { changed() }
     updateLinks(typed: doc !== typedDoc)
+    updateSelectionBar()
+    if doc !== typedDoc { handle?.removeFromSuperview(); handle = nil }
     if doc !== typedDoc {
       typedDoc = doc
       typed()

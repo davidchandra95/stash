@@ -43,9 +43,10 @@ public final class NoteEditor {
 
   /// Runs a command and records it as one undoable change. Nothing changes if it throws.
   @discardableResult
-  public func perform(at time: Date = Date(), _ command: (Transaction) throws -> Bool) throws -> Bool {
+  public func perform(at time: Date = Date(), requireHandled: Bool = false, _ command: (Transaction) throws -> Bool) throws -> Bool {
     let transaction = state.transaction
     let handled = try command(transaction)
+    if requireHandled && !handled { return false }
     try apply(transaction, at: time)
     return handled
   }

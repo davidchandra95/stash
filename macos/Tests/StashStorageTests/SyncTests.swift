@@ -169,12 +169,15 @@ final class SyncTests {
     let a = try await device("a"), b = try await device("b")
     let note = a.library.addNote(titled: "Offline", in: nil)
     try write("Written on a train", in: note.id, on: a)
+    a.storage.setAutomaticSync(minutes: 5)
     try proxy("down", true)
     defer { try? proxy("down", false) }
     await a.storage.syncNow()
     #expect(a.storage.sync.problem?.contains("reach") == true, "\(a.storage.sync.problem ?? "")")
     #expect(!a.storage.sync.isRunning)
     #expect(a.storage.sync.pending > 0)
+    #expect(!a.storage.sync.isPaused && a.storage.automaticSync != nil)
+    a.storage.setAutomaticSync(minutes: 0)
     try write("Written on a slow train", in: note.id, on: a)
     #expect(await a.storage.save())
     try proxy("down", false)
@@ -196,10 +199,87 @@ final class SyncTests {
     await #expect(throws: StorageError.self) { try await a.storage.signIn(server: "http://localhost", username: "tester", password: "x") }
     #expect(!a.storage.sync.isConnected)
 
-    let b = try await device("b")
-    try String(repeating: "0", count: 64).write(to: b.folder.appending(path: "test-token"), atomically: true, encoding: .utf8)
+    // Start a fresh session so it must fetch the replaced token.
+    let token = try await device("b").folder.appending(path: "test-token")
+    let valid = token.appendingPathExtension("valid")
+    try FileManager.default.moveItem(at: token, to: valid)
+    try String(repeating: "0", count: 64).write(to: token, atomically: true, encoding: .utf8)
+    let b = try await device("b", isConnected: false)
+    b.storage.setAutomaticSync(minutes: 5)
     await b.storage.syncNow()
+    #expect(b.storage.sync.isPaused && b.storage.automaticSync == nil)
+    try FileManager.default.removeItem(at: token)
+    try FileManager.default.moveItem(at: valid, to: token)
     #expect(b.storage.sync.problem?.contains("signed out") == true, "\(b.storage.sync.problem ?? "")")
+    b.storage.setAutomaticSync(minutes: 0)
+    await b.sync()
+    #expect(!b.storage.sync.needsCredentials && b.storage.automaticSync == nil)
+  }
+
+  @Test func doesNotReadCredentialsAgainWhileOpen() async throws {
+    let a = try await device("a")
+    await a.sync()
+    // The test build uses this file instead of Keychain. Further reads will fail.
+    try FileManager.default.removeItem(at: a.folder.appending(path: "test-token"))
+    await a.storage.syncNow()
+    #expect(a.storage.sync.problem == nil)
+    a.storage.setAutomaticSync(minutes: 5)
+    let last = a.storage.sync.lastSync
+    a.storage.scheduleSync(minute: .milliseconds(10), pause: .zero)
+    for _ in 0..<80 where last == a.storage.sync.lastSync && a.storage.sync.problem == nil {
+      try await Task.sleep(for: .milliseconds(25))
+    }
+    a.storage.setAutomaticSync(minutes: 0)
+    #expect(a.storage.sync.lastSync != last)
+    #expect(a.storage.sync.problem == nil)
+  }
+
+  @Test func onlyManualSyncCanAskForAccess() async throws {
+    // On a fresh open, the test credential is readable only with interaction.
+    let token = try await device("a").folder.appending(path: "test-token")
+    try Data().write(to: token.appendingPathExtension("needs-approval"))
+    let a = try await device("a", isConnected: false)
+    a.storage.setAutomaticSync(minutes: 5)
+    a.storage.scheduleSync(minute: .milliseconds(10), pause: .zero)
+    for _ in 0..<80 where !a.storage.sync.isPaused && a.storage.sync.lastSync == nil {
+      try await Task.sleep(for: .milliseconds(25))
+    }
+    #expect(a.storage.sync.isPaused && a.storage.sync.lastSync == nil)
+    for _ in 0..<80 where a.storage.sync.isRunning { try await Task.sleep(for: .milliseconds(25)) }
+    await a.sync()
+    #expect(a.storage.sync.lastSync != nil && !a.storage.sync.isPaused)
+    let last = a.storage.sync.lastSync
+    a.storage.scheduleSync(minute: .milliseconds(10), pause: .zero)
+    for _ in 0..<80 where last == a.storage.sync.lastSync && a.storage.sync.problem == nil {
+      try await Task.sleep(for: .milliseconds(25))
+    }
+    a.storage.setAutomaticSync(minutes: 0)
+    #expect(a.storage.sync.lastSync != last && a.storage.sync.problem == nil)
+  }
+
+  @Test func pausesUntilManualSyncAfterDeniedAccess() async throws {
+    let token = try await device("a").folder.appending(path: "test-token")
+    let unavailable = token.appendingPathExtension("unavailable")
+    try FileManager.default.moveItem(at: token, to: unavailable)
+    let a = try await device("a", isConnected: false)
+    a.storage.setAutomaticSync(minutes: 5)
+    a.storage.scheduleSync(minute: .milliseconds(10), pause: .zero)
+    for _ in 0..<80 where a.storage.sync.problem == nil || a.storage.sync.isRunning {
+      try await Task.sleep(for: .milliseconds(25))
+    }
+    #expect(a.storage.sync.problem?.contains("Keychain") == true)
+    #expect(a.storage.automaticSync == nil)
+    #expect(a.storage.sync.isPaused && a.storage.sync.minutes == 5)
+    await a.storage.refreshSync()
+    a.storage.scheduleSync(minute: .milliseconds(10), pause: .zero)
+    #expect(a.storage.automaticSync == nil)
+    try FileManager.default.moveItem(at: unavailable, to: token)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(a.storage.sync.lastSync == nil)
+    await a.sync()
+    #expect(a.storage.sync.lastSync != nil)
+    #expect(a.storage.automaticSync != nil)
+    a.storage.setAutomaticSync(minutes: 0)
   }
 
   @Test func syncsByItselfOncePaused() async throws {

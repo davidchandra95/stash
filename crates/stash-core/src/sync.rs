@@ -3,6 +3,9 @@ use super::*;
 use serde_json::json;
 use std::io::Read;
 
+pub const SIGNED_OUT: &str =
+    "This device is signed out of sync. Open Sync settings to sign in again.";
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entity {
@@ -234,10 +237,7 @@ fn response<T: serde::de::DeserializeOwned>(
     let status = res.status();
     if !status.is_success() {
         return Err(match status.as_u16() {
-            401 => {
-                "This device is signed out of sync. Open Sync settings to sign in again."
-                    .into()
-            }
+            401 => SIGNED_OUT.into(),
             400 | 409 | 422 => {
                 let mut message = String::new();
                 res.take(1024)

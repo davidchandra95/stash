@@ -10,7 +10,7 @@ target=aarch64-apple-darwin
 cargo build --release --locked --manifest-path ../src-tauri/Cargo.toml -p stash-ffi --target $target
 library=../src-tauri/target/$target/release/libstash_ffi.a
 framework=build/StashCore.xcframework
-if [ "$library" -nt "$framework" ] || [ ../crates/stash-ffi/include/stash.h -nt "$framework" ]; then
+if [ "$library" -nt "$framework" ] || [ ../crates/stash-ffi/include/stash.h -nt "$framework" ] || [ ../crates/stash-ffi/include/module.modulemap -nt "$framework" ]; then
   rm -rf "$framework"
   xcodebuild -create-xcframework -library "$library" -headers ../crates/stash-ffi/include -output "$framework"
 fi

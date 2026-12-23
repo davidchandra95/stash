@@ -48,14 +48,15 @@ public enum ProjectHealth: Int, Sendable {
 /// A project with everything counted from its tasks.
 public struct ProjectSummary: Identifiable, Equatable, Sendable {
   public let project: Project
-  public let done: Int, total: Int
+  public let done: Int, total: Int, overdue: Int
   public let health: ProjectHealth?
   public var id: String { project.id }
   public var open: Int { total - done }
   /// Nil without tasks.
   public var ratio: Double? { total == 0 ? nil : Double(done) / Double(total) }
 
-  public init(_ project: Project, done: Int, total: Int, today: Day = .today) {
+  public init(_ project: Project, done: Int, total: Int, overdue: Int = 0, today: Day = .today) {
+    self.overdue = overdue
     (self.project, self.done, self.total) = (project, done, total)
     health = Self.health(project, done: done, total: total, today)
   }
@@ -71,7 +72,7 @@ public struct ProjectSummary: Identifiable, Equatable, Sendable {
 }
 
 public enum ProjectSort: String, CaseIterable, Sendable {
-  case health, name, status, end, progress
+  case health, name, status, end, progress, open
 
   /// Projects missing the value always come last.
   public func sorted(_ rows: [ProjectSummary], descending: Bool = false) -> [ProjectSummary] {
@@ -94,6 +95,7 @@ public enum ProjectSort: String, CaseIterable, Sendable {
     case .status: return order { ProjectStatus.allCases.firstIndex(of: $0.project.status) }
     case .end: return order(\.project.end)
     case .progress: return order(\.ratio)
+    case .open: return order { $0.open }
     }
   }
 }

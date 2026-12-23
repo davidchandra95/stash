@@ -13,8 +13,10 @@ struct ProjectsScreen: View {
 
   var body: some View {
     @Bindable var app = app
-    let rows = app.library.summaries(today: app.today)
-    ScrollView {
+    let all = app.library.summaries(today: app.today)
+    let shown = all.filter { app.showsAllProjects || $0.project.status == .active || $0.project.status == .planned }
+    let rows = app.projectSort.sorted(shown, descending: app.isProjectSortDescending)
+    StashScrollView {
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 10) {
           PageTitle("Projects")
@@ -22,17 +24,18 @@ struct ProjectsScreen: View {
           Tabs("Layout", selection: $app.projectLayout, ProjectLayout.allCases.map { .init(value: $0, title: $0.rawValue.capitalized) })
           Button { app.newProject() } label: { Label("New project", icon: "plus") }.buttonStyle(BlockButtonStyle()).focusable(false)
         }
-        if rows.isEmpty {
+        if all.isEmpty {
           EmptyMessage(title: "No projects yet", message: "Start one to gather tasks, dates and a notebook.")
         } else {
-          stats(rows).padding(.top, 12).padding(.bottom, 28)
-          switch app.projectLayout {
-          case .cards:
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 420), spacing: 22, alignment: .top)], spacing: 28) {
-              ForEach(rows) { ProjectCard(app: app, summary: $0) }
-            }
-          case .table: ProjectTable(app: app, rows: rows, isWide: width >= 860)
-          case .timeline: ProjectTimelineView(app: app, projects: rows.map(\.project), width: width - 64)
+          ViewThatFits(in: .horizontal) {
+            HStack { stats(all); Spacer(); scope }
+            VStack(alignment: .leading, spacing: 16) { stats(all); scope }
+          }
+          .padding(.top, 12).padding(.bottom, 24)
+          if rows.isEmpty {
+            EmptyMessage(title: "No active or planned projects", message: "Choose All to see your other projects.")
+          } else {
+            layouts(rows)
           }
         }
       }
@@ -42,6 +45,20 @@ struct ProjectsScreen: View {
       .frame(maxWidth: 1364)
       .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
       .frame(maxWidth: .infinity)
+    }
+  }
+  private var scope: some View {
+    @Bindable var app = app
+    return Tabs("Projects shown", selection: $app.showsAllProjects, [false: "Active & planned", true: "All"]).fixedSize()
+  }
+  @ViewBuilder private func layouts(_ rows: [ProjectSummary]) -> some View {
+    switch app.projectLayout {
+    case .cards:
+      LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 420), spacing: 22, alignment: .top)], spacing: 28) {
+        ForEach(rows) { ProjectCard(app: app, summary: $0) }
+      }
+    case .table: ProjectTable(app: app, rows: rows, isWide: width >= 952)
+    case .timeline: ProjectTimelineView(app: app, projects: rows.map(\.project), width: width - 64)
     }
   }
   private func stats(_ rows: [ProjectSummary]) -> some View {
@@ -125,6 +142,10 @@ private struct ProjectCard: View {
         }
         .frame(height: 148)
         .clipShape(.rect(cornerRadius: 16))
+        if !project.details.isEmpty {
+          Text(project.details).font(.system(size: 14)).foregroundStyle(Color.secondaryInk)
+            .multilineTextAlignment(.leading).lineLimit(2).padding(.top, 10)
+        }
         ProgressBar(ratio: summary.ratio, tint: project.tint).padding(.top, 12)
         HStack(spacing: 8) {
           Text(summary.total == 0 ? "No tasks yet" : "\(summary.done) of \(summary.total) done")
@@ -140,6 +161,9 @@ private struct ProjectCard: View {
         .font(.system(size: 14)).foregroundStyle(Color.secondaryInk).monospacedDigit().lineLimit(1)
         .frame(height: 25)
         .padding(.top, 7)
+        if summary.overdue > 0 {
+          Text("\(summary.overdue) overdue").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.late)
+        }
       }
       .contentShape(.rect)
     }
@@ -161,13 +185,15 @@ private struct ProjectTable: View {
         heading(.end, "Dates")
       } progress: {
         heading(.progress, "Progress")
+      } open: {
+        heading(.open, "Open")
       } state: {
         heading(.health, "Health")
         heading(.status, "Status")
       }
       .frame(height: 34)
       Divider().overlay(Color.line)
-      ForEach(app.projectSort.sorted(rows, descending: app.isProjectSortDescending)) { row in
+      ForEach(rows) { row in
         let project = row.project
         Button { app.openProject(project.id) } label: {
           line {
@@ -176,8 +202,11 @@ private struct ProjectTable: View {
           } dates: {
             Text(project.dates(today: app.today) ?? "No dates").foregroundStyle(Color.secondaryInk)
           } progress: {
-            ProgressBar(ratio: row.ratio, tint: project.tint).frame(width: 96)
+            if isWide { ProgressBar(ratio: row.ratio, tint: project.tint).frame(width: 84) }
             Text("\(row.done)/\(row.total)").foregroundStyle(Color.secondaryInk)
+          } open: {
+            Text("\(row.open)")
+            if row.overdue > 0 { Text("\(row.overdue) late").foregroundStyle(Color.late).font(.system(size: 12)) }
           } state: {
             if let health = row.health { Badge(title: health.label, tint: health.tint) }
             Badge(title: project.status.label, tint: project.status.tint)
@@ -195,12 +224,13 @@ private struct ProjectTable: View {
   }
   private func line(
     @ViewBuilder name: () -> some View, @ViewBuilder dates: () -> some View, @ViewBuilder progress: () -> some View,
-    @ViewBuilder state: () -> some View
+    @ViewBuilder open: () -> some View, @ViewBuilder state: () -> some View
   ) -> some View {
     HStack(spacing: 12) {
       HStack(spacing: 12) { name() }.frame(maxWidth: .infinity, alignment: .leading)
       if isWide { HStack { dates() }.frame(width: 170, alignment: .leading) }
-      HStack(spacing: 10) { progress() }.frame(width: 146, alignment: .leading)
+      HStack(spacing: 8) { progress() }.frame(width: isWide ? 144 : 84, alignment: .leading)
+      HStack(spacing: 6) { open() }.frame(width: 88, alignment: .leading)
       HStack(spacing: 8) { state() }.frame(width: 190, alignment: .trailing)
     }
     .padding(.horizontal, 8)
@@ -239,7 +269,7 @@ private struct ProjectTimelineView: View {
     if let range = ProjectTimeline(projects, today: app.today) {
       let step = max(7, width / CGFloat(range.days))
       let x = { (day: Day) in CGFloat(range.start.days(until: day)) * step }
-      ScrollView(.horizontal) {
+      StashScrollView(.horizontal) {
         ZStack(alignment: .topLeading) {
           ForEach(range.months, id: \.self) { month in
             HStack(spacing: 0) {

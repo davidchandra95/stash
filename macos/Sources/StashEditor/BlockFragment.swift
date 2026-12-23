@@ -15,6 +15,13 @@ final class BlockFragment: NSTextLayoutFragment {
     style.marker != nil || style.panel != nil || style.kind == .leaf("horizontalRule")
   }
 
+  // TextKit ignores paragraphSpacingBefore at the start of the document.
+  // A fragment margin keeps the code header above the first line there, too.
+  override var topMargin: CGFloat {
+    if style.kind == .code && style.panelStart { return style.spacingBefore + 34 }
+    return super.topMargin
+  }
+
   override var renderingSurfaceBounds: CGRect {
     let bounds = super.renderingSurfaceBounds
     guard hasDecoration else { return bounds }
@@ -78,6 +85,13 @@ final class BlockFragment: NSTextLayoutFragment {
 
   private func drawDecoration(_ origin: CGPoint) {
     if let panel = style.panel { drawPanel(panel, origin) }
+    if style.panelStart, let language = style.codeLanguage {
+      let label = NSRect(x: origin.x + style.indent, y: origin.y + style.spacingBefore + 9,
+        width: max(0, containerWidth - style.indent - 86), height: 16)
+      (language as NSString).draw(in: label, withAttributes: [
+        .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium), .foregroundColor: Theme.secondary,
+      ])
+    }
     if style.kind == .leaf("horizontalRule") {
       Theme.line.setFill()
       let y = (origin.y + layoutFragmentFrame.height / 2).rounded()

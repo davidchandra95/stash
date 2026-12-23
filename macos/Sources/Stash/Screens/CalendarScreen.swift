@@ -10,16 +10,16 @@ struct CalendarScreen: View {
   @State private var width: CGFloat = 1240
 
   var body: some View {
-    @Bindable var calendar = app.calendar
+    let calendar = app.calendar
     let days = calendar.days
-    let tasks = tasks(days)
+    let tasks = CalendarLayout.entries(app.library.tasks, days: days, showsDone: calendar.options.showsDone)
     HStack(spacing: 0) {
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 8) {
           Text(calendar.title).font(.system(size: 28, weight: .heavy)).tracking(-0.6).lineLimit(1).minimumScaleFactor(0.7)
             .accessibilityAddTraits(.isHeader)
           Spacer()
-          Tabs("View", selection: $calendar.view, CalendarView.allCases.map { .init(value: $0, title: $0.label) })
+          CalendarViewPicker(calendar: calendar).fixedSize()
           Button("Today") { calendar.date = app.today }.buttonStyle(BlockButtonStyle()).focusable(false).fixedSize()
           HStack(spacing: 0) {
             IconButton(title: "Earlier", symbol: "chevron-left") { calendar.move(by: -1) }
@@ -29,17 +29,18 @@ struct CalendarScreen: View {
           }
         }
         .padding(.leading, 24).padding(.trailing, 16).padding(.top, 16).padding(.bottom, 10)
-        if calendar.view == .month {
-          MonthGrid(app: app, days: days, tasks: tasks)
-        } else {
-          HourGrid(app: app, days: days, tasks: tasks)
+        switch calendar.view {
+        case .month, .weeks: MonthGrid(app: app, days: days, tasks: tasks)
+        case .day, .week, .days: HourGrid(app: app, days: days, tasks: tasks)
+        case .agenda: CalendarAgenda(app: app, days: days, tasks: tasks)
+        case .year: CalendarYear(app: app, tasks: tasks)
         }
       }
       .frame(maxWidth: .infinity)
       if let task = app.library.task(app.selectedTaskID) {
         Divider().overlay(Color.line)
         TaskPanel(app: app, task: task).id(task.id).frame(width: Self.sideWidth)
-      } else if width >= 1060 {
+      } else if width >= 1060, calendar.view != .agenda, calendar.view != .year, days.count <= 7 || calendar.view != .days {
         Divider().overlay(Color.line)
         Tray(app: app, days: days).frame(width: Self.sideWidth)
       }
@@ -47,21 +48,12 @@ struct CalendarScreen: View {
     .overlay(alignment: .topLeading) { DragLabel(app: app) }
     .coordinateSpace(.named(CalendarDrag.space))
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-    .onChange(of: calendar.view) { calendar.slot = nil }
+    .onChange(of: calendar.options) { calendar.slot = nil }
     .onChange(of: calendar.date) { calendar.slot = nil }
     .onDisappear {
       calendar.drag.cancel()
       _ = calendar.drag.finish()
     }
-  }
-  /// The tasks on the shown days, and the day before for those that run past midnight.
-  private func tasks(_ days: [Day]) -> [Day: [TaskItem]] {
-    let first = days[0].adding(days: -1) ?? days[0], last = days.last!
-    var found: [Day: [TaskItem]] = [:]
-    for task in app.library.tasks where app.calendar.options.showsDone || !task.isDone {
-      if let due = task.due, due >= first, due <= last { found[due, default: []].append(task) }
-    }
-    return found
   }
 }
 
@@ -106,7 +98,11 @@ private struct DragLabel: View {
     if let task = drag.task, !drag.isResizing {
       let isOnHours = if case .time = drag.drop { true } else { false }
       if !isOnHours {
-        Text(drag.preview.map { "\(task.title), \($0.when(app.today))" } ?? task.title)
+        let label = drag.preview.map { preview in
+          let work = preview.work != task.work ? preview.work?.label(app.today) : nil
+          return "\(task.title), \(work ?? preview.when(app.today))"
+        }
+        Text(label ?? task.title)
           .font(.system(size: 14, weight: .semibold)).lineLimit(1).foregroundStyle(Color.paper)
           .padding(.horizontal, 14).frame(height: 36)
           .background(Color.ink, in: .rect(cornerRadius: 10))
@@ -143,7 +139,7 @@ private struct HourGrid: View {
         Color.clear.frame(width: hourLabelWidth, height: 1)
         HStack(alignment: .top, spacing: 0) {
           ForEach(days, id: \.self) { day in
-            AllDayCell(app: app, day: day, tasks: (tasks[day] ?? []).filter { $0.time == nil })
+            AllDayCell(app: app, day: day, tasks: (tasks[day] ?? []).filter { $0.calendarTime(on: day) == nil })
           }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(CalendarDrag.space)) } action: { drag.allDayArea = $0 }
@@ -151,7 +147,7 @@ private struct HourGrid: View {
       .padding(.trailing, barWidth)
       .fixedSize(horizontal: false, vertical: true)
       Divider().overlay(Color.line)
-      ScrollView {
+      StashScrollView {
         TimelineView(.everyMinute) { context in
           let parts = Calendar.current.dateComponents([.hour, .minute], from: context.date)
           let now = parts.hour! * 60 + parts.minute!
@@ -166,7 +162,7 @@ private struct HourGrid: View {
             .accessibilityHidden(true)
             HStack(spacing: 0) {
               ForEach(days, id: \.self) { day in
-                let own = (tasks[day] ?? []) + (day.adding(days: -1).flatMap { tasks[$0] } ?? [])
+                let own = tasks[day] ?? []
                 DayColumn(
                   app: app, day: day, blocks: CalendarLayout.blocks(own, on: day, minimumMinutes: Int((20 / hour * 60).rounded(.up))),
                   hour: hour, now: now)
@@ -210,8 +206,10 @@ private struct AllDayCell: View {
     let isToday = day == app.today
     VStack(alignment: .leading, spacing: 3) {
       Button { app.calendar.openDay(day) } label: {
-        HStack(spacing: 6) {
-          Text(Day.format(day, "EEE")).font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk)
+        let compact = app.calendar.view == .days && app.calendar.options.dayCount > 7
+        let layout = compact ? AnyLayout(VStackLayout(spacing: 1)) : AnyLayout(HStackLayout(spacing: 6))
+        layout {
+          Text(Day.format(day, compact ? "EEEEE" : "EEE")).font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk)
           Text("\(day.day)").font(.system(size: 19, weight: .bold)).monospacedDigit().foregroundStyle(isToday ? Color.paper : .ink)
             .frame(minWidth: 32, minHeight: 30).background(isToday ? Color.ink : .clear, in: .capsule)
         }
@@ -257,9 +255,11 @@ private struct DayChip: View {
   var body: some View {
     let tint = app.tint(of: task), isOn = app.selectedTaskID == task.id
     // Only a missed date is red. A missed time is just past.
-    let isLate = task.time == nil && task.isOverdue(app.today)
+    let time = task.calendarTime(on: day)
+    let isLate = time == nil && day == task.due && task.isOverdue(app.today)
     HStack(spacing: 5) {
-      if let time = task.time { Text(time.label).fontWeight(.regular).monospacedDigit().fixedSize() }
+      if let time { Text(time.label).fontWeight(.regular).monospacedDigit() }
+      if let work = task.work, !work.covers(day) { Icon("flag", size: 12) }
       Text(task.title).strikethrough(task.isDone).truncationMode(.tail)
       Spacer(minLength: 0)
     }
@@ -268,11 +268,11 @@ private struct DayChip: View {
     .padding(.horizontal, 8)
     .frame(height: 23)
     .background(isOn ? tint.waves[1] : isLate ? Color.late.opacity(0.13) : tint.blockFill, in: .rect(cornerRadius: 7))
-    .opacity(task.isDone || task.time != nil && day < app.today ? 0.55 : 1)
+    .opacity(task.isDone || time != nil && day < app.today ? 0.55 : 1)
     .modifier(DragDimming(app: app, id: task.id))
     .contentShape(.rect)
     .onTapGesture { app.selectTask(task.id) }
-    .modifier(CalendarDraggable(app: app, task: task) { _ in .task })
+    .modifier(CalendarDraggable(app: app, task: task) { _ in .chip(day) })
     .contextMenu { TaskItems(app: app, task: task) }
     .help(task.title)
     .accessibilityElement(children: .ignore)
@@ -346,10 +346,10 @@ private struct LandingBlock: View {
   let hour: CGFloat
   let width: CGFloat
   var body: some View {
-    if let task = app.calendar.drag.preview, task.time != nil, app.calendar.view != .month,
+    if let task = app.calendar.drag.preview,
       let block = CalendarLayout.blocks([task], on: day, minimumMinutes: Int((20 / hour * 60).rounded(.up))).first
     {
-      BlockLabel(task: task, time: task.time!.label + (task.endTime.map { " to \($0.label)" } ?? ""), height: CGFloat(block.end - block.start) / 60 * hour)
+      BlockLabel(task: task, time: Clock(minutes: block.start)!.label + (task.endTime.map { " to \($0.label)" } ?? ""), height: CGFloat(block.end - block.start) / 60 * hour)
         .foregroundStyle(app.tint(of: task).blockInk)
         .frame(width: max(0, width - 5), height: CGFloat(block.end - block.start) / 60 * hour - 1, alignment: .topLeading)
         .background(app.tint(of: task).blockFill, in: .rect(cornerRadius: 9))
@@ -399,9 +399,9 @@ private struct BlockView: View {
 
   var body: some View {
     let task = block.task, tint = app.tint(of: task), isOn = app.selectedTaskID == task.id
-    let endsHere = block.task.length == nil || block.isContinued || task.time!.minutes + task.length! <= 1440
+    let endsHere = task.work.map { $0.last == block.day } ?? (block.isContinued || (task.time?.minutes ?? 0) + (task.length ?? 0) <= 1440)
     Hoverable { isHovered in
-      BlockLabel(task: task, time: task.time!.label, height: CGFloat(block.end - block.start) / 60 * hour)
+      BlockLabel(task: task, time: Clock(minutes: block.start)!.label, height: CGFloat(block.end - block.start) / 60 * hour)
         .foregroundStyle(isOn ? .white : tint.blockInk)
         .background(isOn ? tint.waves[1] : tint.blockFill, in: .rect(cornerRadius: 9))
         .brightness(isHovered && !isOn ? -0.03 : 0)
@@ -425,17 +425,17 @@ private struct BlockView: View {
       }
     }
     .contextMenu { TaskItems(app: app, task: task) }
-    .help("\(task.title), \(task.when(app.today))")
+    .help("\(task.title), \(task.work?.label(app.today) ?? task.when(app.today))")
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("\(task.title), \(task.when(app.today))\(task.isDone ? ", done" : "")")
+    .accessibilityLabel("\(task.title), \(task.work?.label(app.today) ?? task.when(app.today))\(task.isDone ? ", done" : "")")
     .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
     .accessibilityAction { app.selectTask(task.id) }
     .accessibilityAction(named: "Move 15 minutes earlier") { shift(-15) }
     .accessibilityAction(named: "Move 15 minutes later") { shift(15) }
   }
   private func shift(_ minutes: Int) {
-    let day = block.isContinued ? block.day.adding(days: -1) ?? block.day : block.day
-    let start = block.task.time!.minutes + minutes
+    let origin = CalendarLayout.start(of: block, movedTo: block.day, top: block.start)
+    let day = origin.day, start = origin.minute + minutes
     guard let day = start < 0 ? day.adding(days: -1) : start >= 1440 ? day.adding(days: 1) : day else { return }
     app.schedule(block.task, .time(day, minute: (start + 1440) % 1440))
   }
@@ -497,12 +497,12 @@ private struct MonthGrid: View {
       Divider().overlay(Color.line)
       GeometryReader { proxy in
         let height = max(92, proxy.size.height / CGFloat(rows))
-        ScrollView {
+        StashScrollView {
           VStack(spacing: 0) {
             ForEach(0..<rows, id: \.self) { row in
               HStack(spacing: 0) {
                 ForEach(days[row * 7..<row * 7 + 7], id: \.self) { day in
-                  MonthCell(app: app, day: day, isOutside: day.month != app.calendar.date.month, tasks: tasks[day] ?? [], height: height)
+                  MonthCell(app: app, day: day, isOutside: app.calendar.view == .month && day.month != app.calendar.date.month, tasks: tasks[day] ?? [], height: height)
                 }
               }
             }
@@ -527,7 +527,7 @@ private struct MonthCell: View {
   var body: some View {
     let isToday = day == app.today
     let sorted = tasks.sorted {
-      ($0.time?.minutes ?? -1, $0.created, $0.id) < ($1.time?.minutes ?? -1, $1.created, $1.id)
+      ($0.calendarTime(on: day)?.minutes ?? -1, $0.created, $0.id) < ($1.calendarTime(on: day)?.minutes ?? -1, $1.created, $1.id)
     }
     let room = max(1, Int((height - 40) / 26))
     let shown = sorted.count > room ? room - 1 : sorted.count
@@ -570,7 +570,7 @@ private struct Tray: View {
 
   var body: some View {
     let tasks = app.library.unplanned(today: app.today)
-    ScrollView {
+    StashScrollView {
       VStack(alignment: .leading, spacing: 0) {
         MiniMonth(app: app, shown: days).padding(.bottom, 24)
         SectionHeading(title: "Find a time for", count: tasks.count)
@@ -596,7 +596,7 @@ private struct TrayRow: View {
           .accessibilityLabel("Mark “\(task.title)” done")
         VStack(alignment: .leading, spacing: 1) {
           Text(task.title).font(.system(size: 14, weight: .medium)).lineLimit(2)
-          if task.isOverdue(app.today) { Text(task.when(app.today)).font(.system(size: 13)).foregroundStyle(Color.late) }
+          if task.due != nil { Text(task.when(app.today)).font(.system(size: 13)).foregroundStyle(task.isOverdue(app.today) ? Color.late : .secondaryInk) }
         }
         Spacer(minLength: 6)
         if let project = app.library.project(task.projectID) { Badge(title: project.name, tint: project.tint, maxWidth: 84) }
@@ -608,7 +608,7 @@ private struct TrayRow: View {
     .modifier(DragDimming(app: app, id: task.id))
     .contentShape(.rect)
     .onTapGesture { app.selectTask(task.id) }
-    .modifier(CalendarDraggable(app: app, task: task) { _ in .task })
+    .modifier(CalendarDraggable(app: app, task: task) { _ in .tray })
     .contextMenu { TaskItems(app: app, task: task) }
     .accessibilityElement(children: .contain)
     .accessibilityAction(named: "Show details") { app.selectTask(task.id) }

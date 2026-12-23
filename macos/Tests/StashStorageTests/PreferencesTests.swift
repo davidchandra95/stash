@@ -19,11 +19,24 @@ final class PreferencesTests {
     (all.noteNotebookID, all.noteStatus, all.newTasks.priority, all.newTasks.length) = ("home", .active, .medium, 90)
     (all.reminders, all.remindersSeen) = (ReminderDefaults(timed: 15, allDay: nil), Date(timeIntervalSince1970: 1_798_000_000))
     (all.calendar.firstWeekday, all.calendar.hourHeight, all.calendar.showsDone) = (0, 72, false)
+    (all.calendar.view, all.calendar.dayCount, all.calendar.weekCount) = (.days, 9, 5)
     var filter = TaskFilter(id: "f1", name: "Work this week")
     (filter.projects, filter.tags, filter.priorities, filter.dates, filter.status) = (["p1", TaskFilter.inbox], ["work"], [.high, .none], [.overdue, .next7], .all)
+    all.shortcuts = ["bold": "Mod+Alt+b", "search": ""]
     all.filters = [filter, TaskFilter(id: "f2", name: "Everything")]
     return all
   }()
+
+  @Test func preservesUnknownAndClearedShortcutBindings() throws {
+    let json = try JSONValue(data: Data(#"{"shortcuts":{"bold":"Mod+Alt+b","search":null,"later":"Mod+d"}}"#.utf8))
+    var prefs = Preferences(json)
+    #expect(prefs.shortcuts["search"] == "")
+    prefs.shortcuts["bold"] = nil
+    let written = prefs.written(over: json)
+    #expect(written["shortcuts"]?["later"]?.string == "Mod+d")
+    #expect(written["shortcuts"]?["search"] == .null)
+    #expect(written["shortcuts"]?["bold"] == nil)
+  }
 
   @Test func readsEverythingItWrites() {
     #expect(Preferences(.null) == Preferences() && Preferences(Storage.firstAppearance) == Preferences(), "A new library starts with the defaults")

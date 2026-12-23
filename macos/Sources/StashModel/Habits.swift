@@ -30,6 +30,15 @@ public struct Habit: Identifiable, Equatable, Sendable {
   public var start: Day
   public var isArchived = false
 
+  /// The backend counts Unicode scalars. Stop before splitting an emoji or accented letter.
+  public static func limited(_ text: String, to limit: Int) -> String {
+    var remaining = limit
+    return String(text.prefix { character in
+      remaining -= character.unicodeScalars.count
+      return remaining >= 0
+    })
+  }
+
   public init(id: String = newID(), name: String, tint: Tint, start: Day = .today) {
     (self.id, self.name, self.tint, self.start) = (id, name, tint, start)
   }

@@ -41,7 +41,7 @@ struct ReminderList: View {
       if center.recent.isEmpty, center.later.isEmpty {
         Text("Tasks with a date remind you here and with a notification.").settingsNote().padding(.horizontal, 10).padding(.bottom, 10)
       } else {
-        ScrollView {
+        StashScrollView {
           VStack(alignment: .leading, spacing: 0) {
             ForEach(center.recent) { row($0.reminder, isPast: true) }
             if center.recent.isEmpty { Text("Nothing in the last 7 days.").settingsNote().padding(.horizontal, 10).padding(.bottom, 10) }

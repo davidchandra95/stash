@@ -69,8 +69,17 @@ final class ImageAttachment: NSTextAttachment {
   let node: Node
   /// Width while the picture is being resized, before the change is part of the note.
   var previewWidth: CGFloat?
-  private(set) lazy var picture = node.attrs["src"]?.string.flatMap(NoteImage.load)
+  private(set) lazy var picture: NoteImage? = {
+    if node.type.name != "drawing" { return node.attrs["src"]?.string.flatMap(NoteImage.load) }
+    // Only the stored PNG can be displayed. Never interpret or rewrite the scene.
+    guard let data = node.attrs["data"], data["version"]?.int == 1,
+      let revision = data["revision"]?.int, revision >= 0, revision == data["previewRevision"]?.int,
+      let preview = data["preview"]?.string, preview.hasPrefix("data:image/png;base64,") else { return nil }
+    let png = preview.replacing("\r", with: "").replacing("\n", with: "")
+    return png.hasPrefix("data:image/png;base64,iVBORw0KGgo") ? NoteImage.load(png) : nil
+  }()
   private lazy var placeholder: NSImage = {
+    if node.type.name == "drawing" { return LeafAttachment.pill("Drawing preview unavailable", size: 14, height: 34) }
     let name = node.attrs["alt"]?.string.flatMap { $0.isEmpty ? nil : $0 } ?? "Image"
     return LeafAttachment.pill("\(name) (can’t be shown)", size: 14, height: 34)
   }()
@@ -267,7 +276,7 @@ public struct ImageFile {
 extension BlockTextView {
   /// Adds pictures as their own undo step. A file that cannot be read is reported, and the rest are added.
   @discardableResult
-  func insertImages(_ files: [Result<ImageFile, Error>], at pos: Int? = nil) -> Bool {
+  func insertImages(_ files: [Result<ImageFile, Error>], at pos: Int? = nil, replacing query: WritingQuery? = nil) -> Bool {
     var images: [(src: String, name: String)] = []
     var failure: Error?
     for file in files {
@@ -279,7 +288,13 @@ extension BlockTextView {
     var inserted = false
     if !images.isEmpty {
       editor.closeUndoGroup()
-      inserted = perform { try $0.insertImages(images, at: pos) }
+      inserted = perform { edit in
+        if let query {
+          guard edit.state.writingQuery == query else { return false }
+          edit.setSelection(.text(edit.doc, query.from, query.to))
+        }
+        return try edit.insertImages(images, at: pos)
+      }
       editor.closeUndoGroup()
       if !inserted, failure == nil { failure = ImageFile.Failure(message: "Pictures can’t go inside code.") }
     }
@@ -297,8 +312,8 @@ extension BlockTextView {
 
 extension NoteTextView {
   /// Adds pictures at the caret.
-  public func insertImages(from urls: [URL]) {
-    insertImages(urls.map { url in Result { try ImageFile(url) } })
+  public func insertImages(from urls: [URL], replacing query: WritingQuery? = nil) {
+    insertImages(urls.map { url in Result { try ImageFile(url) } }, replacing: query)
     focus()
   }
 }

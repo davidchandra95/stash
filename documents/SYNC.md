@@ -1,6 +1,6 @@
 # Optional self-hosted sync
 
-Stash is local-first. A new library stores notes in SQLite and does not contact a sync server. Sync stays inactive until a user connects it under Settings → Sync with an HTTPS server URL and either a username and password or a device token. Saving the connection verifies the server identity but does not synchronize notes. Synchronization starts only when the user presses Sync.
+Stash is local-first. A new library stores notes in SQLite and does not contact a sync server. Sync stays inactive until a user connects it under Settings → Sync with an HTTPS server URL and either a username and password or a device token. Saving the connection verifies the server identity but does not synchronize notes. Sync starts when the user presses Sync or when a user-enabled automatic sync is due.
 
 The desktop app connects only to the HTTPS API. It never connects directly to PostgreSQL. The supplied server is a starting point for running one private library. Operators may replace the deployment layout, reverse proxy, and infrastructure as long as the API protocol remains compatible.
 
@@ -13,6 +13,14 @@ Excalidraw drawings in ordinary notes sync as part of the note JSON, including e
 Each device has its own revocable bearer token, issued when it signs in with the password or created on the server. The password is never stored on a device, and the server keeps only a salted PBKDF2-SHA256 hash of it. The server stores only the token's SHA-256 hash. macOS stores the token in Keychain, and Android stores it with Android Keystore. The server URL and remote library identity are stored in the local SQLite library. HTTPS certificate verification is required and redirects are not followed. This provides transport encryption, not end-to-end encrypted server storage.
 
 After a connection is configured, one Sync action saves pending local edits, uploads queued operations, downloads remote changes, and applies them locally. Editing pauses during that operation. Failures leave local notes available and preserve the durable queue for a later retry.
+
+## Native macOS sync
+
+Automatic sync waits for 30 seconds of inactivity after the selected interval (normally five minutes). It only reads Keychain if macOS can return the token without asking for approval. If access needs approval, the timer pauses and Sync settings show a warning. Click **Sync now** to allow access, or sign in again if the server rejected the token. The timer resumes only if automatic sync is still enabled. A temporary connection failure keeps the normal retry schedule.
+
+Stash keeps the device token in memory for the open library. Closing the library, replacing the token, or receiving a signed-out response clears the cached value. The password is never cached.
+
+For local builds, `macos/build-app.sh` uses `STASH_CODESIGN_IDENTITY`, then an optional identity in the ignored file `macos/build/signing-identity`, then a single valid Apple development identity. Use a certificate fingerprint or a unique identity name, or `-` for ad hoc signing. If there is no unique development identity the build uses ad hoc signing. An explicitly selected certificate must work or the build fails. Reusing a signing identity can avoid new Keychain approval requests after rebuilding.
 
 ## Server requirements
 

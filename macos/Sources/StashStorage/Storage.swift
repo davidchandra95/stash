@@ -19,7 +19,7 @@ public final class Storage {
   @ObservationIgnored var automaticSync: Task<Void, Never>?
   @ObservationIgnored var lastChange = ContinuousClock.now
 
-  enum Key: Hashable { case notebooks, note(String), projects, habits, dayOrder, synced, deleted }
+  enum Key: Hashable { case folders, notebooks, note(String), projects, habits, dayOrder, synced, deleted, reading(String) }
   let file: LibraryFile
   let library: Library
   @ObservationIgnored let queue: SaveQueue<Key>
@@ -35,8 +35,19 @@ public final class Storage {
   private enum Refusal: Hashable { case notebooks, note(String), project(String), task(String), habit(String), checkIn(CheckInKey) }
 
   struct CheckInKey: Hashable { let habit: String, day: Day }
-  struct StoredNote { var revision: Int64, note: Note? }
+  public internal(set) var roots: [FolderRoot] = []
+  var conflicts: [FileConflict] = []
+  public var conflictTitle: String? { conflicts.first?.draft.title }
+  public var conflictReason: String? {
+    guard let conflict = conflicts.first else { return nil }
+    return conflict.error.replacing(#/^(FILE_CONFLICT|NAME_COLLISION|REVISION_CONFLICT): /#, with: "")
+  }
+  public internal(set) var workingOnFolder = false
+  struct StoredNote {
+    var revision: Int64, note: Note?, source: NoteRecord.Source? = nil, markdown: MarkdownSource? = nil
+  }
   struct Contents {
+    var roots: [FolderRoot] = [], conflicts: [FileConflict] = []
     var notes: [String: StoredNote] = [:]
     var notebooks: [String: NotebookRecord] = [:], preferences: Int64 = 0, appearance = JSONValue.null
     var projects: [String: ProjectRecord] = [:], tasks: [String: TaskRecord] = [:]
@@ -45,6 +56,7 @@ public final class Storage {
 
   private init(_ file: LibraryFile, _ library: Library, _ stored: Contents, _ queue: SaveQueue<Key>) {
     (self.file, self.library, self.stored, self.queue) = (file, library, stored, queue)
+    (roots, conflicts) = (stored.roots, stored.conflicts)
     queue.onStatus = { [weak self] status in self?.statusChanged(status) }
     library.onChange = { [weak self] in self?.changed($0) }
   }
@@ -55,7 +67,7 @@ public final class Storage {
   /// Opens the library in a folder, or makes a new one, and shows it.
   public static func open(_ folder: URL, in library: Library, idle: Duration = .milliseconds(750), longest: Duration = .seconds(2)) async throws -> Storage {
     let file = LibraryFile(folder: folder)
-    let (stored, loaded) = try await read(file, places: dayOrder(file))
+    let (stored, loaded) = try await read(file, places: dayOrder(file), opening: true)
     let sync: SyncRecord = try await file.call("sync_status")
     library.load(loaded.library())
     let storage = Storage(file, library, stored, SaveQueue(idle: idle, longest: longest, urgent: .notebooks))
@@ -67,8 +79,8 @@ public final class Storage {
     return storage
   }
   /// Everything in the file, besides the contents of notes.
-  nonisolated static func read(_ file: LibraryFile, places: [String: Int]) async throws -> (Contents, Loaded) {
-    let (main, appearance): (LibraryRecord, JSONValue) = try await file.call("library") { data in
+  nonisolated static func read(_ file: LibraryFile, places: [String: Int], opening: Bool = false) async throws -> (Contents, Loaded) {
+    let (main, appearance): (LibraryRecord, JSONValue) = try await file.call(opening ? "open_folders" : "library") { data in
       (try LibraryFile.decode(data), try JSONValue(data: data)["ok"]?["appearance"] ?? .null)
     }
     async let projects: ProjectsRecord = file.call("projects")
@@ -93,6 +105,8 @@ public final class Storage {
     _ days: [ActivityRecord], _ places: [String: Int]
   ) async -> (Contents, Loaded) {
     var stored = Contents()
+    stored.roots = main.roots
+    stored.conflicts = main.conflicts.filter(\.fromDisk)
     (stored.preferences, stored.appearance) = (main.preferencesRevision, appearance)
     stored.notebooks = Dictionary(uniqueKeysWithValues: main.notebooks.map { ($0.id, $0) })
     stored.projects = Dictionary(uniqueKeysWithValues: projects.projects.map { ($0.id, $0) })
@@ -101,9 +115,8 @@ public final class Storage {
 
     let progress = Dictionary(uniqueKeysWithValues: lists.map { ($0.id, Note.Progress(done: $0.done, total: $0.total)) })
     let notes = main.notes.map { record in
-      var note = Note(record, progress: progress[record.id])
-      note.isLinked = record.source != nil
-      stored.notes[record.id] = StoredNote(revision: record.revision, note: note)
+      let note = Note(record, progress: progress[record.id])
+      stored.notes[record.id] = StoredNote(revision: record.revision, note: note, source: record.source)
       return note
     }
     let tasks = projects.tasks.filter { $0.deletedAt == nil }.compactMap { record in
@@ -127,16 +140,26 @@ public final class Storage {
 
   /// Puts a note's content into the library, if it isn't there yet.
   public func load(_ id: String) async throws {
-    var content: Node, revision: Int64?
+    var loaded: (record: NoteRecord, content: Node, markdown: MarkdownSource?), revision: Int64?
     repeat {
       guard library.note(id)?.content == nil else { return }
       revision = stored.notes[id]?.revision
-      content = try await file.content(of: id)
+      loaded = try await file.loadedNote(id)
       // A sync may have changed the note while it was being read.
     } while revision != stored.notes[id]?.revision
     guard library.note(id)?.content == nil else { return }
-    library.adopt(id) { $0.content = content }
-    stored.notes[id]?.note?.content = content
+    if conflicts.contains(where: { $0.draft.id == id && $0.fromDisk }) {
+      throw StorageError(message: "Choose Keep Both to recover the unsaved draft before editing this file.")
+    }
+    if let reason = loaded.record.source?.unavailable { throw StorageError(message: reason) }
+    library.adopt(id) {
+      $0.content = loaded.content
+      if loaded.record.source != nil { $0.tags = loaded.record.tags }
+    }
+    stored.notes[id]?.note?.content = loaded.content
+    stored.notes[id]?.revision = loaded.record.revision
+    stored.notes[id]?.source = loaded.record.source
+    stored.notes[id]?.markdown = loaded.markdown
   }
   /// Counts the notes edited on each day again.
   public func refreshActivity() async throws {
@@ -146,6 +169,20 @@ public final class Storage {
   }
 
   // MARK: Saving
+
+  /// Coalesce scroll events per PDF and join the normal retry and quit barrier.
+  public func rememberPDF(_ id: String, reading: PDFReading) {
+    struct Input: Encodable { let id: String, reading: PDFReading }
+    queue.add(.reading(id)) { [weak self] in
+      guard let self else { return }
+      do {
+        let _: Bool = try await file.call("save_pdf_reading", Input(id: id, reading: reading))
+      } catch {
+        showProblem("Couldn’t save the PDF position. \(error.localizedDescription)")
+        throw error
+      }
+    }
+  }
 
   /// An open note was typed in. Its text is read when it is saved, so this costs nothing.
   public func typed(in id: String) { changed(.note(id)) }
@@ -233,6 +270,8 @@ public final class Storage {
 
   private struct NoteInput {
     let note: Note, hasContent: Bool, revision: Int64
+    let linked: Bool, source: NoteRecord.Source?
+    var markdown: MarkdownSource?
     let operation = newID()
     func data() throws -> Data {
       var input: [String: JSONValue] = [
@@ -242,6 +281,13 @@ public final class Storage {
         "expectedRevision": .int(Int(revision)), "operationId": .string(operation),
       ]
       if hasContent, let content = note.content { (input["content"], input["text"]) = (content.json, .string(content.plainText)) }
+      if let source { input["expectedFingerprint"] = .string(source.fingerprint) }
+      if linked {
+        if note.title.isEmpty { input["title"] = .string("Untitled") }
+        if hasContent, let doc = note.content {
+          input["markdown"] = .string(try MarkdownSource.write(doc, over: markdown))
+        }
+      }
       return try JSONValue.object(input).data()
     }
   }
@@ -250,19 +296,72 @@ public final class Storage {
       guard var note = library.note(id) else { return }
       if let draft = draft(id) { (note.title, note.content) = (draft.title, draft.content) }
       let old = stored.notes[id]
+      if conflicts.contains(where: { $0.draft.id == id && $0.fromDisk }) {
+        refused[.note(id)] = "Recover the saved draft before editing this file."
+        showProblem()
+        return
+      }
       // A new note is only kept once there is something in it.
       if old == nil, note.title.isEmpty, note.content == Schema.notes.emptyDocument { return }
       let hasContent = note.content != nil && note.content !== old?.note?.content
-      if !hasContent, let old = old?.note, old.hasSameDetails(as: note) { return }
-      attempt.input = NoteInput(note: note, hasContent: hasContent, revision: old?.revision ?? 0)
+      if !hasContent, let old = old?.note, old.hasSameDetails(as: note) {
+        if conflicts.contains(where: { $0.draft.id == id }) {
+          let _: Bool = try await file.call("resolve_file", ["id": id])
+          conflicts.removeAll { $0.draft.id == id }
+          clearRefusal(id)
+          try await takeStored()
+        }
+        return
+      }
+      let linked = old?.source != nil || note.notebookIDs.contains { library.notebook($0)?.rootID != nil }
+      attempt.input = NoteInput(note: note, hasContent: hasContent, revision: old?.revision ?? 0,
+        linked: linked, source: old?.source, markdown: old?.markdown)
     }
-    let input = attempt.input as! NoteInput
+    var input = attempt.input as! NoteInput
     try await self.attempt([.note(id)], "“\(input.note.displayTitle)”") {
-      let saved: SavedNote = try await file.call("save_note", input.data, reply: LibraryFile.decode)
-      stored.notes[id] = StoredNote(revision: saved.revision, note: input.note)
+      let saved: SavedNote
+      do {
+        if input.hasContent, let doc = input.note.content {
+          try await input.markdown?.saveImages(in: doc, id: id, file: file)
+          attempt.input = input
+        }
+        saved = try await file.call("save_note", input.data, reply: LibraryFile.decode)
+      } catch let error as StorageError where input.linked && !error.isFile {
+        conflicts.removeAll { $0.draft.id == id }
+        conflicts.append(FileConflict(draft: .init(id: id, title: input.note.displayTitle, markdown: nil), error: error.message))
+        throw error
+      }
+      var note = input.note
+      if let source = saved.source {
+        note.isLinked = true
+        note.linkedPath = source.relativePath
+        if let title = saved.title { note.title = title }
+        library.adopt(id) {
+          $0.isLinked = true
+          $0.linkedPath = source.relativePath
+          if $0.title == input.note.title { $0.title = note.title }
+        }
+        if conflicts.contains(where: { $0.draft.id == id }) {
+          let _: Bool = try await file.call("resolve_file", ["id": id])
+          conflicts.removeAll { $0.draft.id == id }
+        }
+      }
+      stored.notes[id] = StoredNote(revision: saved.revision, note: note, source: saved.source, markdown: input.markdown)
       library.storedNotes.insert(id)
       if input.hasContent { library.adopt(id) { $0.tags = saved.tags } }
+      if let previous = input.source, let source = saved.source,
+        previous.relativePath != source.relativePath || previous.rootId != source.rootId {
+        // The file service can rewrite links in this file and other open notes.
+        // Read those new paths before another edit can put the old links back.
+        stored.notes[id]?.markdown = nil
+        try await takeStored()
+      }
     }
+  }
+
+  func clearRefusal(_ id: String) {
+    refused[.note(id)] = nil
+    showProblem()
   }
 
   private func saveNotebooks(_ attempt: Attempt) async throws {
@@ -311,10 +410,7 @@ public final class Storage {
     func send(_ input: Input) async throws {
       let saved: ProjectsRecord = try await file.call("save_projects", input)
       for record in saved.projects { stored.projects[record.id] = record }
-      for record in saved.tasks {
-        stored.tasks[record.id] = record
-        library.adopt(task: record.id) { $0.workStart = record.workStart }
-      }
+      for record in saved.tasks { stored.tasks[record.id] = record }
     }
     let input = attempt.input as! Input
     guard !input.projects.isEmpty || !input.tasks.isEmpty else { return }

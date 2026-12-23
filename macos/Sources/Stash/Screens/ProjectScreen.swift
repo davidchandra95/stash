@@ -11,7 +11,7 @@ struct ProjectScreen: View {
   var body: some View {
     let tasks = app.library.tasks(in: project.id)
     HStack(spacing: 0) {
-      ScrollView {
+      StashScrollView {
         VStack(alignment: .leading, spacing: 0) {
           band
           ViewThatFits(in: .horizontal) {
@@ -296,8 +296,8 @@ struct ProjectForm: View {
         Text("The end has to be on or after the start.").font(.system(size: 13)).foregroundStyle(Color.late).padding(.leading, 92)
       }
       row("Notebook") {
-        Dropdown(width: 248) {
-          MenuChoice.notebooks(app.library, project.notebookID, none: "None") { project.notebookID = $0 }
+        NotebookDropdown {
+          NotebookOptions(app.library, current: project.notebookID) { project.notebookID = $0 }
         } label: {
           MenuPill(title: app.library.notebook(project.notebookID)?.name ?? "None", isRaised: true)
         }

@@ -64,7 +64,24 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
   // MARK: Showing the note
 
   func show(_ container: Node, cell: CellStyle? = nil) {
-    var next = Projection(container, cell: cell, opened: openedSections, titles: root.referenceTitle)
+    if cell == nil, openedSections.isEmpty, root.folds.ranges.isEmpty,
+      let (index, old) = projection.updateOneBlock(container, titles: root.referenceTitle) {
+      projection.taskAppearance = root.taskAppearance
+      let block = projection.blocks[index]
+      isApplying = true
+      content.performEditingTransaction {
+        if let table = block.table {
+          if table.update(block.node) { relayout(NSRange(location: block.textStart, length: 1)) }
+        } else {
+          replace(NSRange(location: old.textStart, length: old.length + 1), with: projection.render(block))
+        }
+      }
+      isApplying = false
+      if block.table == nil { didChangeText() }
+      return
+    }
+    var next = Projection(container, cell: cell, opened: openedSections, folds: cell == nil ? root.folds : HeadingFolds(), titles: root.referenceTitle)
+    next.taskAppearance = root.taskAppearance
     next.adoptTables(from: projection.blocks)
     let old = projection.blocks, new = next.blocks
     // A table keeps its place in the text while its content changes.
@@ -101,7 +118,7 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
   public func renameReferences() {
     let storage = content.textStorage!
     storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { attachment, range, _ in
-      guard let link = attachment as? InlineAttachment, link.rename(link.node.label(root.referenceTitle)) else { return }
+      guard let link = attachment as? InlineAttachment, link.rename(link.node.label(root.referenceTitle), task: link.node.attrs["taskId"]?.string.flatMap { root.taskAppearance?($0) }) else { return }
       relayout(range)
     }
     for block in projection.blocks { block.table?.loadedView?.cellViews.forEach { $0.renameReferences() } }
@@ -249,10 +266,10 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
 
   /// Runs a command on the note. A command that fails leaves the note as it was.
   @discardableResult
-  public func perform(_ command: (Transaction) throws -> Bool) -> Bool {
+  public func perform(_ command: (Transaction) throws -> Bool, requireHandled: Bool = false) -> Bool {
     root.active.finishComposing()
     do {
-      return try editor.perform(command)
+      return try editor.perform(requireHandled: requireHandled, command)
     } catch {
       report(error)
       return false
@@ -288,12 +305,21 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
   public override func shouldChangeText(inRanges ranges: [NSValue], replacementStrings: [String]?) -> Bool {
     if isApplying || isComposing { return super.shouldChangeText(inRanges: ranges, replacementStrings: replacementStrings) }
     guard let replacementStrings else { return false }
+    if !root.folds.ranges.isEmpty {
+      for range in ranges where range.rangeValue.length > 0 {
+        if root.protectFolds(selection: selection(for: range.rangeValue)) { return false }
+      }
+    }
     for (range, text) in zip(ranges, replacementStrings).reversed() { replaceText(in: range.rangeValue, with: text) }
     return false
   }
 
   public override func insertText(_ string: Any, replacementRange: NSRange) {
     let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
+    if !isEndingComposition && !isComposing && !root.folds.ranges.isEmpty {
+      let target = replacementRange.location == NSNotFound ? editor.state.selection : selection(for: replacementRange)
+      if root.protectFolds(selection: target) { return }
+    }
     if isEndingComposition { return super.insertText(string, replacementRange: replacementRange) }
     if isComposing {
       clearComposition()
@@ -344,6 +370,15 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
       setSelectedRange(NSRange(location: 0, length: 1))
       return
     }
+    if !root.folds.ranges.isEmpty {
+      switch selector {
+      case #selector(deleteWordBackward(_:)), #selector(deleteToBeginningOfLine(_:)), #selector(deleteToBeginningOfParagraph(_:)):
+        if root.protectFolds(-1) { return }
+      case #selector(deleteWordForward(_:)), #selector(deleteToEndOfLine(_:)), #selector(deleteToEndOfParagraph(_:)):
+        if root.protectFolds(1) { return }
+      default: break
+      }
+    }
     let atBlockStart = editor.state.selection.isEmpty && editor.state.selection.start.parentOffset == 0
     switch selector {
     case #selector(insertNewline(_:)): press(.enter)
@@ -356,12 +391,16 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
       #selector(deleteToBeginningOfLine(_:)) where atBlockStart,
       #selector(deleteToBeginningOfParagraph(_:)) where atBlockStart:
       press(.backspace)
-    default: super.doCommand(by: selector)
+    default:
+      let previous = editor.state.selection
+      super.doCommand(by: selector)
+      if editor.state.selection != previous { root.keepCaretAboveToolbar() }
     }
   }
   @discardableResult
   public func press(_ key: EditorKey) -> Bool {
     root.active.finishComposing()
+    if root.handleFoldKey(key) { return true }
     do {
       return try editor.press(key)
     } catch {
@@ -419,6 +458,7 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
       return super.setMarkedText(string, selectedRange: selection, replacementRange: replacementRange)
     }
     if !isComposing {
+      if root.protectFolds() { return }
       let range = replacementRange.location == NSNotFound ? selectedRange() : replacementRange
       if editor.state.selection.kind == .cells {
         perform { try $0.clearCells() }
@@ -469,6 +509,7 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
     guard !isApplying, !isComposing, let range = ranges.first?.rangeValue else {
       return super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
     }
+    root.isSelectingText = stillSelecting
     root.select(selection(for: range))
     let selection = editor.state.selection
     guard root.home(of: selection) === self, selection.kind != .cells else { return root.showSelection() }
@@ -555,6 +596,11 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
       }
     }
     if let link = attachment as? InlineAttachment, link.node.referenceID != nil {
+      if let id = link.node.attrs["taskId"]?.string, link.task != nil, let rect = attachmentRect(at: location),
+        point.x < rect.minX + rect.height, let toggle = root.toggleTask {
+        toggle(id)
+        return true
+      }
       root.open(link.node, inNewTab: withCommand)
       return true
     }
@@ -608,11 +654,12 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
     return nodes.map(text).joined(separator: nodes.first?.isInline == true ? "" : "\n")
   }
   public override func cut(_ sender: Any?) {
-    guard !editor.state.selection.isEmpty else { return }
+    guard !editor.state.selection.isEmpty, !root.protectFolds() else { return }
     copy(sender)
     perform { try $0.press(.backspace) }
   }
   public override func paste(_ sender: Any?) {
+    if root.protectFolds() { return }
     editor.closeUndoGroup()
     let board = NSPasteboard.general
     if let data = board.data(forType: Self.slicePasteboardType) {
@@ -642,6 +689,7 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
   }
   public override func pasteAsPlainText(_ sender: Any?) { pasteText(from: .general, linked: false) }
   func pasteText(from board: NSPasteboard, linked: Bool) {
+    if root.protectFolds() { return }
     guard let text = board.string(forType: .string), !text.isEmpty else { return }
     let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
     let note = Node.note(inLink: link), task = Node.task(inLink: link)

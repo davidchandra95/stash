@@ -4,20 +4,26 @@ import SwiftUI
 
 struct MainWindow: View {
   let app: AppModel
-  @State private var notebookName = ""
   @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
   var body: some View {
     VStack(spacing: 0) {
       // Pages scroll under the title bar area, so the bar has to be above them to get its clicks.
-      if app.isFocusMode, app.note != nil { FocusBar(app: app).zIndex(1) } else { TopBar(app: app).zIndex(1) }
+      if app.isFocusMode, app.note != nil { FocusBar(app: app).zIndex(1) }
+      else if app.pdfs.reader == nil, let note = app.note, let entry = app.library.note(note.id) {
+        NoteBar(app: app, note: entry).zIndex(1)
+      }
+      else if !app.isFocusMode || app.pdfs.reader == nil { TopBar(app: app).zIndex(1) }
       Group {
-        if let note = app.note {
+        if let reader = app.pdfs.reader {
+          PDFWorkspace(app: app, reader: reader).id(ObjectIdentifier(reader))
+        } else if let note = app.note {
           NoteWorkspace(app: app, note: note)
         } else {
           switch app.area {
           case .home: HomeScreen(app: app)
-          case .notes: NotesScreen(app: app)
+          case .notes:
+            if app.pdfs.showingLibrary { PDFShelf(app: app) } else { NotesScreen(app: app) }
           case .tasks: TasksScreen(app: app)
           case .projects:
             if let project = app.library.project(app.projectID) {
@@ -34,7 +40,7 @@ struct MainWindow: View {
       .clipped()
     }
     .overlay(alignment: .bottom) {
-      Messages(app: app, place: .main).padding(.bottom, app.note == nil ? 26 : 84)
+      Messages(app: app, place: .main).padding(.bottom, app.note == nil && app.pdfNote == nil ? 26 : 84)
     }
     .overlay {
       if let overlay = app.overlay {
@@ -53,7 +59,7 @@ struct MainWindow: View {
               case .notebook:
                 if let notebook = app.editedNotebook { NotebookForm(app: app, notebook: notebook).padding(.top, window.size.height * 0.18) }
               case .settings: SettingsPanel(app: app).frame(maxHeight: min(640, window.size.height * 0.86)).padding(.top, window.size.height * 0.07)
-              case .search: SearchPanel(app: app).padding(.top, window.size.height * 0.12)
+              case .search, .bodySearch: SearchPanel(app: app).padding(.top, window.size.height * 0.12)
               }
             }
             .padding(.horizontal, 24)
@@ -74,13 +80,10 @@ struct MainWindow: View {
     .tint(.accent)
     .ignoresSafeArea()
     .background(WindowReader { app.window = $0 } close: { app.closeMain() })
-    .alert(
-      "New notebook",
-      isPresented: Binding(get: { app.notebookBeingNamed != nil }, set: { if !$0 { app.notebookBeingNamed = nil } })
-    ) {
-      TextField("Name", text: $notebookName)
-      Button("Create") { app.addNotebook(named: notebookName) }
-      Button("Cancel", role: .cancel) {}
+    .overlay(alignment: .topTrailing) {
+      @Bindable var app = app
+      Color.clear.frame(width: 80, height: 46).allowsHitTesting(false)
+        .newNotebookPopover(app, draft: $app.notebookBeingNamed).padding(.trailing, 14)
     }
     .confirmationDialog(
       "Delete “\(app.projectBeingDeleted?.name ?? "")”?",
@@ -106,7 +109,6 @@ struct MainWindow: View {
       }
       Button("Cancel", role: .cancel) {}
     } message: { notebook in Text(app.contents(of: notebook)) }
-    .onChange(of: app.notebookBeingNamed == nil) { notebookName = "" }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in Task { await app.save() } }
   }
 }
@@ -161,7 +163,7 @@ private struct FocusBar: View {
     Hoverable { isHovered in
       HStack {
         Spacer()
-        IconButton(title: "Leave focus mode (⌘.)", symbol: "minimize-2") { app.isFocusMode = false }
+        IconButton(title: app.commandHelp("Leave focus mode", .focus), symbol: "minimize-2") { app.isFocusMode = false }
           .opacity(isHovered ? 1 : 0.35)
       }
       .padding(.horizontal, 14)
@@ -211,10 +213,10 @@ private struct TopBar: View {
       }
       .fixedSize()
       HStack(spacing: 6) {
-        IconButton(title: "Search (⌘K)", symbol: "search") { app.present(.search) }
+        IconButton(title: app.commandHelp("Search", .quickOpen), symbol: "search") { app.present(.search) }
         BellButton(app: app)
         if let storage = app.storage { SyncButton(app: app, storage: storage) }
-        IconButton(title: "Settings (⌘,)", symbol: "settings-2") { app.showSettings() }
+        IconButton(title: app.commandHelp("Settings", .settings), symbol: "settings-2") { app.showSettings() }
         Dropdown {
           [
             MenuChoice("Note", "notebook-pen") { app.newNote() },
@@ -265,8 +267,19 @@ struct Messages: View {
   let place: Toast.Place
   var body: some View {
     VStack(spacing: 10) {
-      if let toast = app.toast, toast.place == place { ToastView(toast: toast, undo: app.undoToast).transition(.opacity) }
-      if let storage = app.storage, let problem = storage.problem {
+      if let toast = app.toast, toast.place == place { ToastView(toast: toast, undo: app.undoToast, dismiss: app.dismissToast).transition(.opacity) }
+      if let storage = app.storage, let title = storage.conflictTitle {
+        HStack(spacing: 12) {
+          Icon("triangle-alert")
+          VStack(alignment: .leading, spacing: 3) {
+            Text("“\(title)”  \(storage.conflictReason ?? "")").lineLimit(2)
+            Text("Keep Both saves a separate copy in Stash and reloads the file.").font(.caption)
+          }
+          Button("Keep Both") {
+            app.folderTask { try await $0.keepBoth() }
+          }.buttonStyle(.plain).fontWeight(.bold).disabled(storage.workingOnFolder).fixedSize()
+        }.pill()
+      } else if let storage = app.storage, let problem = storage.problem {
         ProblemView(problem: problem) { Task { await storage.retry() } }.transition(.opacity)
       }
     }
@@ -283,11 +296,18 @@ extension View {
 private struct ToastView: View {
   let toast: Toast
   let undo: () -> Void
+  let dismiss: () -> Void
   var body: some View {
     HStack(spacing: 14) {
       Text(toast.message).lineLimit(2)
+      if let view = toast.viewCapture {
+        Button("View in note") { dismiss(); view() }.buttonStyle(.plain).fontWeight(.bold).focusable(false)
+      }
       if toast.undo != nil {
         Button(toast.action, action: undo).buttonStyle(.plain).fontWeight(.bold).focusable(false)
+      }
+      if toast.viewCapture != nil {
+        Button(action: dismiss) { Icon("x", size: 14) }.buttonStyle(.plain).accessibilityLabel("Dismiss")
       }
     }
     .pill()

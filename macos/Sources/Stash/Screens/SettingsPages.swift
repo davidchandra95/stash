@@ -90,9 +90,13 @@ struct SettingsList {
       ($0, $0 % 60 == 0 ? "\($0 / 60) hr" : $0 == 90 ? "1.5 hr" : "\($0) min")
     }
     return [
-      menu("Default notebook", MenuChoice.notebooks(app.library, preferences.noteNotebookID, none: "None") {
-        app.preferences.noteNotebookID = $0
-      }, "For new notes, unless you’re in another one"),
+      Setting("Default notebook", "For new notes, unless you’re in another one") {
+        let current = app.library.notebook(preferences.noteNotebookID)?.name ?? "None"
+        NotebookDropdown {
+          NotebookOptions(app.library, current: preferences.noteNotebookID) { app.preferences.noteNotebookID = $0 }
+        } label: { MenuPill(title: current, isRaised: true) }
+        .fixedSize().accessibilityLabel("Default notebook, \(current)")
+      },
       menu("Default note status", MenuChoice.statuses(preferences.noteStatus, none: "None") { app.preferences.noteStatus = $0 }),
       menu("Default task length", timeChoices(\.newTasks.length, durations, icon: "clock"), "For new tasks with a time but no end"),
       menu("Default priority", MenuChoice.priorities(preferences.newTasks.priority) { app.preferences.newTasks.priority = $0 }, "For new tasks"),
@@ -129,15 +133,16 @@ struct SettingsList {
     ]
   }
   private var shortcuts: [Setting] {
-    let all: KeyValuePairs = [
-      "Search everything": "⌘K", "Go to an area, from left to right": "⌘1 to ⌘6", "New note": "⌘N", "New task": "⇧⌘N",
-      "Edit the task under the pointer": "⌘E", "Back": "⌘[", "Close tab": "⌘W", "Show or hide the note list": "⌘\\",
-      "Find in the note, and replace": "⌘F, ⌥⌘F", "Next and previous match": "⌘G, ⇧⌘G", "Link to a note": "[[", "About the note": "⌥⌘I", "Focus mode": "⌘.",
-      "Open a note in a new tab": "⌘-click", "Open a note beside the open one": "⌥-click",
-      "Move the note to its own window": "⇧⌘O",
-      "Bold, italic, underline": "⌘B, ⌘I, ⌘U", "Undo, redo": "⌘Z, ⇧⌘Z", "Settings": "⌘,", "Close or cancel": "Esc",
+    let commands = MacCommand.allCases.map { command in
+      Setting(command.definition.name) { ShortcutSetting(app: app, command: command) }
+    }
+    let fixed: KeyValuePairs = [
+      "Go to an area, from left to right": "⌘1 to ⌘6", "Edit the task under the pointer": "⌘E",
+      "Import PDF": "⌘O", "Find and replace": "⌥⌘F", "Next and previous match": "⌘G, ⇧⌘G",
+      "Link to a note": "[[", "Open a note in a new tab": "⌘-click",
+      "Open a note beside the open one": "⌥-click", "Undo, redo": "⌘Z, ⇧⌘Z", "Close or cancel": "Esc",
     ]
-    return all.map { title, keys in
+    return commands + fixed.map { title, keys in
       Setting(title) {
         Text(keys).font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk)
           .padding(.horizontal, 8).frame(height: 24).background(Color.raisedFill, in: .rect(cornerRadius: 6))

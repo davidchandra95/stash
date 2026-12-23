@@ -977,7 +977,45 @@ Use the shared color tokens.
 ## Native macOS app
 
 The Swift app in `macos/` follows its own design, `documents/stash-2/index.html`, not the sections above.
-Where the app was changed on purpose after that prototype, the app is right.
+Use the prototype as a visual reference. The existing Stash app and backend define feature
+behavior, document formats and storage rules. Keep intentional improvements in the native app.
+
+- **Shortcuts** in Settings show the current Mac key symbols. Editable combinations
+  use a raised button. Fixed shortcuts use a plain label. Keep the action names and
+  bindings in `MacCommand` so menus, help text and Settings show the same keys.
+  Explain conflicts in the recorder and leave the original key in place until a
+  valid shortcut is entered. Esc cancels recording.
+- **Scrollbars** use a rounded 4 pt thumb in the prototype’s strong fill (light `#e7e7ea`, dark
+  `#2b2b2f`) on a transparent track. The permanent track is 10 pt wide, with 3 pt on each
+  side of the thumb. All vertical and horizontal scroll views reserve only this track size.
+  Keep page margins separate. The track replaces the trailing inset in compact lists. Keep
+  native overlays and intentionally hidden indicators. Use `StashScrollView` in SwiftUI
+  and `useStashScrollbars()` in AppKit.
+- **Linked folders** appear beside regular notebooks with a link badge. Put Link Folder
+  next to PDFs on the Notes page. Show the selected path and refresh action under the
+  notebook strip. Confirm the location and file count before linking and explain what
+  happens to the original files before converting. Keep Both preserves a separate draft.
+- **Writing** keeps the system caret at the same height and baseline on an empty line and
+  after its first letter. Show edited time, settled word count and note tags below the title.
+  Count words after typing pauses. Show reading time from 150 words, at 225 words per minute.
+- **Editor controls** include the floating dock, a toolbar for selected text, and a block
+  handle in the left margin. Keep the handle clear of the text. In narrow panes, group
+  commands into menus. The slash picker uses 32 pt rows and opens on the side of the caret
+  with enough room. Keep typing focus in the editor while filtering commands. Keep the
+  typing line and menus above the dock. Reposition controls on scroll and resize, and
+  dismiss suggestions when their line scrolls out of view.
+- **Heading folds** use a chevron between the handle and the heading. Show it on hover
+  and keep it visible while folded. Remember folds locally per note. Find and the outline
+  reveal hidden matches. Folding leaves the document and its undo history unchanged.
+- **Code blocks** show a language label and a Copy button on hover. Choose the language
+  from the block menu. Highlight supported languages locally. Keep Mermaid as plain code.
+- **Existing drawings** display their saved PNG when it matches the current revision.
+  Otherwise show “Drawing preview unavailable”. Keep the scene unchanged and read-only.
+- **Task mentions** use the same task IDs and fallback titles as the existing app. Use
+  `@` to link, `/task` to compose, and ⇧⌘T to turn eligible text into Inbox tasks.
+  The checkbox updates the task. The title opens it.
+- **Dictation** uses the shared local speech engine. Download a model only on request.
+  Review the transcript before inserting at the current caret, preserving selected text.
 
 - **Icons** are the prototype's Lucide shapes, drawn by `Icon` from `Resources/icons.json`: 18 pt with a
   stroke of 2 in 24ths, 15 in pills, 14 in chips. Add new shapes there; don't use SF Symbols.
@@ -989,10 +1027,38 @@ Where the app was changed on purpose after that prototype, the app is right.
   open the status menu. The arrow advances one stage and stops at Done. The adjacent check
   turns green on hover and completes the task or reopens it when done. Below Subtasks,
   keep Mentioned in visible even when empty. Each note uses a 24 pt thumbnail and its title.
+- **PDFs** open from Notes or ⌘O in a separate reader tab. Keep paper colors unchanged.
+  Use the shared tab row, compact page field, zoom menu and icon buttons. The paired
+  workspace starts at 60% PDF and 40% note, with an 8 pt divider and 360 pt minimum
+  on each side. Below 728 pt, switch between PDF and Notes without losing either pane.
+  Keep the capture confirmation clear of the writing dock. Focus mode retains both panes.
+- **Calendar** keeps the view selector compact. Use a single menu with submenus for day and
+  week counts. A work block and a deadline can belong to the same task. Show a separate
+  deadline with a flag when it falls outside the work period. Keep the full title available
+  on hover. Year and Agenda use the available width without the scheduling tray.
+- **Projects** starts with active and planned projects. The scope and sort carry across
+  Cards, Table and Timeline. Summary totals always cover all projects.
+- **Habits** shows daily progress in the seven column headers. Keep weekly goals in their
+  own rows. The rings use the accent color and a text description of the count.
+- **Note header** uses one draggable 56 pt title bar. Reserve the window controls on the
+  left, followed by Back and the list toggle. Center the notebook pill and status badge
+  in the window. Use a 22 pt wave cover, name and chevron in the pill and the status
+  icon beside the status name. Keep actions on the right and tabs below the bar.
+- **Notebook pickers** share a collapsible tree with 36 pt rows, 22 pt wave covers
+  seeded by notebook ID, disclosure arrows, connecting lines and a trailing checkmark.
+  Typing reveals search across all eligible branches. Show the parent path beside
+  results. Escape clears search before closing. The native Move to menu opens this
+  same picker. Preserve the destination restrictions for linked files.
+- **New notebook** opens below New without dimming the window. The 344 pt popover
+  includes a focused name field, nine colors, the Inside picker, a full-width primary
+  action and Link a Markdown folder. Creating a linked subfolder keeps its parent fixed.
 - **Dropdowns** use the shared SwiftUI `Dropdown` with a leading Lucide icon, a label and a
   trailing accent checkmark for the selected value. Use a raised surface and 12 pt corners.
   Use 32 pt rows and scroll long lists. Keep context menus
   and the macOS menu bar native. Share their actions with the dropdown where possible.
+- **Sync** shows a paused status in the popover and Settings when credentials need attention.
+  Keep the saved switch position and offer Sync now or Sign in again. Background sync
+  must never open a Keychain prompt.
 - **Opening the add field** must not move the text in it, so it has no icon in front.
 
 ## Review checklist

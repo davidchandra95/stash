@@ -138,6 +138,12 @@ impl Store {
         }
         Ok(())
     }
+    fn has_pdf_copy(&self, id: &str, size: u64) -> bool {
+        let path = self.pdf_dir().join(format!("{id}.pdf"));
+        uuid::Uuid::parse_str(id).is_ok()
+            && fs::symlink_metadata(path)
+                .is_ok_and(|metadata| metadata.is_file() && metadata.len() == size)
+    }
     pub fn list_pdfs(&self) -> Result<Vec<PdfDocument>> {
         let mut stmt = self.conn.prepare("SELECT d.id,d.name,d.fingerprint,d.size,d.imported,r.state FROM pdf_documents d LEFT JOIN pdf_reading r ON r.document_id=d.id ORDER BY d.imported DESC,d.id").map_err(db_err)?;
         let rows = stmt
@@ -154,7 +160,7 @@ impl Store {
             .map_err(db_err)?;
         rows.map(|row| {
             let (id, name, fingerprint, size, imported, reading) = row.map_err(db_err)?;
-            let unavailable = !self.pdf_dir().join(format!("{id}.pdf")).is_file();
+            let unavailable = !self.has_pdf_copy(&id, size);
             Ok(PdfDocument {
                 id,
                 name,
@@ -193,7 +199,7 @@ impl Store {
             .optional()
             .map_err(db_err)?;
         row.map(|(id, name, fingerprint, size, imported, reading)| {
-            let unavailable = !self.pdf_dir().join(format!("{id}.pdf")).is_file();
+            let unavailable = !self.has_pdf_copy(&id, size as u64);
             Ok(PdfDocument {
                 id,
                 name,
@@ -217,7 +223,7 @@ impl Store {
         let result = (|| {
             if let Some(existing) = self.pdf_by_fingerprint(&staged.fingerprint)? {
                 // A verified identical import can repair missing bytes without changing identity.
-                if existing.unavailable {
+                if existing.unavailable && uuid::Uuid::parse_str(&existing.id).is_ok() {
                     fs::rename(&temporary, dir.join(format!("{}.pdf", existing.id)))
                         .map_err(db_err)?;
                     sync_directory(&dir)?;
@@ -265,6 +271,14 @@ impl Store {
     pub fn import_pdf(&mut self, source: &Path) -> Result<PdfDocument> {
         let staged = stage_pdf_import(source, &self.pdf_dir())?;
         self.commit_pdf_import(staged)
+    }
+    /// PDFKit reads lazily from a local file. Only expose the registered, intact copy.
+    pub fn managed_pdf_path(&self, id: &str) -> Result<PathBuf> {
+        let (path, size) = self.resolve_pdf_range(id, 0, 1)?;
+        if !self.has_pdf_copy(id, size) {
+            return Err("PDF unavailable. Import the original file again to repair it.".into());
+        }
+        Ok(path)
     }
     pub(crate) fn resolve_pdf_range(&self, id: &str, begin: u64, end: u64) -> Result<(PathBuf, u64)> {
         let size: u64 = self
@@ -400,6 +414,31 @@ mod tests {
         path
     }
     const PDF: &[u8] = b"%PDF-1.7\nfixture bytes\n%%EOF";
+    #[test]
+    fn native_reader_only_opens_registered_managed_files() {
+        let library = tempfile::tempdir().unwrap();
+        let originals = tempfile::tempdir().unwrap();
+        let path = source(originals.path(), "reader.pdf", PDF);
+        let mut store = Store::open(library.path()).unwrap();
+        let item = store.import_pdf(&path).unwrap();
+        let managed = store.managed_pdf_path(&item.id).unwrap();
+        assert_ne!(managed, path);
+        assert_eq!(fs::read(&managed).unwrap(), PDF);
+        assert!(store.managed_pdf_path("../reader").is_err());
+        assert!(store.managed_pdf_path(&uuid::Uuid::new_v4().to_string()).is_err());
+        fs::write(&managed, &PDF[..5]).unwrap();
+        assert!(store.managed_pdf_path(&item.id).is_err());
+        assert!(store.list_pdfs().unwrap()[0].unavailable);
+        assert_eq!(store.import_pdf(&path).unwrap().id, item.id);
+        assert_eq!(fs::read(&managed).unwrap(), PDF);
+        fs::remove_file(&managed).unwrap();
+        assert!(store.managed_pdf_path(&item.id).is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&path, &managed).unwrap();
+            assert!(store.managed_pdf_path(&item.id).is_err());
+        }
+    }
     #[test]
     fn reading_fit_modes_round_trip_and_reject_unknown_modes() {
         let library = tempfile::tempdir().unwrap();

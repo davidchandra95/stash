@@ -3,5 +3,11 @@ module StashCore {
   link framework "Security"
   link framework "CoreFoundation"
   link framework "SystemConfiguration"
+  link "c++"
+  link framework "Accelerate"
+  link framework "Metal"
+  link framework "AVFoundation"
+  link framework "CoreAudio"
+  link framework "AudioToolbox"
   export *
 }

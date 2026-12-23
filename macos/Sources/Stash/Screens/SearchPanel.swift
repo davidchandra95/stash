@@ -19,14 +19,16 @@ struct SearchPanel: View {
   }
   private var rows: [Row] {
     let query = text.trimmingCharacters(in: .whitespaces)
-    let found = app.library.search(query, limit: query.isEmpty ? 5 : 6)
-    let notes = found.notes.map { note in
+    let bodies = app.overlay == .bodySearch
+    let found = bodies ? nil : app.library.search(query, limit: query.isEmpty ? 5 : 6)
+    let notes = (found?.notes ?? app.library.searchBodies(query)).map { note in
       let notebook = app.library.notebook(of: note)
       return Row(
         id: "note-\(note.id)", group: query.isEmpty ? "Recent" : "Notes", title: note.displayTitle, tint: notebook?.tint ?? .grey,
         badge: notebook.map { ($0.name, $0.tint) }
       ) { app.open(note.id) }
     }
+    guard let found else { return notes }
     let tasks = found.tasks.map { task in
       Row(
         id: "task-\(task.id)", group: "Tasks", title: task.title, detail: task.isDone ? "Done" : task.when(app.today),
@@ -46,8 +48,8 @@ struct SearchPanel: View {
     }
     let actions =
       [
-        Row(id: "new-note", group: "Actions", title: "New note", detail: "⌘N", symbol: "notebook-pen") { app.newNote() },
-        Row(id: "new-task", group: "Actions", title: "New task", detail: "⇧⌘N", symbol: "circle-check") { app.present(.quickAdd) },
+        Row(id: "new-note", group: "Actions", title: "New note", detail: app.keyLabel(.newNote), symbol: "notebook-pen") { app.newNote() },
+        Row(id: "new-task", group: "Actions", title: "New task", detail: app.keyLabel(.newTask), symbol: "circle-check") { app.present(.quickAdd) },
         Row(id: "new-project", group: "Actions", title: "New project", symbol: "target") { app.newProject() },
         Row(id: "new-habit", group: "Actions", title: "New habit", symbol: "flame") { app.newHabit() },
         Row(id: "new-notebook", group: "Actions", title: "New notebook", symbol: "notebook") { app.newNotebook() },
@@ -74,7 +76,7 @@ struct SearchPanel: View {
     VStack(spacing: 0) {
       HStack(spacing: 12) {
         Icon("search", size: 20).foregroundStyle(Color.secondaryInk)
-        InputField(text: $text, placeholder: "Search notes, projects, tasks, habits and actions", size: 18, takesFocus: true) { key, _ in
+        InputField(text: $text, placeholder: app.overlay == .bodySearch ? "Search in note bodies" : "Search notes, projects, tasks, habits and actions", size: 18, takesFocus: true) { key, _ in
           switch key {
           case .up where !rows.isEmpty: highlighted = (highlighted + rows.count - 1) % rows.count
           case .down where !rows.isEmpty: highlighted = (highlighted + 1) % rows.count
@@ -89,7 +91,7 @@ struct SearchPanel: View {
       .frame(height: 60)
       Divider()
       ScrollViewReader { scroller in
-        ScrollView {
+        StashScrollView(rowInset: 8) {
           VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
               if index == 0 || rows[index - 1].group != row.group {
@@ -103,7 +105,7 @@ struct SearchPanel: View {
             }
             if rows.isEmpty { EmptyMessage(title: "Nothing found", message: "Try another word.") }
           }
-          .padding(8)
+          .padding(.vertical, 8)
         }
         .onChange(of: highlighted) { if rows.indices.contains(highlighted) { scroller.scrollTo(rows[highlighted].id) } }
       }

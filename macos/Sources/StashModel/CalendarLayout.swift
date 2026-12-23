@@ -1,25 +1,35 @@
 import Foundation
 
 public enum CalendarView: String, CaseIterable, Identifiable, Sendable {
-  case day, week, month
+  case day, week, month, year, agenda, days, weeks
   public var id: Self { self }
   public var label: String { rawValue.capitalized }
 
   /// Every day shown. Months keep whole weeks, so they can start and end in other months.
-  public func days(around date: Day, firstWeekday: Int) -> [Day] {
+  public func days(around date: Day, firstWeekday: Int, dayCount: Int = 5, weekCount: Int = 2) -> [Day] {
     switch self {
     case .day: return [date]
+    case .days: return date.following(dayCount)
     case .week: return date.startOfWeek(firstWeekday).following(7)
+    case .weeks: return date.startOfWeek(firstWeekday).following(7 * weekCount)
+    case .agenda: return date.following(30)
+    case .year:
+      let first = Day(date.year, 1, 1)!
+      return first.following(first.days(until: Day(date.year, 12, 31)!) + 1)
     case .month:
       let first = date.firstOfMonth.startOfWeek(firstWeekday)
       let last = Day(date.year, date.month, Day.length(date.year, date.month))!.startOfWeek(firstWeekday)
       return first.following(first.days(until: last) + 7)
     }
   }
-  public func shifted(_ date: Day, by amount: Int, firstWeekday: Int) -> Day {
+  public func shifted(_ date: Day, by amount: Int, firstWeekday: Int, dayCount: Int = 5, weekCount: Int = 2) -> Day {
     switch self {
     case .day: date.adding(days: amount) ?? date
     case .week: date.startOfWeek(firstWeekday).adding(days: amount * 7) ?? date
+    case .days: date.adding(days: amount * dayCount) ?? date
+    case .weeks: date.startOfWeek(firstWeekday).adding(days: amount * 7 * weekCount) ?? date
+    case .agenda: date.adding(days: amount * 30) ?? date
+    case .year: Day(date.year + amount, 1, 1) ?? date
     case .month: date.firstOfMonth.adding(months: amount) ?? date
     }
   }
@@ -42,16 +52,44 @@ public struct TimeBlock: Identifiable, Equatable, Sendable {
   public fileprivate(set) var lane = 0, lanes = 1
   public var id: String { "\(task.id) \(day.text)" }
   /// Whether the task began the day before.
-  public var isContinued: Bool { day != task.due }
+  public var isContinued: Bool { day != (task.work?.first ?? task.due) }
   public func isPast(_ today: Day, minute: Int) -> Bool { day < today || day == today && end <= minute }
 }
 
 public enum CalendarLayout {
   public static let snap = 15
 
+  /// Index only the visible slice of each period, including overnight continuations.
+  public static func entries(_ tasks: [TaskItem], days: [Day], showsDone: Bool) -> [Day: [TaskItem]] {
+    guard let first = days.first, let last = days.last else { return [:] }
+    var result: [Day: [TaskItem]] = [:]
+    for task in tasks where showsDone || !task.isDone {
+      if let work = task.work {
+        let from = max(first, work.first), to = min(last, work.last)
+        if from <= to {
+          for day in from.following(from.days(until: to) + 1) { result[day, default: []].append(task) }
+        }
+        if work.linked || task.due.map(work.covers) == true { continue }
+      }
+      guard let due = task.due else { continue }
+      if (first...last).contains(due) { result[due, default: []].append(task) }
+      if task.work == nil, let time = task.time, time.minutes + (task.length ?? 0) > 1440,
+        let next = due.adding(days: 1), (first...last).contains(next) {
+        result[next, default: []].append(task)
+      }
+    }
+    return result
+  }
+
   public static func blocks(_ tasks: [TaskItem], on day: Day, minimumMinutes: Int = 15) -> [TimeBlock] {
     let yesterday = day.adding(days: -1)
     var blocks = tasks.compactMap { task -> TimeBlock? in
+      if let work = task.work {
+        guard work.covers(day), case .timed(let from, let to, _) = work.period else { return nil }
+        let start = day == work.first ? Clock(from)!.minutes : 0
+        let end = to.map { Day($0) == day ? Clock($0)!.minutes : 1440 } ?? (start + 30)
+        return TimeBlock(task: task, day: day, start: start, end: min(1440, max(start + minimumMinutes, end)))
+      }
       guard let due = task.due, let time = task.time, due == day || due == yesterday else { return nil }
       let start = due == day ? time.minutes : 0
       let end = time.minutes + (task.length ?? 1) - (due == day ? 0 : 1440)
@@ -91,8 +129,9 @@ public enum CalendarLayout {
 
   /// The start of a task whose block moves to another place, also when it is held by its part after midnight.
   public static func start(of block: TimeBlock, movedTo day: Day, top: Int) -> (day: Day, minute: Int) {
-    let minute = block.task.time!.minutes + top - block.start
-    let from = block.isContinued ? minute - 1440 : minute
+    let start = block.task.workStart.flatMap(Clock.init) ?? block.task.time!
+    let first = block.task.work?.first ?? block.task.due!
+    let from = start.minutes + top - block.start + block.day.days(until: first) * 1440
     let shift = Int((Double(from) / 1440).rounded(.down))
     return (day.adding(days: shift) ?? day, from - shift * 1440)
   }

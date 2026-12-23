@@ -11,8 +11,7 @@ final class LeafAttachment: NSTextAttachment {
       image = NSImage(size: NSSize(width: 1, height: 1))
       return
     }
-    let name = node.type.name == "drawing" ? "Drawing" : "Unsupported block"
-    image = Self.pill("\(name) (kept as is, not editable here yet)", size: 14, height: 34)
+    image = Self.pill("Unsupported block (kept as is)", size: 14, height: 34)
   }
   required init?(coder: NSCoder) { nil }
   override func isEqual(_ object: Any?) -> Bool { (object as? LeafAttachment)?.node === node }
@@ -31,6 +30,16 @@ final class LeafAttachment: NSTextAttachment {
   }
 }
 
+/// Display data only. The document saves the task ID and fallback title.
+public struct TaskAppearance: Equatable {
+  let done: Bool
+  let doing: Bool
+  let detail: String
+  public init(done: Bool, doing: Bool, detail: String) {
+    (self.done, self.doing, self.detail) = (done, doing, detail)
+  }
+}
+
 /// An item inside a line of text: a checkbox, or a link to a note or task.
 final class InlineAttachment: NSTextAttachment {
   let node: Node
@@ -38,7 +47,9 @@ final class InlineAttachment: NSTextAttachment {
   private(set) var title: String
   private let font: NSFont
 
-  init(_ node: Node, title: String, _ attributes: [NSAttributedString.Key: Any]) {
+  private(set) var task: TaskAppearance?
+  init(_ node: Node, title: String, _ attributes: [NSAttributedString.Key: Any], task: TaskAppearance? = nil) {
+    self.task = task
     (self.node, self.title) = (node, title)
     font = attributes[.font] as? NSFont ?? .systemFont(ofSize: Theme.size)
     super.init(data: nil, ofType: nil)
@@ -59,8 +70,9 @@ final class InlineAttachment: NSTextAttachment {
   override var hash: Int { ObjectIdentifier(node).hashValue }
 
   /// Returns whether it now looks different.
-  func rename(_ title: String) -> Bool {
-    guard node.referenceID != nil, title != self.title else { return false }
+  func rename(_ title: String, task: TaskAppearance? = nil) -> Bool {
+    guard node.referenceID != nil, title != self.title || task != self.task else { return false }
+    self.task = task
     self.title = title
     draw()
     return true
@@ -69,6 +81,18 @@ final class InlineAttachment: NSTextAttachment {
   private var label: NSAttributedString {
     let line = NSMutableParagraphStyle()
     line.lineBreakMode = .byTruncatingTail
+    if node.type.name == "taskReference" {
+      let result = NSMutableAttributedString(string: title, attributes: [
+        .font: NSFont.systemFont(ofSize: font.pointSize * 0.88, weight: .medium),
+        .foregroundColor: task == nil || task?.done == true ? Theme.secondary : Theme.ink,
+        .strikethroughStyle: task?.done == true ? NSUnderlineStyle.single.rawValue : 0, .paragraphStyle: line,
+      ])
+      if let task, !task.detail.isEmpty {
+        result.append(NSAttributedString(string: "  " + task.detail, attributes: [
+          .font: NSFont.systemFont(ofSize: font.pointSize * 0.75), .foregroundColor: Theme.secondary, .paragraphStyle: line]))
+      }
+      return result
+    }
     return NSAttributedString(
       string: title,
       attributes: [
@@ -77,13 +101,29 @@ final class InlineAttachment: NSTextAttachment {
       ])
   }
   private func draw() {
-    let size = NSSize(width: ceil(label.size().width) + 1, height: ceil(font.ascender - font.descender))
+    let chip = node.type.name == "taskReference"
+    let size = NSSize(width: ceil(label.size().width) + (chip ? font.pointSize + 18 : 1),
+      height: ceil(font.ascender - font.descender) + (chip ? 4 : 0))
     image = picture(size)
     image?.accessibilityDescription = title
-    bounds = NSRect(origin: NSPoint(x: 0, y: font.descender), size: size)
+    bounds = NSRect(origin: NSPoint(x: 0, y: font.descender - (chip ? 2 : 0)), size: size)
   }
   private func picture(_ size: NSSize) -> NSImage {
-    NSImage(size: size, flipped: true) { [label, font] bounds in
+    let chip = node.type.name == "taskReference"
+    return NSImage(size: size, flipped: true) { [label, font, task] bounds in
+      if chip {
+        let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 7, yRadius: 7)
+        Theme.line.setStroke()
+        if task == nil { outline.setLineDash([3, 2], count: 2, phase: 0) }
+        outline.stroke()
+        let side = font.pointSize
+        drawCheckbox(NSRect(x: 5, y: bounds.midY - side / 2, width: side, height: side),
+          done: task?.done == true, doing: task?.doing == true)
+        let text = NSRect(x: side + 10, y: bounds.midY - label.size().height / 2,
+          width: max(0, bounds.width - side - 17), height: label.size().height + 1)
+        label.draw(with: text, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        return true
+      }
       label.draw(with: NSRect(x: 0, y: font.ascender, width: bounds.width, height: 0), options: [])
       return true
     }
