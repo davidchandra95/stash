@@ -1,6 +1,6 @@
 # Native Android app: implementation plan
 
-Status: decisions below approved 23 December 2026. Phase 1 is finished. Work happens on the `feat/native-android` branch.
+Status: decisions below approved 23 December 2026. Phase 1 is finished. Phase 2 chose `EditText`; its speed and voice checks on a phone must be done before Phase 4. Phase 3 has started. Work happens on the `feat/native-android` branch.
 
 Companion to the [native macOS plan](NATIVE_MACOS_IMPLEMENTATION_PLAN.md). That plan kept Android on Tauri and React. This one replaces that decision.
 
@@ -157,7 +157,33 @@ Disposable code, run with both text view candidates on a physical phone:
 | Does it stay fast? | No dropped-frame bursts while typing in the 17,000-character note, and the 150,000-character note stays usable |
 | Does TalkBack work? | Headings, checkboxes and table cells are announced |
 
-**Gate:** one candidate passes every row. If neither does, stop and choose between splitting long notes into several text views and keeping the current web editor inside the native app. The second is the safe fallback, but it breaks the "no web view" rule, so it is your decision.
+**So far (23 December 2026):** both candidates run in `android/editor-test`, a throwaway app with its own ID. Everything below was tested on an Android 15 emulator. The phone has not been tested, so the gate is still open. **`EditText` is ahead and nothing rules it out yet.**
+
+| Question | `EditText` | Compose `BasicTextField` |
+|---|---|---|
+| Keyboards | Gboard: suggestions, swipe typing, autocorrect, emoji, shortcuts, held Backspace and undo work. Undo after autocorrect brings back the typed word. Japanese and Chinese input was only simulated. | Same for suggestions, swipe typing, autocorrect, held Backspace and undo |
+| Tree and text in step | 448 of 449 recorded notes match (4,022 edits, 2,649 through the keyboard connection). The other one types in a table inside a table cell, which this app leaves out. In the last random runs, 8,400 edits in 70 notes had no difference. | 4,000 random edits, no difference in the text. Selection and recordings not checked. |
+| Selection | Handles, magnifier, and copy and paste across text, a table and a list | Not tested |
+| Nested lists | Match the recordings | Work by hand |
+| Tables | Editing cells, new lines, sideways scrolling, adding a row or column, removing a row, and undoing it all work by touch. | The text cannot reserve room for one |
+| Speed at 1,000, 17,000 and 150,000 characters (middle frame while typing) | 17, 22 and 35 ms | 17, 20 and 118 ms |
+| TalkBack | Headings, checkboxes with their state and table cells are in the accessibility tree. TalkBack itself not tried. | One text field, without headings or checkboxes |
+
+Emulator times only compare the two. They do not say whether a phone drops frames. Compose also shows an empty line after every paragraph, because each styled paragraph keeps its line ending.
+
+What the real editor has to do, found here:
+
+- Let the keyboard change the text first, repeat the edit on the note, then put back only what differs. Ordinary typing puts nothing back, so composing is never interrupted.
+- Do not ask the keyboard to restart after a correction. It loses quick key presses and stops a held Backspace.
+- Hide style moves from Android's layout and text view (`NoteText`). Otherwise every key measures and draws the rest of the note again: 28 ms instead of 4 ms per key at 17,000 characters.
+- Freeze the undo time while a word is composed, so undo takes back whole words.
+- Draw highlights ourselves. Android's background color also fills the space between paragraphs.
+
+Testing with TalkBack and with Japanese or Chinese keyboards is dropped from this phase (your decision, 23 December 2026). Neither has been tried, so problems there could show up later.
+
+Still to do: speed and voice on a phone. The connected phone was a Pixel, so Samsung Keyboard needs another device or has to leave the gate.
+
+**Gate:** one candidate passes every row, except the checks dropped above. If neither does, stop and choose between splitting long notes into several text views and keeping the current web editor inside the native app. The second is the safe fallback, but it breaks the "no web view" rule, so it is your decision.
 
 ### Phase 3: Shared storage and saving
 
@@ -235,7 +261,7 @@ Approved 23 December 2026:
 
 ## First tasks
 
-1. Measure the current app and run the editor test on a physical phone.
+1. Finish the editor test on a physical phone, and measure the current app there.
 
 ## Sources
 

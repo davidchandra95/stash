@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "stash-android"
-include(":document", ":model", ":editor", ":app")
+include(":document", ":model", ":editor", ":app", ":editor-test")
