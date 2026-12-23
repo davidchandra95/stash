@@ -48,7 +48,7 @@ struct ProjectScreen: View {
       .dragsTasks(drag)
       if let task = app.library.task(app.selectedTaskID) {
         Divider().overlay(Color.line)
-        TaskPanel(app: app, task: task).id(task.id).frame(width: 340)
+        TaskPanel(app: app, task: task).id(task.id).frame(width: TaskPanel.width)
       }
     }
   }
@@ -66,7 +66,7 @@ struct ProjectScreen: View {
   }
   @ViewBuilder private func facts(_ tasks: [TaskItem]) -> some View {
     let summary = ProjectSummary(project, done: tasks.count(where: \.isDone), total: tasks.count, today: app.today)
-    Button { app.closeProject() } label: { Label("Projects", systemImage: "arrow.left") }.buttonStyle(BlockButtonStyle()).focusable(false)
+    Button { app.closeProject() } label: { Label("Projects", icon: "arrow-left") }.buttonStyle(BlockButtonStyle()).focusable(false)
     Menu { ProjectStatusItems(app: app, project: project) } label: { Badge(title: project.status.label, tint: project.status.tint) }
       .quietMenu()
       .accessibilityLabel("Status, \(project.status.label)")
@@ -78,7 +78,7 @@ struct ProjectScreen: View {
   @ViewBuilder private var controls: some View {
     @Bindable var app = app
     Tabs("Layout", selection: $app.showsBoard, [false: "List", true: "Board"])
-    IconButton(title: "Edit project", symbol: "slider.horizontal.3") { app.editProject(project.id) }
+    IconButton(title: "Edit project", symbol: "pencil") { app.editProject(project.id) }
     IconButton(title: "Delete project", symbol: "trash") { app.askToDeleteProject(project.id) }
   }
   @ViewBuilder private var notes: some View {
@@ -225,7 +225,7 @@ private struct BoardCard: View {
         if task.due != nil || task.priority == .high {
           HStack(spacing: 7) {
             if task.priority == .high, !task.isDone {
-              Image(systemName: "flag.fill").font(.system(size: 11)).foregroundStyle(task.priority.color).accessibilityLabel("High priority")
+              Icon("flag.fill", size: 14).foregroundStyle(task.priority.color).accessibilityLabel("High priority")
             }
             if task.due != nil {
               Text(task.when(app.today)).font(.system(size: 13)).monospacedDigit()
@@ -238,7 +238,7 @@ private struct BoardCard: View {
     }
     .padding(12)
     .background(Color.card, in: .rect(cornerRadius: 12))
-    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(app.selectedTaskID == task.id ? Color.ink : .clear, lineWidth: 1.5))
+    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(app.selectedTaskID == task.id ? Color.ink : .clear, lineWidth: 2))
     .shadow(color: .black.opacity(0.1), radius: 1.5, y: 1)
     .contentShape(.rect(cornerRadius: 12))
     .onTapGesture { app.selectTask(task.id) }

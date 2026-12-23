@@ -94,13 +94,13 @@ struct SchedulePicker: View {
 
   private var presets: some View {
     HStack(spacing: 6) {
-      preset("Today", "sun.max", today)
-      preset("Tomorrow", "sunrise", today.adding(days: 1))
-      preset("Weekend", "beach.umbrella", today.adding(days: today.isoWeekday < 6 ? 6 - today.isoWeekday : 13 - today.isoWeekday))
-      preset("Next week", "calendar", today.adding(days: 8 - today.isoWeekday))
+      preset("Today", "sun", .adaptive(0x2f7d1c, 0x8fd46f), today)
+      preset("Tomorrow", "calendar-arrow-down", .adaptive(0xb26200, 0xffb648), today.adding(days: 1))
+      preset("Weekend", "sofa", .adaptive(0x2457d6, 0x8ea6ff), today.adding(days: today.isoWeekday < 6 ? 6 - today.isoWeekday : 13 - today.isoWeekday))
+      preset("Next week", "calendar-days", .adaptive(0x6f45cf, 0xc0a5ff), today.adding(days: 8 - today.isoWeekday))
     }
   }
-  private func preset(_ title: String, _ symbol: String, _ day: Day?) -> some View {
+  private func preset(_ title: String, _ symbol: String, _ color: NSColor, _ day: Day?) -> some View {
     Button {
       guard let day else { return }
       schedule.setDay(day)
@@ -108,7 +108,7 @@ struct SchedulePicker: View {
     } label: {
       Hoverable { isHovered in
         VStack(spacing: 5) {
-          Image(systemName: symbol).font(.system(size: 16, weight: .medium)).frame(height: 18)
+          Icon(symbol).foregroundStyle(Color(nsColor: color))
           Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).fixedSize()
         }
         .foregroundStyle(Color.ink)
@@ -124,11 +124,11 @@ struct SchedulePicker: View {
     HStack(spacing: 0) {
       Button { page = page == target ? .calendar : target } label: {
         HStack(spacing: 10) {
-          Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(value == nil ? Color.secondaryInk : .accent).frame(width: 18)
+          Icon(symbol, size: 16).foregroundStyle(value == nil ? Color.secondaryInk : .accent).frame(width: 18)
           Text(title).fixedSize()
           Spacer(minLength: 8)
           Text(value ?? "None").foregroundStyle(value == nil ? Color.secondaryInk : .accent).lineLimit(1)
-          if value == nil { Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.secondaryInk) }
+          if value == nil { Icon("chevron-right", size: 14).foregroundStyle(Color.secondaryInk) }
         }
         .font(.system(size: 14, weight: .medium))
         .padding(.leading, 8).padding(.trailing, value == nil ? 10 : 2).frame(height: 36)
@@ -159,7 +159,7 @@ struct SmallClear: View {
   var body: some View {
     Button(action: action) {
       Hoverable { isHovered in
-        Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(isHovered ? Color.ink : .secondaryInk)
+        Icon("x", size: 13, stroke: 2.5).foregroundStyle(isHovered ? Color.ink : .secondaryInk)
           .frame(width: 26, height: 28).contentShape(.rect)
       }
     }
@@ -182,9 +182,9 @@ struct MonthCalendar: View {
         Text(Day.format(month, "MMMM yyyy")).font(.system(size: 16, weight: .bold)).padding(.leading, 8)
           .accessibilityAddTraits(.isHeader)
         Spacer()
-        arrow("Previous month", "chevron.left") { month.adding(months: -1) }
+        arrow("Previous month", "chevron-left") { month.adding(months: -1) }
         arrow("This month", "circle") { today.firstOfMonth }
-        arrow("Next month", "chevron.right") { month.adding(months: 1) }
+        arrow("Next month", "chevron-right") { month.adding(months: 1) }
       }
       .frame(height: 32)
       HStack(spacing: 0) {
@@ -204,7 +204,7 @@ struct MonthCalendar: View {
   private func arrow(_ title: String, _ symbol: String, _ target: @escaping () -> Day?) -> some View {
     Button { if let day = target() { month = day } } label: {
       Hoverable { isHovered in
-        Image(systemName: symbol).font(.system(size: symbol == "circle" ? 9 : 13, weight: .bold)).foregroundStyle(Color.ink)
+        Icon(symbol, size: symbol == "circle" ? 11 : 16, stroke: symbol == "circle" ? 3 : 2).foregroundStyle(Color.ink)
           .frame(width: 30, height: 30).background(isHovered ? Color.raisedFill : .clear, in: .circle).contentShape(.circle)
       }
     }
@@ -236,7 +236,7 @@ private struct PageHeading: View {
     HStack(spacing: 4) {
       Button(action: back) {
         Hoverable { isHovered in
-          Image(systemName: "chevron.left").font(.system(size: 13, weight: .bold)).foregroundStyle(Color.ink)
+          Icon("chevron-left", size: 16).foregroundStyle(Color.ink)
             .frame(width: 30, height: 30).background(isHovered ? Color.raisedFill : .clear, in: .circle).contentShape(.circle)
         }
       }
@@ -307,7 +307,7 @@ private struct TimePage: View {
     }
     .padding(.horizontal, 10).frame(height: 36)
     .background(Color.raisedFill, in: .rect(cornerRadius: 9))
-    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(isEnd == self.isEnd ? Color.ink : .clear, lineWidth: 1.5))
+    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(isEnd == self.isEnd ? Color.ink : .clear, lineWidth: 2))
   }
   private func choice(_ time: Clock) -> some View {
     let isOn = time == (isEnd ? schedule.endTime : schedule.time)
@@ -320,7 +320,7 @@ private struct TimePage: View {
           Text(Self.length((time.minutes - start.minutes + 1440) % 1440)).foregroundStyle(Color.secondaryInk)
         }
         Spacer()
-        if isOn { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)) }
+        if isOn { Icon("check", size: 15, stroke: 3) }
       }
       .font(.system(size: 14, weight: isOn ? .bold : .regular))
       .padding(.horizontal, 10).frame(height: 32)
@@ -373,7 +373,7 @@ private struct RepeatPage: View {
           HStack {
             Text(title).lineLimit(1)
             Spacer()
-            if isOn { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)) }
+            if isOn { Icon("check", size: 15, stroke: 3) }
           }
           .font(.system(size: 14, weight: isOn ? .bold : .regular))
           .padding(.horizontal, 10).frame(height: 32)
@@ -433,7 +433,7 @@ private struct RepeatPage: View {
   private func step(_ title: String, _ symbol: String, _ isEnabled: Bool, _ action: @escaping () -> Void) -> some View {
     Button(action: action) {
       Hoverable { isHovered in
-        Image(systemName: symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(Color.ink)
+        Icon(symbol, size: 14).foregroundStyle(Color.ink)
           .frame(width: 28, height: 28).background(isHovered ? Color.raisedHover : .raisedFill, in: .circle).contentShape(.circle)
       }
     }

@@ -182,11 +182,11 @@ final class Composer {
   private func list(for trigger: Trigger) -> [Suggestion] {
     switch trigger.sign {
     case "@":
-      let inbox = Suggestion(id: "inbox", title: "Inbox", symbol: "tray", color: .secondaryInk) { [weak self] in
+      let inbox = Suggestion(id: "inbox", title: "Inbox", symbol: "inbox", color: .secondaryInk) { [weak self] in
         self?.finish(trigger) { $0.projectID = nil }
       }
       let projects = library.projects.map { project in
-        Suggestion(id: project.id, title: project.name, symbol: "circle.fill", color: project.tint.waves[0]) { [weak self] in
+        Suggestion(id: project.id, title: project.name, symbol: "dot", color: project.tint.waves[0]) { [weak self] in
           self?.finish(trigger) { $0.projectID = project.id }
         }
       }
@@ -195,7 +195,7 @@ final class Composer {
     case "#":
       return library.taskTags.filter { $0 != trigger.query.lowercased() && $0.hasPrefix(trigger.query.lowercased()) }
         .prefix(6).map { tag in
-          Suggestion(id: tag, title: tag, symbol: "number", color: .secondaryInk) { [weak self] in
+          Suggestion(id: tag, title: tag, symbol: "hash", color: .secondaryInk) { [weak self] in
             self?.finish(trigger, word: "#\(tag) ")
           }
         }
@@ -250,7 +250,7 @@ struct ComposerSuggestions: View {
       ForEach(Array(composer.suggestions.enumerated()), id: \.element.id) { index, item in
         Button(action: item.choose) {
           HStack(spacing: 10) {
-            Image(systemName: item.symbol).font(.system(size: 12)).foregroundStyle(item.color).frame(width: 18)
+            Icon(item.symbol, size: 15).foregroundStyle(item.color).frame(width: 18)
             Text(item.title).font(.system(size: 15))
             Spacer()
           }
@@ -298,7 +298,7 @@ struct ComposerChips: View {
     Flow(spacing: 6) {
       Button { showsMenu = true } label: {
         Hoverable { isHovered in
-          Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.ink)
+          Icon("plus", size: 16).foregroundStyle(Color.ink)
             .frame(width: 28, height: 28)
             .background(isHovered || showsMenu ? Color.raisedHover : .raisedFill, in: .circle)
             .contentShape(.circle)
@@ -312,7 +312,7 @@ struct ComposerChips: View {
         Menu {
           ProjectChoices(library: library) { composer.setProject($0) }
         } label: {
-          Chip(title: project?.name ?? "Inbox", symbol: project == nil ? "tray" : "circle.fill", color: project?.tint.waves[0])
+          Chip(title: project?.name ?? "Inbox", symbol: project == nil ? "inbox" : "dot", color: project?.tint.waves[0])
         }
         .quietMenu()
         .accessibilityLabel("Project, \(project?.name ?? "Inbox")")
@@ -322,7 +322,7 @@ struct ComposerChips: View {
           page = .calendar
           showsDate = true
         } label: {
-          Chip(title: draft.when ?? "Date", symbol: draft.repeats == nil ? "calendar" : "repeat", isSet: draft.due != nil, isClearable: draft.due != nil)
+          Chip(title: draft.when ?? "Date", symbol: draft.repeats == nil ? "calendar-days" : "repeat", isSet: draft.due != nil, isClearable: draft.due != nil)
         }
         .buttonStyle(.plain)
         .help(draft.repeats?.label ?? "Set date")
@@ -341,7 +341,7 @@ struct ComposerChips: View {
       }
       if !draft.tags.isEmpty {
         ChipFrame(clear: ("Remove tags", composer.removeTags)) {
-          Button { showsTags = true } label: { Chip(title: draft.tags.joined(separator: ", "), symbol: "number", isClearable: true) }
+          Button { showsTags = true } label: { Chip(title: draft.tags.joined(separator: ", "), symbol: "hash", isClearable: true) }
             .buttonStyle(.plain)
         }
         .popover(isPresented: $showsTags, arrowEdge: .bottom) { TagPicker(library: library, tags: draft.tags, set: composer.setTag) }
@@ -351,7 +351,7 @@ struct ComposerChips: View {
         let task = draft.task(), minutes = task.reminderMinutes(center?.defaults ?? .init())
         ChipFrame(clear: draft.reminders == nil ? nil : ("Use the usual reminder", { composer.setReminders(nil) })) {
           Button { showsReminders = true } label: {
-            Chip(title: Reminders.summary(minutes, isTimed: task.isTimed), symbol: minutes.isEmpty ? "bell.slash" : "bell", isClearable: draft.reminders != nil)
+            Chip(title: Reminders.summary(minutes, isTimed: task.isTimed), symbol: minutes.isEmpty ? "bell-off" : "bell", isClearable: draft.reminders != nil)
           }
           .buttonStyle(.plain)
         }
@@ -365,9 +365,9 @@ struct ComposerChips: View {
   /// Each row also shows what to type instead.
   private var menu: some View {
     VStack(spacing: 0) {
-      item("Description", "text.alignleft", "↓") { composer.showDetails() }
+      item("Description", "text-align-start", "↓") { composer.showDetails() }
       item("Priority", "flag", "!!") { composer.insert("!!") }
-      item("Tags", "number", "#") { composer.insert("#") }
+      item("Tags", "hash", "#") { composer.insert("#") }
       item("Repeat", "repeat", nil) {
         page = .repeats
         showsDate = true
@@ -386,7 +386,7 @@ struct ComposerChips: View {
       DispatchQueue.main.async(execute: action)
     } label: {
       HStack(spacing: 10) {
-        Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk).frame(width: 18)
+        Icon(symbol, size: 16).foregroundStyle(Color.secondaryInk).frame(width: 18)
         Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(Color.ink)
         Spacer()
         if let key {
@@ -439,9 +439,9 @@ struct ComposerBox: View {
   private var chips: some View { ComposerChips(composer: composer, library: library) }
   @ViewBuilder private var buttons: some View {
     let isEmpty = composer.draft.isEmpty
-    IconButton(title: "Cancel (Escape)", symbol: "xmark", action: cancel)
+    IconButton(title: "Cancel (Escape)", symbol: "x", action: cancel)
     Button(action: submit) {
-      Image(systemName: action.symbol).font(.system(size: 14, weight: .bold)).foregroundStyle(isEmpty ? Color.secondaryInk : .paper)
+      Icon(action.symbol).foregroundStyle(isEmpty ? Color.secondaryInk : .paper)
         .frame(width: 36, height: 36).background(isEmpty ? Color.raisedFill : .ink, in: .rect(cornerRadius: 10))
     }
     .buttonStyle(.plain).focusable(false).disabled(isEmpty)
@@ -464,7 +464,7 @@ private struct Chip: View {
   var isClearable = false
   var body: some View {
     HStack(spacing: 6) {
-      Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(color ?? .secondaryInk)
+      Icon(symbol, size: 14).foregroundStyle(color ?? .secondaryInk)
       Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(isSet ? Color.ink : .secondaryInk)
     }
     .padding(.leading, 10).padding(.trailing, isClearable ? 0 : 10)
@@ -481,8 +481,9 @@ private struct ChipFrame<Content: View>: View {
         content
         if let clear { SmallClear(title: clear.title, action: clear.action) }
       }
-      .background(isHovered ? Color.raisedFill : .clear, in: .capsule)
-      .overlay(Capsule().strokeBorder(Color.raisedLine))
+      .frame(maxWidth: .infinity)
+      // A stroke this thin breaks up where the ends begin, so the line is what a smaller shape leaves of a larger one.
+      .background { Capsule().fill(Color.raisedLine).overlay(Capsule().fill(isHovered ? Color.raisedFill : .raised).padding(1)) }
     }
   }
 }
@@ -526,10 +527,10 @@ struct TagPicker: View {
             let isOn = tags.contains(tag)
             Button { choose(tag) } label: {
               HStack(spacing: 8) {
-                Image(systemName: all.contains(tag) ? "number" : "plus").font(.system(size: 12)).foregroundStyle(Color.secondaryInk).frame(width: 16)
+                Icon(all.contains(tag) ? "hash" : "plus", size: 15).foregroundStyle(Color.secondaryInk).frame(width: 16)
                 Text(all.contains(tag) ? tag : "Add “\(tag)”").font(.system(size: 14)).lineLimit(1)
                 Spacer(minLength: 4)
-                if isOn { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)) }
+                if isOn { Icon("check", size: 15, stroke: 3) }
               }
               .padding(.horizontal, 8).frame(height: 32)
             }
@@ -558,7 +559,7 @@ struct ComposerFrame: View {
   var isOpen = true
   var body: some View {
     RoundedRectangle(cornerRadius: 12).fill(isOpen ? Color.raised : .fill)
-      .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(isOpen ? Color.ink : .clear, lineWidth: 1.5))
+      .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(isOpen ? Color.ink : .clear, lineWidth: 2))
   }
 }
 
@@ -576,7 +577,7 @@ struct AddTaskField: View {
   var body: some View {
     ComposerBox(
       composer: composer, library: app.library, placeholder: placeholder, isOpen: isOpen, takesFocus: false,
-      action: ("Add task", "arrow.up"), submit: submit, cancel: close
+      action: ("Add task", "arrow-up"), submit: submit, cancel: close
     ) { isFocused in
       if isFocused { isOpen = true } else if composer.isUntouched { isOpen = false }
     }
@@ -632,7 +633,7 @@ struct QuickAdd: View {
   var body: some View {
     ComposerBox(
       composer: app.quickComposer, library: app.library, placeholder: "Submit travel form by next Wed p1", size: 18, floatsLists: false,
-      action: ("Add task", "arrow.up"), submit: submit, cancel: cancel
+      action: ("Add task", "arrow-up"), submit: submit, cancel: cancel
     )
     .padding(4)
     .frame(maxWidth: 600)

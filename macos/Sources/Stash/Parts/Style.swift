@@ -137,12 +137,14 @@ struct PillStyle: ButtonStyle {
   var isOn = false
   /// On a floating box.
   var isRaised = false
+  /// Less when it starts with a picture.
+  var leading: CGFloat = 13
   func makeBody(configuration: Configuration) -> some View {
     Hoverable { isHovered in
       configuration.label
         .font(.system(size: 14, weight: .medium))
         .foregroundStyle(isOn ? Color.paper : .ink)
-        .padding(.horizontal, 13)
+        .padding(.leading, leading).padding(.trailing, 13)
         .frame(height: 32)
         .background(
           isOn ? Color.ink : isHovered || configuration.isPressed ? (isRaised ? .raisedHover : .strongFill) : isRaised ? .raisedFill : .fill, in: .capsule)
@@ -178,7 +180,7 @@ struct Tabs<Value: Hashable>: View {
         Button { selection = choice.value } label: {
           Hoverable { isHovered in
             Group {
-              if let symbol = choice.symbol { Image(systemName: symbol).frame(width: 34) } else { Text(choice.title).padding(.horizontal, 12) }
+              if let symbol = choice.symbol { Icon(symbol).frame(width: 34) } else { Text(choice.title).padding(.horizontal, 12) }
             }
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(isOn || isHovered ? Color.ink : .secondaryInk)
@@ -207,12 +209,15 @@ struct IconButton: View {
   let title: String
   let symbol: String
   var isOn = false
+  /// While what it started is going on.
+  var isTurning = false
   let action: () -> Void
   var body: some View {
     Button(action: action) {
       Hoverable { isHovered in
-        Image(systemName: symbol)
-          .font(.system(size: 15, weight: .medium))
+        Icon(symbol)
+          .rotationEffect(.degrees(isTurning ? 360 : 0))
+          .animation(isTurning ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: isTurning)
           .foregroundStyle(Color.ink)
           .frame(width: 36, height: 36)
           .background(isOn ? Color.strongFill : isHovered ? .raisedFill : .clear, in: .rect(cornerRadius: 10))
@@ -261,6 +266,8 @@ struct Flow: Layout {
       var size = view.sizeThatFits(.unspecified)
       if size.width > width { size = view.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
       if x > 0, x + size.width > width { (x, y, height) = (0, y + height + spacing, 0) }
+      // On whole points, or thin borders get blurred ends.
+      size.width = min(size.width.rounded(.up), max(width.rounded(.down), 0))
       points.append((CGPoint(x: x, y: y), size))
       (widest, height) = (max(widest, x + size.width), max(height, size.height))
       x += size.width + spacing

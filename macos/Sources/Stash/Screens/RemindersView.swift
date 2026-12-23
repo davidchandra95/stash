@@ -163,7 +163,7 @@ struct ReminderPicker: View {
               if let date = task.moment?.addingTimeInterval(Double(-60 * minutes)) {
                 Text(date < Date() ? "Passed" : date.reminderTime()).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit()
               }
-              Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
+              Icon("check", size: 15, stroke: 3)
             }
           }
           .font(.system(size: 14, weight: .medium))

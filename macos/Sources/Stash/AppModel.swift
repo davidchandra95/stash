@@ -14,10 +14,10 @@ enum Area: String, CaseIterable, Identifiable {
   var symbol: String {
     switch self {
     case .home: "house"
-    case .notes: "square.and.pencil"
-    case .tasks: "checkmark.circle"
+    case .notes: "notebook-pen"
+    case .tasks: "circle-check"
     case .projects: "target"
-    case .calendar: "calendar"
+    case .calendar: "calendar-days"
     case .habits: "flame"
     }
   }

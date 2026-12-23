@@ -20,12 +20,12 @@ struct NotesScreen: View {
             Picker("Sort", selection: $app.noteSort) { ForEach(NoteSort.allCases) { Text($0.label).tag($0) } }
               .pickerStyle(.inline).labelsHidden()
           } label: {
-            MenuPill(title: app.noteSort.label)
+            MenuPill(title: app.noteSort.label, symbol: "arrow-up-down")
           }
           .quietMenu()
           .accessibilityLabel("Sort by \(app.noteSort.label)")
           Tabs("Layout", selection: $app.showsCovers, [
-            .init(value: true, title: "Covers", symbol: "square.grid.2x2"), .init(value: false, title: "List", symbol: "list.bullet"),
+            .init(value: true, title: "Covers", symbol: "layout-grid"), .init(value: false, title: "List", symbol: "list"),
           ])
         }
         .padding(.bottom, 20)
@@ -70,14 +70,16 @@ struct NotesScreen: View {
 
 struct MenuPill: View {
   let title: String
+  var symbol: String?
   var isOn = false
   /// On a floating box.
   var isRaised = false
   var body: some View {
     Hoverable { isHovered in
       HStack(spacing: 6) {
+        if let symbol { Icon(symbol, size: 15) }
         Text(title).lineLimit(1)
-        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+        Icon("chevron-down", size: 13)
       }
       .font(.system(size: 14, weight: .medium))
       .foregroundStyle(isOn ? Color.paper : .ink)
@@ -89,14 +91,21 @@ struct MenuPill: View {
   }
 }
 
+private struct PillLabel: View {
+  let title: String
+  let symbol: String
+  init(_ title: String, _ symbol: String) { (self.title, self.symbol) = (title, symbol) }
+  var body: some View { HStack(spacing: 7) { Icon(symbol, size: 15); Text(title) } }
+}
+
 /// Every place notes can be, as a row of covers.
 private struct NotebookStrip: View {
   let app: AppModel
   var body: some View {
     ScrollView(.horizontal) {
       HStack(alignment: .top, spacing: 4) {
-        tile("Everything", .all) { symbol("square.stack", Color.ink, Color.fill) }
-        tile("Quick Access", .quickAccess) { symbol("bookmark.fill", Color.ink, Color.fill) }
+        tile("Everything", .all) { symbol("notebook-pen", Color.ink, Color.strongFill) }
+        tile("Quick Access", .quickAccess) { symbol("bookmark", Color.ink, Color.strongFill) }
         ForEach(app.library.children(of: nil)) { notebook in
           tile(notebook.name, .notebook(notebook.id)) { Thumbnail(tint: notebook.tint, seed: notebook.id, size: 52) }
             .contextMenu {
@@ -105,15 +114,14 @@ private struct NotebookStrip: View {
         }
         Button { app.newNotebook() } label: {
           label("New", isOn: false) {
-            Image(systemName: "plus")
-              .font(.system(size: 17, weight: .medium))
+            Icon("plus")
               .frame(width: 52, height: 52)
-              .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color.secondaryInk.opacity(0.6), style: .init(lineWidth: 1.5, dash: [4, 4])))
+              .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color.strongFill, style: .init(lineWidth: 2, dash: [5, 4])))
           }
         }
         .buttonStyle(.plain)
         .accessibilityLabel("New notebook")
-        tile("Trash", .trash) { symbol("trash", Color.ink, Color.fill) }
+        tile("Trash", .trash) { symbol("trash", Color.ink, Color.strongFill) }
       }
     }
     .scrollIndicators(.never)
@@ -131,10 +139,16 @@ private struct NotebookStrip: View {
   private var notebookID: String? { if case .notebook(let id) = app.scope { id } else { nil } }
 
   private func pill(_ title: String, _ id: String) -> some View {
-    Button(title) { app.scope = .notebook(id) }.buttonStyle(PillStyle(isOn: notebookID == id)).focusable(false)
+    Button { app.scope = .notebook(id) } label: {
+      HStack(spacing: 8) {
+        Thumbnail(tint: app.library.notebook(id)?.tint ?? .grey, seed: id, size: 22)
+        Text(title)
+      }
+    }
+    .buttonStyle(PillStyle(isOn: notebookID == id, leading: 6)).focusable(false)
   }
   private func symbol(_ name: String, _ color: Color, _ fill: Color) -> some View {
-    Image(systemName: name).font(.system(size: 19, weight: .medium)).foregroundStyle(color)
+    Icon(name, size: 20).foregroundStyle(color)
       .frame(width: 52, height: 52).background(fill, in: .rect(cornerRadius: 13))
   }
   private func tile(_ title: String, _ scope: NoteScope, @ViewBuilder icon: () -> some View) -> some View {
@@ -164,14 +178,14 @@ private struct NoteFilters: View {
   var body: some View {
     @Bindable var app = app
     HStack(spacing: 8) {
-      Button("Pinned") { app.noteFilter.isPinned.toggle() }.buttonStyle(PillStyle(isOn: app.noteFilter.isPinned))
-      Button("Open to-dos") { app.noteFilter.hasOpenTasks.toggle() }.buttonStyle(PillStyle(isOn: app.noteFilter.hasOpenTasks))
+      Button { app.noteFilter.isPinned.toggle() } label: { PillLabel("Pinned", "pin") }.buttonStyle(PillStyle(isOn: app.noteFilter.isPinned))
+      Button { app.noteFilter.hasOpenTasks.toggle() } label: { PillLabel("Open to-dos", "list-checks") }.buttonStyle(PillStyle(isOn: app.noteFilter.hasOpenTasks))
       Menu {
         Button("Any status") { app.noteFilter.status = nil }
         Divider()
         ForEach(NoteStatus.allCases) { status in Button(status.label) { app.noteFilter.status = status } }
       } label: {
-        MenuPill(title: app.noteFilter.status?.label ?? "Status", isOn: app.noteFilter.status != nil)
+        MenuPill(title: app.noteFilter.status?.label ?? "Status", symbol: "circle", isOn: app.noteFilter.status != nil)
       }
       .quietMenu()
       Menu {
@@ -179,7 +193,7 @@ private struct NoteFilters: View {
         Divider()
         ForEach(app.library.noteTags, id: \.self) { tag in Button("#\(tag)") { app.noteFilter.tag = tag } }
       } label: {
-        MenuPill(title: app.noteFilter.tag.map { "#\($0)" } ?? "Tags", isOn: app.noteFilter.tag != nil)
+        MenuPill(title: app.noteFilter.tag ?? "Tags", symbol: "hash", isOn: app.noteFilter.tag != nil)
       }
       .quietMenu()
       if app.noteFilter.isActive {
@@ -204,12 +218,16 @@ struct NoteCard: View {
           HStack(alignment: .top, spacing: 8) {
             Text(note.displayTitle).font(.system(size: 22, weight: .heavy)).tracking(-0.3).lineLimit(4).multilineTextAlignment(.leading)
             Spacer(minLength: 0)
-            if note.isQuickAccess { Image(systemName: "bookmark.fill").accessibilityLabel("In Quick Access") }
-            if note.isPinned { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
           }
-          .font(.system(size: 13, weight: .semibold))
           .foregroundStyle(tint.coverInk)
           .padding(16)
+          HStack(spacing: 8) {
+            if note.isQuickAccess { Icon("bookmark").accessibilityLabel("In Quick Access") }
+            if note.isPinned { Icon("pin").accessibilityLabel("Pinned") }
+          }
+          .foregroundStyle(.white)
+          .padding(14)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
           if let notebook {
             Badge(title: notebook.name, tint: tint, isOnCover: true)
               .padding(12)
@@ -249,7 +267,7 @@ struct NoteRow: View {
         VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 6) {
             Text(note.displayTitle).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-            if note.isPinned { Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(Color.secondaryInk).accessibilityLabel("Pinned") }
+            if note.isPinned { Icon("pin", size: 14).foregroundStyle(Color.secondaryInk).accessibilityLabel("Pinned") }
           }
           if !isCompact { Text(note.text.isEmpty ? "No text yet" : note.text).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).lineLimit(1) }
         }

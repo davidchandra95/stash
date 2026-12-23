@@ -30,3 +30,11 @@ PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIG
 HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
 CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
 OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## Icons
+
+`Sources/Stash/Resources/icons.json` has the shapes of icons from
+[Lucide](https://lucide.dev). Copyright (c) 2026 Lucide Icons and Contributors,
+under the ISC License. Some of them come from [Feather](https://feathericons.com),
+copyright (c) 2013-present Cole Bemis, under the MIT License. The full text of both
+is in `Sources/Stash/Resources/icons-license.txt`, which is also copied into the app.

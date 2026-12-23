@@ -22,8 +22,8 @@ struct CalendarScreen: View {
           Tabs("View", selection: $calendar.view, CalendarView.allCases.map { .init(value: $0, title: $0.label) })
           Button("Today") { calendar.date = app.today }.buttonStyle(BlockButtonStyle()).focusable(false).fixedSize()
           HStack(spacing: 0) {
-            IconButton(title: "Earlier", symbol: "chevron.left") { calendar.move(by: -1) }
-            IconButton(title: "Later", symbol: "chevron.right") { calendar.move(by: 1) }
+            IconButton(title: "Earlier", symbol: "chevron-left") { calendar.move(by: -1) }
+            IconButton(title: "Later", symbol: "chevron-right") { calendar.move(by: 1) }
             IconButton(title: "View options", symbol: "ellipsis") { showsOptions = true }
               .popover(isPresented: $showsOptions, arrowEdge: .bottom) { CalendarOptions(calendar: calendar) }
           }
@@ -315,7 +315,7 @@ private struct DayColumn: View {
           app.calendar.slot = .init(day: day, minute: min(23 * 60, max(9 * 60, Int((first / 60).rounded(.up)) * 60)))
         }
         if let slot = app.calendar.slot, slot.day == day, let minute = slot.minute {
-          RoundedRectangle(cornerRadius: 9).fill(Color.accent.opacity(0.14)).strokeBorder(Color.accent, lineWidth: 1.5)
+          RoundedRectangle(cornerRadius: 9).fill(Color.accent.opacity(0.14)).strokeBorder(Color.accent, lineWidth: 2)
             .frame(width: max(0, width - 5), height: hour / 2 - 1)
             .modifier(SlotPopover(app: app, slot: slot))
             .offset(x: 2, y: CGFloat(minute) / 60 * hour)
@@ -353,7 +353,7 @@ private struct LandingBlock: View {
         .foregroundStyle(app.tint(of: task).blockInk)
         .frame(width: max(0, width - 5), height: CGFloat(block.end - block.start) / 60 * hour - 1, alignment: .topLeading)
         .background(app.tint(of: task).blockFill, in: .rect(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(app.tint(of: task).waves[1], lineWidth: 1.5))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(app.tint(of: task).waves[1], lineWidth: 2))
         .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
         .offset(x: 2, y: CGFloat(block.start) / 60 * hour)
         .allowsHitTesting(false)
@@ -462,7 +462,7 @@ private struct SlotForm: View {
   }
   var body: some View {
     ComposerBox(
-      composer: composer, library: app.library, placeholder: "What’s the plan?", floatsLists: false, action: ("Add task", "arrow.up"),
+      composer: composer, library: app.library, placeholder: "What’s the plan?", floatsLists: false, action: ("Add task", "arrow-up"),
       submit: submit, cancel: { app.calendar.slot = nil }
     )
     .foregroundStyle(Color.ink)

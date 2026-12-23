@@ -146,6 +146,7 @@ private struct TopBar: View {
   var body: some View {
     ViewThatFits(in: .horizontal) {
       content(showsLabels: true)
+      // Too narrow for all names, only the open area keeps its name.
       content(showsLabels: false)
     }
     .frame(height: 56)
@@ -160,11 +161,11 @@ private struct TopBar: View {
           Button { app.show(area) } label: {
             Hoverable { isHovered in
               HStack(spacing: 7) {
-                Image(systemName: area.symbol).font(.system(size: 14, weight: .semibold))
-                if showsLabels { Text(area.title).font(.system(size: 15, weight: .semibold)).fixedSize() }
+                Icon(area.symbol)
+                if showsLabels || isOn { Text(area.title).font(.system(size: 15, weight: .semibold)).fixedSize() }
               }
               .foregroundStyle(isOn ? Color.paper : isHovered ? .ink : .secondaryInk)
-              .padding(.horizontal, 15)
+              .padding(.horizontal, 13)
               .frame(height: 36)
               .background(isOn ? Color.ink : isHovered ? .fill : .clear, in: .capsule)
               .contentShape(.capsule)
@@ -179,20 +180,20 @@ private struct TopBar: View {
       }
       .fixedSize()
       HStack(spacing: 6) {
-        IconButton(title: "Search (⌘K)", symbol: "magnifyingglass") { app.present(.search) }
+        IconButton(title: "Search (⌘K)", symbol: "search") { app.present(.search) }
         BellButton(app: app)
         if let storage = app.storage { SyncButton(app: app, storage: storage) }
-        IconButton(title: "Settings (⌘,)", symbol: "gearshape") { app.showSettings() }
+        IconButton(title: "Settings (⌘,)", symbol: "settings-2") { app.showSettings() }
         Menu {
-          Button("Note", systemImage: "square.and.pencil") { app.newNote() }
-          Button("Task", systemImage: "checkmark.circle") { app.present(.quickAdd) }
-          Button("Project…", systemImage: "target") { app.newProject() }
-          Button("Habit…", systemImage: "flame") { app.newHabit() }
-          Button("Notebook…", systemImage: "book.closed") { app.newNotebook() }
+          Button("Note", icon: "notebook-pen") { app.newNote() }
+          Button("Task", icon: "circle-check") { app.present(.quickAdd) }
+          Button("Project…", icon: "target") { app.newProject() }
+          Button("Habit…", icon: "flame") { app.newHabit() }
+          Button("Notebook…", icon: "notebook") { app.newNotebook() }
         } label: {
-          HStack(spacing: 6) {
-            Image(systemName: "plus").font(.system(size: 13, weight: .bold))
-            Text("New").font(.system(size: 14, weight: .semibold))
+          HStack(spacing: 7) {
+            Icon("plus")
+            Text("New").font(.system(size: 15, weight: .semibold))
           }
           .foregroundStyle(Color.paper)
           .padding(.horizontal, 13)
@@ -217,7 +218,7 @@ private struct ProblemView: View {
   let retry: () -> Void
   var body: some View {
     HStack(spacing: 14) {
-      Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color(hex: 0xf5ae00)).accessibilityHidden(true)
+      Icon("triangle-alert").foregroundStyle(Color(hex: 0xf5ae00)).accessibilityHidden(true)
       Text("Not saved. \(problem)").lineLimit(3)
       Button("Try Again", action: retry).buttonStyle(.plain).fontWeight(.bold).focusable(false).fixedSize()
     }

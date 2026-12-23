@@ -20,7 +20,7 @@ struct ProjectsScreen: View {
           PageTitle("Projects")
           Spacer()
           Tabs("Layout", selection: $app.projectLayout, ProjectLayout.allCases.map { .init(value: $0, title: $0.rawValue.capitalized) })
-          Button { app.newProject() } label: { Label("New project", systemImage: "plus") }.buttonStyle(BlockButtonStyle()).focusable(false)
+          Button { app.newProject() } label: { Label("New project", icon: "plus") }.buttonStyle(BlockButtonStyle()).focusable(false)
         }
         if rows.isEmpty {
           EmptyMessage(title: "No projects yet", message: "Start one to gather tasks, dates and a notebook.")
@@ -213,7 +213,7 @@ private struct ProjectTable: View {
     } label: {
       HStack(spacing: 4) {
         Text(title)
-        if isOn { Image(systemName: app.isProjectSortDescending ? "chevron.down" : "chevron.up").font(.system(size: 9, weight: .bold)) }
+        if isOn { Icon(app.isProjectSortDescending ? "chevron-down" : "chevron-up", size: 13) }
       }
       .font(.system(size: 13, weight: .semibold))
       .foregroundStyle(isOn ? Color.ink : .secondaryInk)

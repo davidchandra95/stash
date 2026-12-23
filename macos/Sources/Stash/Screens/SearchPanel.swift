@@ -30,7 +30,7 @@ struct SearchPanel: View {
     let tasks = found.tasks.map { task in
       Row(
         id: "task-\(task.id)", group: "Tasks", title: task.title, detail: task.isDone ? "Done" : task.when(app.today),
-        symbol: task.isDone ? "checkmark.circle.fill" : "circle",
+        symbol: task.isDone ? "circle-check" : "circle",
         badge: app.library.project(task.projectID).map { ($0.name, $0.tint) }
       ) { app.reveal(task) }
     }
@@ -46,11 +46,11 @@ struct SearchPanel: View {
     }
     let actions =
       [
-        Row(id: "new-note", group: "Actions", title: "New note", detail: "⌘N", symbol: "square.and.pencil") { app.newNote() },
-        Row(id: "new-task", group: "Actions", title: "New task", detail: "⇧⌘N", symbol: "plus.circle") { app.present(.quickAdd) },
+        Row(id: "new-note", group: "Actions", title: "New note", detail: "⌘N", symbol: "notebook-pen") { app.newNote() },
+        Row(id: "new-task", group: "Actions", title: "New task", detail: "⇧⌘N", symbol: "circle-check") { app.present(.quickAdd) },
         Row(id: "new-project", group: "Actions", title: "New project", symbol: "target") { app.newProject() },
         Row(id: "new-habit", group: "Actions", title: "New habit", symbol: "flame") { app.newHabit() },
-        Row(id: "new-notebook", group: "Actions", title: "New notebook", symbol: "book.closed") { app.newNotebook() },
+        Row(id: "new-notebook", group: "Actions", title: "New notebook", symbol: "notebook") { app.newNotebook() },
       ]
       + Area.allCases.enumerated().map { index, area in
         Row(id: area.id.rawValue, group: "Actions", title: "Go to \(area.title)", detail: "⌘\(index + 1)", symbol: area.symbol) {
@@ -58,7 +58,7 @@ struct SearchPanel: View {
         }
       }
       + [
-        Row(id: "activity", group: "Actions", title: "Go to Activity", symbol: "square.grid.3x3.fill") {
+        Row(id: "activity", group: "Actions", title: "Go to Activity", symbol: "chart-no-axes-column") {
           app.show(.habits)
           app.showsActivity = true
         }
@@ -73,7 +73,7 @@ struct SearchPanel: View {
     let rows = rows
     VStack(spacing: 0) {
       HStack(spacing: 12) {
-        Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium)).foregroundStyle(Color.secondaryInk)
+        Icon("search", size: 20).foregroundStyle(Color.secondaryInk)
         InputField(text: $text, placeholder: "Search notes, projects, tasks, habits and actions", size: 18, takesFocus: true) { key, _ in
           switch key {
           case .up where !rows.isEmpty: highlighted = (highlighted + rows.count - 1) % rows.count
@@ -121,7 +121,7 @@ struct SearchPanel: View {
       if let tint = row.tint {
         Thumbnail(tint: tint, seed: String(row.id.dropFirst(5)), size: 26)
       } else {
-        Image(systemName: row.symbol).font(.system(size: 15)).foregroundStyle(Color.secondaryInk).frame(width: 26)
+        Icon(row.symbol).foregroundStyle(Color.secondaryInk).frame(width: 26)
       }
       Text(row.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
       Spacer(minLength: 8)
