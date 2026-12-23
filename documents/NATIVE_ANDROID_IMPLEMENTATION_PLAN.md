@@ -1,6 +1,6 @@
 # Native Android app: implementation plan
 
-Status: decisions below approved 23 December 2026. Phase 1 has started. Work happens on the `feat/native-android` branch.
+Status: decisions below approved 23 December 2026. Phase 1 is finished. Work happens on the `feat/native-android` branch.
 
 Companion to the [native macOS plan](NATIVE_MACOS_IMPLEMENTATION_PLAN.md). That plan kept Android on Tauri and React. This one replaces that decision.
 
@@ -25,7 +25,7 @@ The current Android app stays the daily app until the native one passes the cuto
 | Missing calls | `stash-ffi` has no sync, PDF, version, notebook deletion or task mention calls yet | Both native apps need them. Add each once, in `stash-ffi`. |
 | Native code we can keep | `stash-platform` already has Kotlin for reminders, snooze, encrypted sync tokens, the PDF picker and TLS setup | Port it. Remove the Tauri wrapper. |
 | Document rules | Written in Swift for the Mac: 4,968 lines, with no Apple interface code | Port to Kotlin and check against the same fixtures |
-| Task and calendar rules | Written in Swift for the Mac: 1,744 lines | Same. Fixtures cover smart input and calendar layout, but not repeats, filters or reminders. |
+| Task and calendar rules | Written in Swift for the Mac: 1,744 lines | Same. Saved filters and reminders exist only in TypeScript and are ported from there. |
 | App data | Library, tokens and settings sit in the private folder of `local.upnote2.prototype` | Decides how cutover works. See [Phase 7](#phase-7-cutover). |
 | Performance | Android typing and switching speed have never been measured | Phase 0 has to create the baseline |
 
@@ -126,12 +126,20 @@ Phases 1 and 2 are independent of each other. Neither needs the shared storage.
 - Port the document rules, then the task and calendar rules.
 - Read the shared fixtures. Add fixtures for repeats, filters and reminders, generated from the TypeScript code.
 
-**So far:** the project in `android/` has all four modules. `model` has schedules and repeats, `document` has the full rules for editing a note, and `app` has the five tabs with empty pages and runs on an Android 15 emulator. `editor` is empty.
+**So far:** the project in `android/` has all four modules. `model` has the rules for tasks, projects, habits, the calendar and the library, `document` has the full rules for editing a note, and `app` has the five tabs with empty pages and runs on an Android 15 emulator. `editor` is empty.
 
 `document` gives the same result as the current editor for all 449 recorded notes (4,024 edits), on the Mac and on Android 15. A private run with new seeds covered 86,302 more edits. Three differ, and the two that were also replayed in Swift differ there in the same way:
 
 - Web addresses do not become links while typing (two cases). Neither native app has this yet.
 - Deleting a column that holds a nested table can leave the caret in the cell before instead of the cell after (one case).
+
+`model` gives the same result as the current app for every recorded case of smart input, calendar layout, repeats, filters and reminders, on the Mac and on Android 15. Private runs with new seeds covered 222,000 more cases on the Mac, a third of them on Android too, without a difference. The library, task form and habit rules have no recordings. They pass the Mac app's tests, rewritten in Kotlin.
+
+Left for Phase 3, because they depend on how things are stored:
+
+- Reading saved filters from the settings.
+- Turning stored schedules and reminder fields into reminders.
+- Tasks longer than 24 hours. As on the Mac, a task here has one day, a start and an end, so it lasts 24 hours at most.
 
 **Gate:** Kotlin gives the same result as TypeScript for every fixture.
 
@@ -227,8 +235,7 @@ Approved 23 December 2026:
 
 ## First tasks
 
-1. Port the remaining task and calendar rules.
-2. Measure the current app and run the editor test on a physical phone.
+1. Measure the current app and run the editor test on a physical phone.
 
 ## Sources
 

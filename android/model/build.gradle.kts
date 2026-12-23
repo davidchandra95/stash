@@ -7,6 +7,7 @@ kotlin {
 }
 
 dependencies {
+    api(project(":document"))
     testImplementation(libs.junit)
 }
 
@@ -15,4 +16,8 @@ val fixtures = rootDir.resolve("../fixtures")
 tasks.test {
     inputs.dir(fixtures)
     systemProperty("stash.fixtures", fixtures.path)
+    // Made-up notes and tasks, which the Mac app shows without a library.
+    val sample = rootDir.resolve("../macos/Sources/StashModel/Resources/sample-library.json")
+    inputs.file(sample)
+    systemProperty("stash.sample", sample.path)
 }

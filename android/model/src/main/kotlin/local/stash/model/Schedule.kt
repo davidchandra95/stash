@@ -4,8 +4,9 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
+import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
-import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 
 /** How a task comes back once it is completed. */
 data class TaskRepeat(
@@ -33,7 +34,7 @@ data class TaskRepeat(
         if (afterCompletion) return step(today, 1)?.let { Next(it, copy(monthDay = null)) }
         val floor = maxOf(day, today)
         if (unit == Unit.WEEK && weekdays.isNotEmpty()) {
-            val week = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val week = day.startOfWeek(DayOfWeek.MONDAY)
             return generateSequence(day.plusDays(1)) { it.plusDays(1) }
                 .takeWhile { it.year <= LAST_YEAR }
                 .firstOrNull {
@@ -70,13 +71,13 @@ data class TaskRepeat(
             if (afterCompletion) return "$interval $name after completion"
             val every = if (interval == 1) "Every $name" else "Every $interval $name"
             if (weekdays.isEmpty()) return every
-            return "$every on " + weekdays.sorted().joinToString { it.name.take(3).lowercase().replaceFirstChar(Char::uppercase) }
+            return "$every on ${weekdays.shortNames}"
         }
-
-    private companion object {
-        const val LAST_YEAR = 9999
-    }
 }
+
+/** "Mon, Wed". */
+internal val Set<DayOfWeek>.shortNames: String
+    get() = sorted().joinToString { it.getDisplayName(TextStyle.SHORT, Locale.US) }
 
 /** When a task is due, and how it comes back. Build it with [Schedule.of], which drops parts that need a missing one. */
 @ConsistentCopyVisibility
@@ -84,7 +85,7 @@ data class Schedule private constructor(
     val day: LocalDate?,
     /** Only with a day. */
     val time: LocalTime?,
-    /** Only with a time. */
+    /** Only with a time. Up to a day after it, so the same time means the next day. */
     val endTime: LocalTime?,
     /** Only with a day. */
     val repeats: TaskRepeat?,
@@ -104,15 +105,25 @@ data class Schedule private constructor(
         return of(day ?: today, time, end, repeats)
     }
 
-    fun endingAt(endTime: LocalTime?) = of(day, time, endTime, repeats)
+    /** Ending when it starts is no end. */
+    fun endingAt(endTime: LocalTime?) = of(day, time, endTime.takeIf { it != time }, repeats)
 
     fun repeating(repeats: TaskRepeat?, today: LocalDate) =
         of(if (repeats == null) day else day ?: today, time, endTime, repeats)
 
+    /** Minutes until the end, which can be past midnight. Null without an end. */
+    val minutes: Int?
+        get() = if (time == null || endTime == null) null else (endTime.minutes - time.minutes).let { if (it > 0) it else it + DAY_MINUTES }
+
+    /** "Today, 9:30 to 10:00" or "Fri 25 Dec". Null without a day. */
+    fun label(today: LocalDate): String? = day?.let { day ->
+        day.name(today) + (time?.let { ", ${it.label}" } ?: "") + (endTime?.let { " to ${it.label}" } ?: "")
+    }
+
     companion object {
         fun of(day: LocalDate? = null, time: LocalTime? = null, endTime: LocalTime? = null, repeats: TaskRepeat? = null): Schedule {
             val start = time.takeIf { day != null }
-            return Schedule(day, start, endTime.takeIf { start != null && it != start }, repeats.takeIf { day != null })
+            return Schedule(day, start, endTime.takeIf { start != null }, repeats.takeIf { day != null })
         }
     }
 }

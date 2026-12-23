@@ -4,8 +4,6 @@ import java.time.DayOfWeek.FRIDAY
 import java.time.DayOfWeek.MONDAY
 import java.time.DayOfWeek.SUNDAY
 import java.time.DayOfWeek.THURSDAY
-import java.time.LocalDate
-import java.time.LocalTime
 import local.stash.model.TaskRepeat.Unit.DAY
 import local.stash.model.TaskRepeat.Unit.MONTH
 import local.stash.model.TaskRepeat.Unit.WEEK
@@ -16,8 +14,6 @@ import org.junit.Test
 
 /** The same cases as `repeat.test.ts` in the current app and `RepeatTests.swift` in the Mac app. */
 class ScheduleTest {
-    private fun day(text: String) = LocalDate.parse(text)
-    private fun time(text: String) = LocalTime.parse(text)
     private fun next(rule: TaskRepeat, day: String, today: String = day) = rule.next(day(day), day(today))?.day?.toString()
 
     @Test fun followsTheSchedule() {
