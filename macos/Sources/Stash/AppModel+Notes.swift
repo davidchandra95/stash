@@ -17,6 +17,7 @@ extension AppModel {
     open.view.onOpen = { [weak self] link, inNewTab in self?.follow(link, from: id, inNewTab: inNewTab) }
     open.view.onFocus = { [weak self] in if self?.focusedNoteID != id { self?.focusedNoteID = id } }
     open.linkOptions = { [weak self] in self?.library.linkOptions(for: $0, from: id) ?? [] }
+    open.tagOptions = { [weak self] in self?.library.tagOptions(for: $0) ?? [] }
     open.createLinked = { [weak self] title in
       guard let self else { return "" }
       let note = library.addNote(titled: title, in: library.note(id)?.notebookIDs.first)
@@ -28,6 +29,11 @@ extension AppModel {
   func follow(_ link: NoteTextView.Link, from source: String, inNewTab: Bool) {
     switch link {
     case .address(let url): NSWorkspace.shared.open(url)
+    case .tag(let tag):
+      show(.notes)
+      scope = .all
+      noteFilter = NoteFilter()
+      noteFilter.tag = tag
     case .task(let id):
       if let task = library.task(id) { reveal(task) } else { say("That task was deleted") }
     case .note(let id):

@@ -523,8 +523,8 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
   }
   /// Handles clicks on checkboxes, section arrows, images and links.
   func click(at point: NSPoint, withCommand: Bool = false) -> Bool {
-    if withCommand, let link = link(at: point) {
-      root.open(link)
+    if withCommand, let mark = mark(at: point) {
+      if let tag = mark.attrs["tag"]?.string { root.onOpen?(.tag(tag), false) } else { root.open(mark.attrs["href"]?.string ?? "") }
       return true
     }
     let origin = textContainerOrigin
@@ -566,13 +566,13 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
     }
     return false
   }
-  /// The address behind a piece of text.
-  private func link(at point: NSPoint) -> String? {
+  /// The tag or link at a point.
+  private func mark(at point: NSPoint) -> Mark? {
     let location = characterIndexForInsertion(at: point)
     guard line(at: location)?.insetBy(dx: -4, dy: -4).contains(point) == true else { return nil }
     let place = editor.state.doc.resolve(docPosition(location))
     for node in [place.nodeAfter, place.nodeBefore] {
-      if let link = node?.marks.first(where: { $0.type.name == "link" })?.attrs["href"]?.string { return link }
+      if let mark = node?.marks.first(where: { ["bodyTag", "link"].contains($0.type.name) }) { return mark }
     }
     return nil
   }
@@ -627,7 +627,7 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
     } else if board.string(forType: .string) == nil, let image = ImageFile(board) {
       insertImages([.success(image)])
     } else {
-      pasteAsPlainText(sender)
+      pasteText(linked: true)
     }
     editor.closeUndoGroup()
   }
@@ -640,17 +640,19 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
     if lines.last?.isEmpty == true { lines.removeLast() }
     return lines.map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) }
   }
-  public override func pasteAsPlainText(_ sender: Any?) {
+  public override func pasteAsPlainText(_ sender: Any?) { pasteText(linked: false) }
+  private func pasteText(linked: Bool) {
     guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
     let note = Node.note(inLink: text.trimmingCharacters(in: .whitespacesAndNewlines))
     perform { edit in
+      if linked, note == nil, try edit.linkSelection(to: text) { return true }
       if !edit.selection.isEmpty { _ = try edit.press(.backspace) }
       if let note, let title = root.noteTitle?(note),
         try edit.insertNoteLink(to: note, title: title, replacing: edit.selection.from, edit.selection.from)
       {
         return true
       }
-      return try edit.insertPlainText(text)
+      return try linked ? edit.insertLinkedText(text) : edit.insertPlainText(text)
     }
   }
 }

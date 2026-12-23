@@ -4,20 +4,32 @@ import StashEditor
 import StashModel
 import SwiftUI
 
-/// The notes offered while `[[` and part of a title are typed.
+/// The notes offered while `[[` and part of a title are typed, or the tags for a `#word`.
 @MainActor @Observable
 final class LinkPicker {
   struct Option: Identifiable {
-    /// Nil makes a new note.
+    /// Nil makes a new note, or is a tag.
     let noteID: String?
     let title: String
     let place: String
-    var id: String { noteID ?? "" }
+    var tag: String?
+    var isNew = false
+    var id: String { noteID ?? tag ?? "" }
   }
-  let query: LinkQuery
+  enum Query: Equatable {
+    case note(LinkQuery), tag(TagQuery)
+    var from: Int {
+      switch self {
+      case .note(let query): query.from
+      case .tag(let query): query.from
+      }
+    }
+  }
+  let query: Query
   let options: [Option]
   var selected = 0
-  init(_ query: LinkQuery, _ options: [Option]) { (self.query, self.options) = (query, options) }
+  var isForTags: Bool { if case .tag = query { true } else { false } }
+  init(_ query: Query, _ options: [Option]) { (self.query, self.options) = (query, options) }
 }
 
 extension Library {
@@ -33,7 +45,18 @@ extension Library {
       .sorted { (ranks[$0.element.id]!, $0.offset) < (ranks[$1.element.id]!, $1.offset) }
     var options = found.prefix(50).map { LinkPicker.Option(noteID: $0.element.id, title: $0.element.displayTitle, place: notebook(of: $0.element)?.name ?? "") }
     let exists = notes.contains { !$0.isTrashed && $0.title.trimmingCharacters(in: .whitespaces).lowercased() == search }
-    if !title.isEmpty, !exists { options.append(.init(noteID: nil, title: title, place: "New note")) }
+    if !title.isEmpty, !exists { options.append(.init(noteID: nil, title: title, place: "New note", isNew: true)) }
+    return options
+  }
+  /// The tags with these letters, the closest ones first, and last the tag that could be made.
+  func tagOptions(for text: String) -> [LinkPicker.Option] {
+    let known = noteTags
+    func rank(_ tag: String) -> Int { tag == text ? 0 : tag.hasPrefix(text) ? 1 : 2 }
+    let found = known.filter { $0.contains(text) }.sorted { a, b in
+      rank(a) == rank(b) ? a.localizedStandardCompare(b) == .orderedAscending : rank(a) < rank(b)
+    }
+    var options = found.prefix(8).map { LinkPicker.Option(noteID: nil, title: "#" + $0, place: "", tag: $0) }
+    if !known.contains(text) { options.append(.init(noteID: nil, title: "#" + text, place: "New tag", tag: text, isNew: true)) }
     return options
   }
 }
@@ -55,7 +78,8 @@ struct LinkList: View {
           ForEach(Array(picker.options.enumerated()), id: \.element.id) { index, option in
             Button { choose(index) } label: {
               HStack(spacing: 10) {
-                Text(option.noteID == nil ? "Create “\(option.title)”" : option.title).font(.system(size: 15, weight: .medium))
+                Text(option.isNew ? "Create “\(option.title)”" : option.title).font(.system(size: 15, weight: .medium))
+                  .foregroundStyle(option.isNew ? Color.ink : option.tag.map { Color(nsColor: Theme.tag($0)) } ?? .ink)
                 Spacer(minLength: 0)
                 Text(option.place).font(.system(size: 13)).foregroundStyle(Color.secondaryInk)
               }
@@ -78,20 +102,29 @@ struct LinkList: View {
     .foregroundStyle(Color.ink)
     .floating(radius: 12)
     .accessibilityElement(children: .contain)
-    .accessibilityLabel("Notes to link to")
+    .accessibilityLabel(picker.isForTags ? "Tags" : "Notes to link to")
   }
 }
 
 extension OpenNote {
-  /// Shows the list under `[[` while something is typed after it.
+  /// Shows the list under `[[` or `#` while something is typed after it.
   func updateLinks(typed: Bool) {
-    guard let query = view.editor.state.linkQuery else {
+    let state = view.editor.state
+    guard let query = state.linkQuery.map(LinkPicker.Query.note) ?? state.tagQuery.map(LinkPicker.Query.tag) else {
       dismissedLink = nil
       return closeLinks()
     }
-    guard typed || picker != nil, query.from != dismissedLink, let linkOptions else { return closeLinks() }
+    // Tags are only offered for typed text, because a `#word` can be meant as it is.
     if picker?.query == query { return }
-    let picker = LinkPicker(query, linkOptions(query.text))
+    let isWanted = if case .tag = query { typed && (view.editor.isTyping || picker?.query.from == query.from) } else { typed || picker != nil }
+    guard isWanted, query.from != dismissedLink else { return closeLinks() }
+    let options =
+      switch query {
+      case .note(let query): linkOptions?(query.text)
+      case .tag(let query): tagOptions?(query.tag)
+      }
+    guard let options else { return closeLinks() }
+    let picker = LinkPicker(query, options)
     self.picker = picker
     let list = LinkList(picker: picker) { [weak self] in self?.chooseLink($0) }
     let host = linkList ?? NSHostingView(rootView: list)
@@ -110,7 +143,7 @@ extension OpenNote {
       NSAccessibility.post(element: view, notification: .announcementRequested, userInfo: [.announcement: option.title])
     }
   }
-  /// Under the brackets, or above them near the end of the page. The shadow needs room around it.
+  /// Under what is typed, or above them near the end of the page. The shadow needs room around it.
   private func placeLinks(_ host: NSView, _ picker: LinkPicker) {
     guard let line = view.rect(at: picker.query.from) else { return host.removeFromSuperview() }
     let size = NSSize(width: LinkList.width, height: LinkList.height(picker.options.count)), page = view.visibleRect
@@ -133,7 +166,7 @@ extension OpenNote {
     switch selector {
     case #selector(NSResponder.moveDown(_:)) where count > 0: picker.selected = (picker.selected + 1) % count
     case #selector(NSResponder.moveUp(_:)) where count > 0: picker.selected = (picker.selected + count - 1) % count
-    case #selector(NSResponder.insertNewline(_:)) where count > 0, #selector(NSResponder.insertTab(_:)) where count > 0: chooseLink(picker.selected)
+    case #selector(NSResponder.insertNewline(_:)) where count > 0, #selector(NSResponder.insertTab(_:)) where count > 0 && !picker.isForTags: chooseLink(picker.selected)
     case #selector(NSResponder.cancelOperation(_:)):
       dismissedLink = picker.query.from
       closeLinks()
@@ -144,9 +177,14 @@ extension OpenNote {
   func chooseLink(_ index: Int) {
     guard let picker, picker.options.indices.contains(index) else { return }
     let option = picker.options[index]
-    guard let id = option.noteID ?? createLinked?(option.title) else { return }
+    if case .tag(let query) = picker.query {
+      closeLinks()
+      view.chooseTag(option.tag!, for: query)
+      return view.focus()
+    }
+    guard case .note(let query) = picker.query, let id = option.noteID ?? createLinked?(option.title) else { return }
     closeLinks()
-    view.insertNoteLink(to: id, title: option.title, replacing: picker.query)
+    view.insertNoteLink(to: id, title: option.title, replacing: query)
     view.focus()
   }
   /// Starts a link where the cursor is.

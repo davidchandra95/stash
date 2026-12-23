@@ -20,6 +20,14 @@ public struct StepMap {
     }
     return (pos + difference, false)
   }
+  var inverted: StepMap {
+    var difference = 0
+    return StepMap(
+      ranges: ranges.map { range in
+        defer { difference += range.newSize - range.oldSize }
+        return (range.start + difference, range.newSize, range.oldSize)
+      })
+  }
 }
 
 struct Mapping {

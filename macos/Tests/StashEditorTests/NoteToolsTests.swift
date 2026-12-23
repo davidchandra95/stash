@@ -146,6 +146,76 @@ struct NoteToolsTests {
     try await key("\t", code: 48)
     #expect(note.doc.linkedNotes == [try #require(picker.options[1].noteID)] && note.doc.firstChild?.textContent == "ab")
   }
+  @Test func makesTagsWhileTyping() async throws {
+    let known = try #require(app.library.noteTags.first)
+    let note = try await open("tags", "Tags", document(p("On ")))
+    note.view.editor.select(4)
+    try await type("#" + known.prefix(2))
+    #expect(note.picker?.isForTags == true && note.linkList?.superview === note.view)
+    #expect(note.picker?.options.first { $0.tag == known } != nil && note.picker?.options.last?.isNew == true)
+    #expect(app.library.tagOptions(for: "g").first?.tag == "garden", "Tags that start with the letters come first")
+    try await settle(1)
+    #expect(note.picker != nil && note.linkList?.superview === note.view, "It stays while typing pauses")
+    note.view.setSelectedRange(note.view.selectedRange())
+    #expect(note.picker != nil, "It stays when the cursor is put where it was")
+    note.picker!.selected = try #require(note.picker!.options.firstIndex { $0.tag == known })
+    try await key("\r", code: 36)
+    #expect(note.doc.tags == [known] && note.doc.childCount == 1 && note.picker == nil)
+    #expect(note.doc.textContent == "On #" + known)
+
+    try await type(" #Brand-new")
+    #expect(note.picker?.options.map(\.title) == ["#brand-new"])
+    try await key("\r", code: 36)
+    #expect(note.doc.tags == [known, "brand-new"] && note.doc.textContent.hasSuffix("#Brand-new"), "It keeps its capitals")
+    note.view.undo(nil)
+    #expect(note.doc.tags == [known] && note.doc.textContent.hasSuffix("#Brand-new") && note.picker == nil)
+    note.view.redo(nil)
+
+    try await type(" #plain")
+    try await key("\u{1B}", code: 53)
+    #expect(note.picker == nil)
+    try await type("er next")
+    #expect(note.doc.tags == [known, "brand-new"], "A word that isn't chosen stays text")
+    note.view.editor.select(note.doc.content.size - 7)
+    try await settle()
+    #expect(note.picker == nil, "Moving the cursor offers nothing")
+
+    note.settle()
+    #expect(app.library.note("tags")?.tags == ["brand-new", known].sorted())
+    let place = try #require(note.view.rect(at: 6))
+    #expect(note.view.click(at: NSPoint(x: place.minX + 1, y: place.midY), withCommand: true))
+    #expect(app.area == .notes && app.noteID == nil && app.noteFilter.tag == known)
+    #expect(app.library.notes(in: app.scope, filter: app.noteFilter, sort: app.noteSort).contains { $0.id == "tags" })
+  }
+  @Test func linksAddresses() async throws {
+    let note = try await open("addresses", "Addresses", document(p("See ")))
+    func links() -> [String] {
+      var links: [String] = []
+      note.doc.descendants { node, _, _, _ in
+        if let link = node.marks.first(where: { $0.type.name == "link" }) { links.append(node.text! + " > " + link.attrs["href"]!.string!) }
+        return true
+      }
+      return links
+    }
+    note.view.editor.select(5)
+    try await type("(https://example.com/a).")
+    #expect(links().isEmpty)
+    try await key("\r", code: 36)
+    #expect(links() == ["https://example.com/a > https://example.com/a"])
+    try await type("example.com ")
+    #expect(links().last == "example.com > http://example.com")
+    note.view.undo(nil)
+    #expect(links().count == 1)
+
+    let editor = note.view.editor
+    editor.select(1)
+    try editor.perform { try $0.insertLinkedText("at https://a.dev/x, notes.md and me@example.com\nnext ") }
+    #expect(links().prefix(2) == ["https://a.dev/x > https://a.dev/x", "me@example.com > mailto:me@example.com"])
+    editor.select(1, 3)
+    #expect(try editor.perform { try $0.linkSelection(to: "https://example.com/b\n") })
+    #expect(links().first == "at > https://example.com/b")
+    #expect(try !editor.perform { try $0.linkSelection(to: "two words") })
+  }
   @Test func followsLinksAndGoesBack() async throws {
     let target = try await open("target", "Target", document(p("Text")))
     let note = try await open("from", "From", document(p("above"), link("target")))

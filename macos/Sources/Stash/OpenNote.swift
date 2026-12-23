@@ -59,8 +59,9 @@ final class OpenNote: Identifiable {
 
   /// Set while something is looked for in the note.
   private(set) var finder: Finder?
-  // Links to other notes, see LinkPicker.swift.
+  // Links to other notes and tags, see LinkPicker.swift.
   @ObservationIgnored var linkOptions: ((String) -> [LinkPicker.Option])?
+  @ObservationIgnored var tagOptions: ((String) -> [LinkPicker.Option])?
   /// Makes a note to link to and returns its ID.
   @ObservationIgnored var createLinked: ((String) -> String)?
   @ObservationIgnored var picker: LinkPicker?

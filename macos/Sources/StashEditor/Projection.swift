@@ -345,7 +345,10 @@ struct Projection {
       case "subscript", "superscript":
         size *= 0.75
         result[.baselineOffset] = size * (mark.type.name == "subscript" ? -0.2 : 0.45)
-      case "bodyTag": result[.foregroundColor] = Theme.accent
+      case "bodyTag":
+        let tag = mark.attrs["tag"]?.string ?? ""
+        result[.foregroundColor] = Theme.tag(tag)
+        result[.backgroundColor] = Theme.tagFill(tag)
       case "link":
         result[.foregroundColor] = Theme.accent
         result[.underlineStyle] = NSUnderlineStyle.single.rawValue

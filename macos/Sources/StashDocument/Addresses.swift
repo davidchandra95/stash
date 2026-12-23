@@ -1,0 +1,154 @@
+import Foundation
+
+/// Finds web and mail addresses in typed text.
+///
+/// Accepts the same words as the current app, which uses linkifyjs and the rules in `src/editor/links.ts`.
+enum Address {
+  /// The address in a word, without brackets or punctuation around it.
+  static func find(in word: String) -> (range: NSRange, href: String)? {
+    let text = word as NSString
+    if let href = href(word) { return (NSRange(location: 0, length: text.length), href) }
+    if text.length > 2, ["()", "[]"].contains(text.substring(to: 1) + text.substring(from: text.length - 1)) {
+      let inside = NSRange(location: 1, length: text.length - 2)
+      // In `(example.com/a(b)` the last bracket belongs to the address, which leaves the first one alone.
+      if let found = href(text.substring(with: inside)), href(text.substring(from: 1)) == nil { return (inside, found) }
+    }
+    return punctuated(text)
+  }
+
+  /// A full address followed by the end of a sentence.
+  private static func punctuated(_ text: NSString) -> (range: NSRange, href: String)? {
+    func trimmed(_ from: Int, _ to: Int) -> Int {
+      var end = to
+      while end > from, ".,;:!?".utf16.contains(text.character(at: end - 1)) { end -= 1 }
+      return end
+    }
+    var start = 0, end = trimmed(0, text.length)
+    if end == text.length || end == 0 { return nil }
+    if ["()", "[]", "\"\"", "''"].contains(text.substring(to: 1) + text.substring(with: NSRange(location: end - 1, length: 1))), end > 1 {
+      start = 1
+      end = trimmed(1, end - 1)
+    }
+    let range = NSRange(location: start, length: end - start), address = text.substring(with: range)
+    guard let match = address.wholeMatch(of: #/(?i)https?://(?:[^\s<>"{}|\\^`\[\]/?#]*@)?([^\s<>"{}|\\^`\[\]/?#:]+)[^\s<>"{}|\\^`\[\]]*/#),
+      match.1.contains(".") || match.1.lowercased() == "localhost"
+    else { return nil }
+    return (range, address)
+  }
+
+  /// Where a word leads when all of it is an address.
+  static func href(_ word: String) -> String? {
+    guard word.contains(where: { $0 == "." || $0 == ":" }) else { return nil }
+    let result: String
+    if let match = word.prefixMatch(of: #/(?i)(?:https?|ftps?)://|(mailto|file):/#) {
+      let rest = word[match.range.upperBound...]
+      guard let first = rest.unicodeScalars.first,
+        match.1 == nil ? !ending.contains(first) : first == "/" || first.properties.isAlphabetic || first.properties.numericType != nil || first == "?",
+        endsWell(rest.dropFirst(first == "?" ? 1 : 0)) || rest == "?"
+      else { return nil }
+      result = word
+    } else if let match = word.wholeMatch(of: #/((?:[\p{L}\d]+(?:-+[\p{L}\d]+)*\.)+)([\p{L}\d-]+)(?::\d+)?(/.*)?/#) {
+      guard domains.contains(match.2.lowercased()), match.3.map({ $0.count == 1 || endsWell($0.dropFirst()) }) ?? true else { return nil }
+      result = "http://" + word
+    } else if let match = word.wholeMatch(of: #/(?i)localhost(?::\d+)?(/.*)?/#) {
+      guard match.1.map({ $0.count == 1 || endsWell($0.dropFirst()) }) ?? true else { return nil }
+      result = "http://" + word
+    } else if let match = word.wholeMatch(of: #/[\p{L}\d~](?:\.?[\p{L}\d&'*\\`^$={}%|+#?/~_-])*@(?:[\p{L}\d]+(?:-+[\p{L}\d]+)*\.)+([\p{L}\d-]+)/#) {
+      guard domains.contains(match.1.lowercased()) else { return nil }
+      result = "mailto:" + word
+    } else {
+      return nil
+    }
+    return isLinked(word) ? result : nil
+  }
+
+  /// What an address can have inside, but not at its end.
+  private static let ending = Set("':,.!%?\";<>{}[]()（）「」『』＜＞".unicodeScalars)
+  private static let pairs: [Unicode.Scalar: Unicode.Scalar] = [
+    "{": "}", "[": "]", "(": ")", "<": ">", "（": "）", "「": "」", "『": "』", "＜": "＞",
+  ]
+  /// A bracket can end an address when it was opened inside of it.
+  private static func endsWell(_ text: Substring) -> Bool {
+    var open: Unicode.Scalar?, isComplete = false
+    for character in text.unicodeScalars {
+      if character == "・" { return false }
+      if open != nil, character == open {
+        (open, isComplete) = (nil, true)
+      } else if open == nil, let close = pairs[character] {
+        (open, isComplete) = (close, false)
+      } else {
+        isComplete = !ending.contains(character)
+      }
+    }
+    return isComplete
+  }
+  /// Some words are addresses but stay text, such as `localhost` and `192.168.0.1`.
+  private static func isLinked(_ word: String) -> Bool {
+    let schemes = #/(?i)(?:(?:https?|ftps?|mailto|tel|callto|sms|cid|xmpp|file|upnote2):|[^a-z]|[a-z0-9+.\-]+(?:[^a-z+.\-:]|$))/#
+    guard word.prefixMatch(of: schemes) != nil else { return false }
+    if word.prefixMatch(of: #/(?i)[a-z][a-z0-9+.-]*:(//)?/#).map({ $0.1 != nil || !word.contains("@") }) ?? false { return true }
+    let host = word.split(separator: "@").last?.prefix { !"/?#:".contains($0) } ?? ""
+    return host.contains(".") && host.wholeMatch(of: #/\d{1,3}(?:\.\d{1,3}){3}/#) == nil
+  }
+
+  /// Endings such as `com`, generated by `fixtures/editor/links.fixtures.ts`.
+  private static let domains: Set<String> = {
+    do {
+      let url = Bundle.module.url(forResource: "domains", withExtension: "txt")!
+      return Set(try String(contentsOf: url, encoding: .utf8).split(separator: "\n").map(String.init))
+    } catch {
+      fatalError("The bundled list of web domains is damaged: \(error)")
+    }
+  }()
+}
+
+extension Transaction {
+  /// Links the address before a space or line break that was just typed.
+  func linkAddresses(after edit: Transaction) throws {
+    for change in edit.changedRanges.map(\.new) {
+      var blocks: [(node: Node, start: Int)] = []
+      original.doc.nodesBetween(change.lowerBound, change.upperBound) { node, pos, _, _ in
+        if node.isTextblock { blocks.append((node, pos + 1)) }
+        return true
+      }
+      guard let block = blocks.first, !block.node.type.code else { continue }
+      var units = block.node.units(leaf: 0x20)[...]
+      if blocks.count == 1 {
+        // Inside a block, only a space ends a word.
+        units = units.prefix(max(0, change.upperBound - block.start))
+        guard units.endIndex > max(0, change.lowerBound - block.start), units.last.map(endsWord) == true else { continue }
+      }
+      while units.last.map(endsWord) == true { units.removeLast() }
+      let start = (units.lastIndex(where: endsWord) ?? -1) + 1
+      try link(String(decoding: units[start...], as: UTF16.self), at: block.start + start)
+    }
+  }
+  private func endsWord(_ unit: UInt16) -> Bool { unit <= 0x20 || unit == 0x180E || 0x2000...0x2029 ~= unit || isSpace(unit) }
+
+  private func link(_ word: String, at start: Int) throws {
+    guard let (range, href) = Address.find(in: word) else { return }
+    let from = start + range.location, to = from + range.length
+    var isFree = true
+    doc.nodesBetween(from, to) { node, _, _, _ in
+      if node.marks.contains(where: { $0.type.name == "code" || $0.type.name == "link" }) { isFree = false }
+      return isFree
+    }
+    if isFree { try addMark(from, to, schema.marks["link"]!.create(["href": .string(href)])) }
+  }
+
+  /// Links the full addresses in pasted text. Words such as `notes.md` stay text.
+  func linkAddresses(from: Int, to: Int) throws {
+    var words: [(text: String, start: Int)] = []
+    doc.nodesBetween(from, to) { node, pos, _, _ in
+      guard node.isTextblock, !node.type.code else { return true }
+      let units = node.units(leaf: 0x20)
+      let range = max(0, from - pos - 1)..<min(units.count, to - pos - 1)
+      guard range.lowerBound < range.upperBound else { return false }
+      for word in units[range].split(whereSeparator: endsWord) {
+        words.append((String(decoding: word, as: UTF16.self), pos + 1 + word.startIndex))
+      }
+      return false
+    }
+    for word in words where word.text.contains(#/(?i)https?://|\bwww\.|@/#) { try link(word.text, at: word.start) }
+  }
+}

@@ -5,6 +5,7 @@ import { AllSelection, NodeSelection, Selection, TextSelection } from '@tiptap/p
 import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { CellSelection, findTable, handlePaste, selectionCell } from '@tiptap/pm/tables'
+import { setBodyTagContext } from '../../src/editor/bodyTags'
 import { writingExtensions } from '../../src/editor/extensions'
 
 /**
@@ -19,6 +20,7 @@ const seed = Number(process.env.STASH_FIXTURE_SEED ?? 20261223)
 const out = process.env.STASH_FIXTURE_OUT ?? resolve('fixtures/editor/edits.json')
 const typingOut = process.env.STASH_TYPING_OUT ?? resolve('fixtures/editor/typing.json')
 const tablesOut = process.env.STASH_TABLES_OUT ?? resolve('fixtures/editor/tables.json')
+const wordsOut = process.env.STASH_WORDS_OUT ?? resolve('fixtures/editor/words.json')
 
 Element.prototype.scrollIntoView = vi.fn()
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList
@@ -212,6 +214,9 @@ function hitsKnownFault(e: Editor, op: string) {
       if (last?.type.name === 'horizontalRule') return true
     }
   }
+  // Enter after a lone # in a list makes a heading instead of a new item.
+  if (op === 'enter' && empty && $from.node(-1)?.type.name === 'mixedListItem')
+    if (/^#{1,6}$/.test($from.parent.textBetween(0, $from.parentOffset))) return true
   const indent = op === 'tab' || op === 'shiftTab'
   const parent = $from.parent
   // Indenting a selection that runs past a code block flattens every block in it into code.
@@ -397,7 +402,7 @@ it('writes typing.json', () => {
     steps.push({ select: selectionOf(e) })
     const run = (op: string, edit: () => void) => {
       const { $from } = e.state.selection
-      // Writing a #tag has its own rules, recorded separately once tags are built.
+      // Writing a #tag has its own rules, recorded in words.json.
       if (/#\S*$/.test($from.parent.textBetween(0, $from.parentOffset)) && !/^key:[# ]$/.test(op))
         return false
       // The browser places the caret itself when typing replaces a selected block.
@@ -574,12 +579,7 @@ it('writes tables.json', () => {
       }
       if (op !== 'redo' && e.state.doc.eq(before) && redoDepth(e.state) < redos) break
       // Enter in a list can split the cell.
-      if (
-        ['enter', 'backspace'].includes(op) &&
-        others !== null &&
-        otherCells(e) !== others
-      )
-        break
+      if (['enter', 'backspace'].includes(op) && others !== null && otherCells(e) !== others) break
       steps.push({
         op,
         ...(op === 'paste' ? { slice: { openStart: 0, openEnd: 0, ...copied.toJSON() } } : {}),
@@ -592,4 +592,152 @@ it('writes tables.json', () => {
   }
   if (failures.size) console.log('Current editor failures', Object.fromEntries(failures))
   writeFileSync(tablesOut, '[\n' + recorded.map((c) => JSON.stringify(c)).join(',\n') + '\n]\n')
+})
+
+const typedWords = [
+  ...[
+    '#gar',
+    '#garden',
+    '#Garden',
+    '#new',
+    '#two_words',
+    '#a--b',
+    '#x.',
+    'a#b',
+    '##',
+    '#**b**',
+    '#',
+  ],
+  ...['https://example.com', 'example.com', 'me@example.com', '(example.com)', 'https://a.dev/b.'],
+  ...['x', 's', ' ', ' ', ' ', '. ', 'word ', '- ', '# '],
+]
+/** Writing tags and addresses, and editing text that has them. */
+it('writes words.json', () => {
+  const r = random(seed + 3)
+  const recorded: any[] = []
+  const failures = new Map<string, number>()
+  const tags = ['garden', 'gardening', 'two_words']
+  const marked = (text: string, mark: any) => {
+    const at = r.chance(0.3) ? 1 + r.int(text.length - 1) : text.length
+    return [text.slice(0, at), text.slice(at)].filter(Boolean).map((part, index) => ({
+      type: 'text',
+      text: part,
+      marks: index ? [mark, { type: 'bold' }] : [mark],
+    }))
+  }
+  const tagged = () => {
+    const tag = r.pick(tags)
+    const text = '#' + (r.chance(0.3) ? tag.toUpperCase() : tag)
+    return marked(text, { type: 'bodyTag', attrs: { tag } })
+  }
+  const linked = () => {
+    const mark = { type: 'link', attrs: { href: 'https://example.com' } }
+    return marked(r.pick(['here', 'https://example.com']), mark)
+  }
+  const line = (): any => ({
+    type: 'paragraph',
+    content: [
+      ...(r.chance(0.6) ? [{ type: 'text', text: 'one ' }] : []),
+      ...(r.chance(0.5) ? tagged() : []),
+      ...(r.chance(0.5) ? [{ type: 'text', text: r.pick([' ', ' two ', ', ']) }] : []),
+      ...(r.chance(0.4) ? linked() : []),
+      ...(r.chance(0.3) ? [{ type: 'text', text: ' three' }] : []),
+      ...(r.chance(0.2) ? tagged() : []),
+    ],
+  })
+  const part = () =>
+    r.chance(0.6)
+      ? line()
+      : r.chance(0.5)
+        ? {
+            type: 'mixedList',
+            attrs: { start: 1 },
+            content: [1, 2].map(() => ({
+              type: 'mixedListItem',
+              attrs: { kind: 'bullet' },
+              content: [line()],
+            })),
+          }
+        : block(r, 1)
+  for (let index = 0; index < cases / 3; index++) {
+    const doc = { type: 'doc', content: Array.from({ length: 1 + r.int(3) }, part) }
+    const e = new Editor({ extensions: writingExtensions, content: doc })
+    e.state.doc.check()
+    e.view.coordsAtPos = () => ({ left: 0, right: 0, top: 0, bottom: 0 })
+    setBodyTagContext(e, { open: () => {}, tags: () => tags })
+    skippedEmptyUndo = false
+    const start = e.getJSON()
+    const steps: any[] = []
+    const isOffered = () =>
+      document.querySelector<HTMLElement>('.body-tag-menu:not([hidden])') !== null
+    const run = (op: string, edit: () => string | void) => {
+      if (op.startsWith('key:') && e.state.selection instanceof NodeSelection) return false
+      // Choosing a tag also replaces the line break, checkbox or mention that touches it.
+      const { parent } = e.state.selection.$from
+      if (/#\S*\ufffc/.test(parent.textBetween(0, parent.content.size, '', '\ufffc'))) return false
+      if (!op.startsWith('key:') && hitsKnownFault(e, op)) return false
+      e.view.dispatch(closeHistory(e.state.tr))
+      const before = e.state.doc
+      try {
+        op = edit() ?? op
+        // Words such as #a#b are offered, but choosing one does nothing.
+        if (op === 'tag:undefined') return false
+        e.state.doc.check()
+      } catch (error) {
+        const key = `${op}: ${(error as Error).message}`
+        failures.set(key, (failures.get(key) ?? 0) + 1)
+        return false
+      }
+      steps.push({
+        op,
+        ...(e.state.doc.eq(before) ? {} : { doc: e.getJSON() }),
+        selection: selectionOf(e),
+      })
+      return true
+    }
+    for (let i = 0; i < 6; i++) {
+      if (i === 0 || r.chance(0.35)) {
+        const spots: number[] = []
+        e.state.doc.descendants((node, pos) => {
+          if (node.isTextblock)
+            for (let at = 0; at <= node.content.size; at++)
+              if (!/^[\udc00-\udfff]/.test(node.textBetween(at, node.content.size)))
+                spots.push(pos + 1 + at)
+        })
+        if (!spots.length) break
+        const anchor = r.pick(spots)
+        const head = r.chance(0.25) ? r.pick(spots) : anchor
+        e.view.dispatch(e.state.tr.setSelection(TextSelection.create(e.state.doc, anchor, head)))
+        steps.push({ select: selectionOf(e) })
+      }
+      if (![...r.pick(typedWords)].every((key) => run(`key:${key}`, () => typeKey(e, key)))) break
+      if (isOffered()) {
+        if (r.chance(0.6)) {
+          const choose = () => {
+            press(e, 'Enter')
+            const marks = e.state.selection.$from.nodeBefore?.marks
+            return `tag:${marks?.find((mark) => mark.type.name === 'bodyTag')?.attrs.tag}`
+          }
+          if (!run('tag', choose)) break
+        } else press(e, 'Escape')
+      }
+      const op = r.pick([
+        'backspace',
+        'delete',
+        'enter',
+        'undo',
+        'redo',
+        'type',
+        'bold',
+        '',
+        '',
+        '',
+      ])
+      if (op && !run(op, () => operations[op](e))) break
+    }
+    recorded.push({ doc: start, steps })
+    e.destroy()
+  }
+  if (failures.size) console.log('Current editor failures', Object.fromEntries(failures))
+  writeFileSync(wordsOut, '[\n' + recorded.map((c) => JSON.stringify(c)).join(',\n') + '\n]\n')
 })

@@ -8,6 +8,8 @@ public final class NoteEditor {
   public var usesShortcuts = true
   /// The shortcut just applied. Backspace right after it brings the typed characters back.
   private var lastShortcut: (edit: Transaction, from: Int, to: Int, text: String)?
+  /// True while typed text is put in, so that a list of tags can tell it from pasted text.
+  public private(set) var isTyping = false
   /// Called after each change with the edits that were applied, in order.
   public var onChange: ((_ transactions: [Transaction]) -> Void)?
 
@@ -17,6 +19,9 @@ public final class NoteEditor {
     // A damaged table is made rectangular before anything tries to show or edit it.
     state = try repairTables(state, changedFrom: nil).last?.state ?? state
     state = try finish(state.transaction).last?.state ?? state
+    let tags = state.transaction
+    try tags.removeBrokenTags()
+    state = tags.state
   }
 
   public var canUndo: Bool { history.canUndo }
@@ -48,7 +53,11 @@ public final class NoteEditor {
   /// Types text over a range, applying Markdown shortcuts such as `- ` and `**bold**`.
   @discardableResult
   public func type(_ text: String, replacing from: Int, _ to: Int, at time: Date = Date()) throws -> Bool {
-    if try applyShortcut(text, from, to, at: time) { return true }
+    isTyping = true
+    defer { isTyping = false }
+    // A `#word` stays as it is typed, even with signs that would format other text.
+    let isTag = state.selection.isEmpty && !text.utf16.contains(where: isSpace) && state.tagQuery(typing: text, at: state.doc.resolve(from), to: to) != nil
+    if !isTag, try applyShortcut(text, from, to, at: time) { return true }
     return try perform(at: time) { try $0.replaceText(from, to, with: text) }
   }
   @discardableResult
@@ -106,6 +115,14 @@ public final class NoteEditor {
   private func finish(_ transaction: Transaction) throws -> [Transaction] {
     var applied = [transaction]
     let before = transaction.original
+    if transaction.docChanged {
+      let tags = transaction.state.transaction
+      try tags.removeChangedTags(after: transaction)
+      if tags.docChanged { applied.append(tags) }
+      let links = applied.last!.state.transaction
+      try links.linkAddresses(after: transaction)
+      if links.docChanged { applied.append(links) }
+    }
     // There is always a paragraph to continue writing in.
     if let last = applied.last!.doc.lastChild, last.type.name != "paragraph" {
       let trailing = applied.last!.state.transaction

@@ -1,4 +1,5 @@
 import AppKit
+import StashDocument
 
 extension NSColor {
   convenience init(hex: UInt32) {
@@ -25,6 +26,20 @@ public enum Theme {
   static let currentMatch = NSColor.adaptive(0xffa62b, 0xb06a00)
   public static var selection: NSColor { Look.current.selection }
   public static let done = NSColor.adaptive(0x3d57d6, 0x7b90f2)
+
+  /// Tags have a color of their own, mixed with some ink to stay readable.
+  public static func tag(_ tag: String) -> NSColor { tags[Hashtag.tone(of: tag)].text }
+  static func tagFill(_ tag: String) -> NSColor { tags[Hashtag.tone(of: tag)].fill }
+  private static let tags: [(text: NSColor, fill: NSColor)] = [
+    (0x494bcb, 0x8b8df0), (0x2b6cb0, 0x63a4e8), (0x2c7a7b, 0x4fc4ba), (0x2f855a, 0x68c98f),
+    (0xc48a0e, 0xf2b01e), (0xdd6b20, 0xf6935a), (0xb83280, 0xf487b6), (0x6b46c1, 0xb794f4),
+  ].map { (light: UInt32, dark: UInt32) in
+    func color(_ make: (NSColor, _ ink: NSColor) -> NSColor) -> NSColor {
+      let light = make(NSColor(hex: light), NSColor(hex: 0x0c0c0d)), dark = make(NSColor(hex: dark), NSColor(hex: 0xf5f5f6))
+      return NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light }
+    }
+    return (color { $0.blended(withFraction: 0.12, of: $1)! }, color { tone, _ in tone.withAlphaComponent(0.12) })
+  }
 
   static var size: CGFloat { Look.current.size }
   /// Text in tables.

@@ -11,6 +11,7 @@ struct ReplayTests {
     try replay("edits.json", "STASH_FIXTURE")
   }
   @Test func matchesTypedShortcuts() throws { try replay("typing.json", "STASH_TYPING_FIXTURE") }
+  @Test func matchesTagsAndLinks() throws { try replay("words.json", "STASH_WORDS_FIXTURE") }
   @Test func matchesTableEdits() throws { try replay("tables.json", "STASH_TABLES_FIXTURE") }
 
   private func replay(_ file: String, _ override: String) throws {
@@ -78,6 +79,11 @@ struct ReplayTests {
     if operation.hasPrefix("key:") {
       let selection = editor.state.selection
       try editor.type(String(operation.dropFirst(4)), replacing: selection.from, selection.to)
+      return
+    }
+    if operation.hasPrefix("tag:") {
+      guard let query = editor.state.tagQuery else { throw Mismatch(what: "no tag to choose", detail: outline(editor.state.doc)) }
+      try editor.perform { try $0.chooseTag(String(operation.dropFirst(4)), for: query) }
       return
     }
     switch operation {

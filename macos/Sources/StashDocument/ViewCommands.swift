@@ -14,6 +14,21 @@ extension Transaction {
     return true
   }
 
+  /// Makes the selected words a link when an address is pasted over them.
+  public func linkSelection(to text: String) throws -> Bool {
+    guard selection.kind == .text, !selection.isEmpty, selection.start.sameParent(selection.end), !selection.start.parent.type.code,
+      let href = Address.href(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    else { return false }
+    try addMark(selection.from, selection.to, schema.marks["link"]!.create(["href": .string(href)]))
+    return docChanged
+  }
+  /// Inserts text from another app and links the addresses in it.
+  public func insertLinkedText(_ text: String) throws -> Bool {
+    let start = selection.from
+    guard try insertPlainText(text) else { return false }
+    try linkAddresses(from: start, to: selection.head)
+    return true
+  }
   /// Inserts text from another app. Each line becomes a block, or a line of code.
   public func insertPlainText(_ text: String) throws -> Bool {
     if selection.headPos.parent.type.code, selection.headPos.sameParent(selection.anchorPos) {

@@ -369,7 +369,8 @@ final class AppModel {
     defer { if title != open.title { renameLinks() } }
     library.updateNote(open.id) { note in
       guard note.title != open.title || note.content !== open.doc && note.content != open.doc else { return }
-      (note.title, note.content, note.updated) = (open.title, open.doc, Date())
+      // The library finds the same tags when it saves the text.
+      (note.title, note.content, note.tags, note.updated) = (open.title, open.doc, open.doc.tags.sorted(), Date())
     }
   }
   /// Links show what their note is called now.

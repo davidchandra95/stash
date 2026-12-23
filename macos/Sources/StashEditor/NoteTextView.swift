@@ -10,7 +10,7 @@ public final class NoteTextView: BlockTextView {
   public var onTitleChange: ((String) -> Void)?
 
   /// Follows a link: to a note or task, or an address.
-  public enum Link: Equatable { case note(String), task(String), address(URL) }
+  public enum Link: Equatable { case note(String), task(String), tag(String), address(URL) }
   public var onOpen: ((_ link: Link, _ inNewTab: Bool) -> Void)?
   /// Called when the cursor comes into the note or one of its tables.
   public var onFocus: (() -> Void)?
@@ -274,6 +274,12 @@ public final class NoteTextView: BlockTextView {
   public func insertNoteLink(to id: String, title: String, replacing query: LinkQuery) {
     editor.closeUndoGroup()
     perform { try $0.insertNoteLink(to: id, title: title, replacing: query.from, query.to) }
+    editor.closeUndoGroup()
+  }
+  /// Makes a tag of the `#word` that was typed.
+  public func chooseTag(_ tag: String, for query: TagQuery) {
+    editor.closeUndoGroup()
+    perform { try $0.chooseTag(tag, for: query) }
     editor.closeUndoGroup()
   }
   /// Where a place in the note is, in this view's coordinates.
