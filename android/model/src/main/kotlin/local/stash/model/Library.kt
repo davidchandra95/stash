@@ -50,8 +50,8 @@ class Library(state: LibraryState = LibraryState()) {
 
     // Notes
 
-    fun addNote(title: String = "", notebookId: String?, now: Instant): Note {
-        val note = Note(title = title, notebookIds = listOfNotNull(notebookId), updated = now)
+    fun addNote(title: String = "", notebookId: String?, now: Instant, status: NoteStatus? = null): Note {
+        val note = Note(title = title, status = status, notebookIds = listOfNotNull(notebookId), updated = now)
             .withContent(Schema.notes.emptyDocument)
         add(note)
         return note
@@ -88,7 +88,7 @@ class Library(state: LibraryState = LibraryState()) {
         change(state.copy(projects = state.projects - project, tasks = tasks), changes)
         return {
             val restored = if (withTasks) state.tasks + own else {
-                state.tasks.map { if (it.id in ids && it.projectId == null) it.copy(projectId = id) else it }
+                state.tasks.map { if (it.id in ids && it.projectId == null && it.notebookId == null) it.copy(projectId = id) else it }
             }
             change(state.copy(projects = state.projects.inserting(project, index), tasks = restored), changes)
         }
@@ -107,7 +107,7 @@ class Library(state: LibraryState = LibraryState()) {
         val old = state.task(id) ?: return
         var task = edit(old)
         // Somewhere else it has no place yet: last in a project, and by its time on a day.
-        if (task.projectId != old.projectId) task = task.copy(sort = last())
+        if (task.projectId != old.projectId || task.notebookId != old.notebookId) task = task.copy(sort = last())
         if (task.due != old.due || task.time != old.time) task = task.copy(dayOrder = null)
         restore(task)
     }
@@ -215,7 +215,11 @@ class Library(state: LibraryState = LibraryState()) {
         val habit = state.habit(id)
         if (habit == null || habit.isArchived || day !in habit.start..today) return
         val old = state.checkIn(id, day)
-        val new = edit(old).let { it.copy(note = it.note.take(Habit.MAX_NOTE)) }
+        val new = edit(old).let {
+            val text = it.note
+            if (text.codePointCount(0, text.length) <= Habit.MAX_NOTE) it
+            else it.copy(note = text.substring(0, text.offsetByCodePoints(0, Habit.MAX_NOTE)))
+        }
         if (new == old) return
         val days = state.checkIns[id].orEmpty()
         val changed = if (new == CheckIn()) days - day else days + (day to new)

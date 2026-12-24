@@ -585,7 +585,7 @@ final class AppModel {
   }
   func setProject(_ projectID: String?, of id: String) {
     let name = library.project(projectID)?.name ?? "Inbox"
-    change(id, { "“\($0.title)” moved to \(name)" }) { $0.projectID = projectID }
+    change(id, { "“\($0.title)” moved to \(name)" }) { $0.projectID = projectID; $0.notebookID = nil }
   }
   func setTag(_ tag: String, _ isOn: Bool, of id: String) {
     library.updateTask(id) { task in

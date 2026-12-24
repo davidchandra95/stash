@@ -31,5 +31,5 @@ HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTIO
 CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
 OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-The tab icons are from [Lucide](https://lucide.dev), under the ISC License. The Figtree
+The icons are from [Lucide](https://lucide.dev), under the ISC License. The Figtree
 font is under the SIL Open Font License; see `licenses/Figtree-OFL.txt`.

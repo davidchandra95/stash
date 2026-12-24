@@ -7,8 +7,9 @@ use jni::{
     sys::jlong,
     Env, EnvUnowned, JavaVM,
 };
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde_json::{json, Value};
-use stash_core::{credentials::CredentialStore, service::Service, Result};
+use stash_core::{credentials::CredentialStore, db_err, service::Service, Result};
 use std::{ffi::CString, sync::Arc};
 
 /// The app's `TokenStore`, which keeps tokens encrypted with a key that never leaves the phone.
@@ -90,8 +91,14 @@ pub extern "system" fn Java_local_stash_storage_Native_call<'local>(
         let service = service as *const Service;
         let name = name.try_to_string(env)?;
         let input = env.convert_byte_array(&input)?;
-        if name == "clear_conflict" {
-            let reply = match clear_conflict(unsafe { &*service }, &input) {
+        if name == "clear_conflict" || name == "delete_trashed_note" {
+            let service = unsafe { &*service };
+            let result = if name == "delete_trashed_note" {
+                delete_trashed_note(service, &input)
+            } else {
+                clear_conflict(service, &input)
+            };
+            let reply = match result {
                 Ok(()) => json!({ "ok": true }),
                 Err(error) => json!({ "error": error }),
             };
@@ -109,6 +116,44 @@ pub extern "system" fn Java_local_stash_storage_Native_call<'local>(
     })
     .resolve::<ThrowRuntimeExAndDefault>()
 }
+/// The shared API only receives permanent deletions from sync. Until it also exposes
+/// local deletion, use its library lock, foreign keys and normal sync/search triggers.
+fn delete_trashed_note(service: &Service, input: &[u8]) -> Result<()> {
+    let input: Value =
+        serde_json::from_slice(input).map_err(|e| format!("Invalid request: {e}"))?;
+    let id = input["id"].as_str().ok_or("Invalid request: no id")?;
+    let revision = input["expectedRevision"]
+        .as_i64()
+        .ok_or("Missing revision")?;
+    service.access(|_| {
+        let mut conn = Connection::open_with_flags(
+            service.dir.join("library.sqlite3"),
+            OpenFlags::SQLITE_OPEN_READ_WRITE,
+        ).map_err(db_err)?;
+        conn.pragma_update(None, "foreign_keys", true).map_err(db_err)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_err)?;
+        let allowed: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM notes WHERE id=?1 AND revision=?2 AND trashed_at IS NOT NULL
+              AND NOT EXISTS(SELECT 1 FROM linked_notes WHERE note_id=?1)
+              AND NOT EXISTS(SELECT 1 FROM file_conflicts WHERE note_id=?1))",
+            rusqlite::params![id, revision], |row| row.get(0),
+        ).map_err(db_err)?;
+        if !allowed {
+            return Err("The note changed or can’t be deleted on this phone.".into());
+        }
+        // Older libraries also have a tag migration marker that does not cascade.
+        for sql in [
+            "DELETE FROM note_tags WHERE note_id=?",
+            "DELETE FROM note_notebooks WHERE note_id=?",
+            "DELETE FROM tag_body_migrations WHERE note_id=?",
+            "DELETE FROM notes WHERE id=?",
+        ] {
+            tx.execute(sql, [id]).map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)
+    })
+}
+
 /// Forgets the draft that was kept because its note had been changed elsewhere.
 fn clear_conflict(service: &Service, input: &[u8]) -> Result<()> {
     let input: Value = serde_json::from_slice(input).map_err(|e| format!("Invalid request: {e}"))?;

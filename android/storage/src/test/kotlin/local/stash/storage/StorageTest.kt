@@ -1,5 +1,7 @@
 package local.stash.storage
 
+import local.stash.document.insertNoteLink
+
 import java.io.File
 import java.time.DayOfWeek
 import java.time.Instant
@@ -19,6 +21,8 @@ import local.stash.model.NoteStatus
 import local.stash.model.Priority
 import local.stash.model.Project
 import local.stash.model.Schedule
+import local.stash.model.TaskDraft
+import local.stash.model.TaskFilter
 import local.stash.model.TaskItem
 import local.stash.model.TaskRepeat
 import local.stash.model.Tint
@@ -60,6 +64,268 @@ class StorageTest {
     }
     private fun <T> file(use: suspend (LibraryFile) -> T): T = LibraryFile(folder, NoTokens).use { runBlocking { use(it) } }
     private val Storage.state get() = library.state
+
+    @Test fun typingATagUpdatesTheSavedNoteAndEditingItRemovesTheTag() {
+        lateinit var id: String
+        opened { storage ->
+            val note = storage.library.addNote("Garden journal", null, now)
+            id = note.id
+            val editor = local.stash.document.NoteEditor(note.content!!)
+            editor.type("#Garden", 1, 1)
+            editor.type(" ", 8, 8)
+            storage.library.updateNote(id) { it.withContent(editor.state.doc) }
+        }
+        opened { storage ->
+            assertEquals(listOf("garden"), storage.state.note(id)!!.tags)
+            storage.load(id)
+            val editor = local.stash.document.NoteEditor(storage.state.note(id)!!.content!!)
+            assertEquals("#Garden ", editor.state.doc.child(0).textContent)
+            editor.type("x", 4, 4)
+            storage.library.updateNote(id) { it.withContent(editor.state.doc) }
+        }
+        opened { storage ->
+            assertTrue(storage.state.note(id)!!.tags.isEmpty())
+        }
+    }
+
+    @Test fun pdfPositionCompanionAndBacklinksSurviveReopening() {
+        val input = temporary.newFile("Guide.pdf")
+        input.writeText("%PDF-1.7\nMock storage bytes")
+        lateinit var companion: String
+        lateinit var document: PdfFile
+        lateinit var source: String
+        opened { storage ->
+            val pdf = storage.pdfs.add(input)
+            assertEquals(pdf.id, storage.pdfs.add(input).id)
+            document = pdf.copy(page = 4, x = .2f, y = .3f, zoom = 1.3f)
+            storage.pdfs.save(document)
+            companion = storage.companionNote(pdf)
+            storage.load(companion)
+            val note = storage.library.state.note(companion)!!
+            assertTrue(note.content.toString().contains(pdf.fingerprint))
+            val other = storage.library.addNote("Source", null, now)
+            source = other.id
+            val editor = local.stash.document.NoteEditor(other.content!!)
+            editor.perform { insertNoteLink(companion, note.title, 1, 1) }
+            storage.library.updateNote(source) { it.withContent(editor.state.doc) }
+            assertEquals(listOf(source), storage.backlinks(companion))
+        }
+        input.delete()
+        opened { storage ->
+            assertEquals(document, storage.pdfs.list().single())
+            assertTrue(storage.pdfs.source(document).isFile)
+            assertEquals(companion, storage.companionNote(document))
+            storage.library.updateNote(source) { it.copy(isTrashed = true) }
+            assertTrue(storage.backlinks(companion).isEmpty())
+        }
+    }
+
+    @Test fun undoHabitDeletionReconcilesPendingLogsEvenAfterDeletionWasSaved() {
+        val habit = Habit(name = "Draw", tint = Tint.VIOLET, start = day.minusDays(2))
+        opened { storage ->
+            val library = storage.library
+            library.add(habit)
+            library.setCheckIn(habit.id, day.minusDays(1), day) { CheckIn(true) }
+            library.setCheckIn(habit.id, day.minusDays(2), day) { CheckIn(false, "Pencil") }
+            assertTrue(storage.save())
+            library.setCheckIn(habit.id, day.minusDays(2), day) { it.copy(note = "Charcoal") }
+            library.setCheckIn(habit.id, day.minusDays(1), day) { CheckIn() }
+            library.setCheckIn(habit.id, day, day) { CheckIn(true, "Watercolor") }
+            val undo = library.deleteHabit(habit.id)!!
+            assertTrue(storage.save())
+            undo()
+        }
+        opened { storage ->
+            assertEquals(habit, storage.state.habit(habit.id))
+            assertEquals(CheckIn(true, "Watercolor"), storage.state.checkIn(habit.id, day))
+            assertEquals(CheckIn(), storage.state.checkIn(habit.id, day.minusDays(1)))
+            assertEquals(CheckIn(false, "Charcoal"), storage.state.checkIn(habit.id, day.minusDays(2)))
+        }
+    }
+
+    @Test fun activityIncludesPendingNotesAndCountsAnEditedNoteOncePerDay() {
+        opened { storage ->
+            assertTrue(storage.noteActivity().isEmpty())
+            val note = storage.library.addNote("Garden", null, Instant.now())
+            assertEquals(1, storage.noteActivity().values.sum())
+            storage.library.updateNote(note.id) { it.copy(title = "My garden") }
+            storage.library.addNote("Drawings", null, Instant.now())
+            assertEquals(2, storage.noteActivity().values.sum())
+        }
+    }
+
+    @Test fun duplicateReadsAnUnopenedNoteAndUsesTheLatestDraft() {
+        val book = Notebook(name = "Fruit", tint = Tint.TEAL)
+        var id = ""
+        opened { storage ->
+            storage.library.add(book)
+            id = storage.library.addNote("Orchard", book.id, now).id
+            storage.library.updateNote(id) {
+                it.copy(isPinned = true, isQuickAccess = true, status = NoteStatus.ON_HOLD).withContent(document("Apples"))
+            }
+        }
+        opened { storage ->
+            assertNull(storage.state.note(id)!!.content)
+            val copy = storage.duplicate(id)
+            assertTrue(copy.id != id)
+            assertEquals("Orchard copy", copy.title)
+            assertEquals("Apples", copy.text)
+            assertEquals(listOf(book.id), copy.notebookIds)
+            assertEquals(NoteStatus.ON_HOLD, copy.status)
+            assertTrue(copy.isQuickAccess)
+            assertFalse(copy.isPinned)
+            storage.draft = { if (it == id) Storage.Draft("Today", document("Pears")) else null }
+            val draft = storage.duplicate(id)
+            assertEquals("Today copy", draft.title)
+            assertEquals("Pears", draft.text)
+            storage.library.updateNote(copy.id) { it.withContent(document("Only the copy")) }
+        }
+        opened { storage ->
+            assertEquals("Apples", storage.state.note(id)!!.text)
+            assertEquals("Only the copy", storage.state.notes.single { it.title == "Orchard copy" }.text)
+            assertEquals("Pears", storage.state.notes.single { it.title == "Today copy" }.text)
+        }
+    }
+
+    @Test fun deletesOnlyTheTrashedNoteEvenAfterReopening() {
+        val book = Notebook(name = "Recipes", tint = Tint.TEAL)
+        var id = ""
+        opened { storage ->
+            storage.library.add(book)
+            id = storage.library.addNote("Recipe", book.id, now).id
+            storage.library.updateNote(id) { it.withContent(document("Sugar")) }
+            assertTrue(storage.save())
+            val live = storage.state.note(id)!!
+            assertTrue(runCatching { storage.deleteTrashed(live) }.exceptionOrNull() is StorageError)
+            storage.library.updateNote(id) { it.copy(isTrashed = true) }
+            val trashed = storage.state.note(id)!!
+            storage.library.updateNote(id) { it.copy(isTrashed = false) }
+            assertTrue(runCatching { storage.deleteTrashed(trashed) }.exceptionOrNull() is StorageError)
+            storage.library.updateNote(id) { it.copy(isTrashed = true) }
+        }
+        file { library ->
+            val record = library.call("note", jsonOf("id" to id))
+            val wrong = jsonOf("id" to id, "expectedRevision" to record.revision + 1)
+            assertTrue(runCatching { library.call("delete_trashed_note", wrong) }.exceptionOrNull() is StorageError)
+            assertEquals(document("Sugar"), library.content(id))
+        }
+        opened { storage ->
+            storage.deleteTrashed(storage.state.note(id)!!)
+            assertNull(storage.state.note(id))
+            assertFalse(id in storage.library.storedNotes)
+        }
+        opened { storage ->
+            assertNull(storage.state.note(id))
+            assertNotNull(storage.state.notebook(book.id))
+        }
+    }
+
+    @Test fun notebookAssignmentSurvivesEditsAndClearsOnMoves() {
+        val book = Notebook(name = "Travel", tint = Tint.BLUE)
+        val project = Project(name = "Packing", tint = Tint.PINK)
+        val task = TaskDraft.new(day).withText("Pack bag").withNotebook(book.id).task(now)
+        opened { storage ->
+            storage.library.add(book)
+            storage.library.add(project)
+            storage.library.add(task)
+        }
+        opened { storage ->
+            assertEquals(book.id, storage.state.task(task.id)!!.notebookId)
+            storage.library.updateTask(task.id) { it.copy(details = "Carry on") }
+        }
+        opened { storage ->
+            val read = storage.state.task(task.id)!!
+            assertEquals(book.id, read.notebookId)
+            assertEquals("Carry on", read.details)
+            storage.library.updateTask(task.id) { it.copy(projectId = project.id, notebookId = null) }
+        }
+        opened { storage ->
+            val read = storage.state.task(task.id)!!
+            assertNull(read.notebookId)
+            assertEquals(project.id, read.projectId)
+            storage.library.updateTask(task.id) { it.copy(projectId = null, notebookId = book.id) }
+        }
+        opened { storage ->
+            assertEquals(book.id, storage.state.task(task.id)!!.notebookId)
+            storage.library.updateTask(task.id) { it.copy(notebookId = null) }
+        }
+        opened { storage ->
+            assertNull(storage.state.task(task.id)!!.notebookId)
+            assertNull(storage.state.task(task.id)!!.projectId)
+        }
+    }
+
+    @Test fun quickTaskKeepsTheProjectRangeAndTagsAfterRestart() {
+        val project = Project(name = "Travel", tint = Tint.BLUE)
+        val task = TaskDraft.new(day).withText("Book train tomorrow 9am-10:30am p2 #trip")
+            .withDetails("Window seat").withProject(project.id).task(now)
+        opened { storage ->
+            storage.library.add(project)
+            storage.library.add(task)
+        }
+        opened { storage ->
+            val read = storage.state.tasks.single()
+            assertEquals(task.copy(created = read.created, sort = read.sort), read)
+            assertEquals(project.name, storage.state.project(read.projectId)?.name)
+            storage.library.deleteTask(read.id)
+        }
+        opened { assertTrue(it.state.tasks.isEmpty()) }
+    }
+
+    @Test fun taskReminderOverridesAndMentionsSurviveRestart() {
+        val task = TaskItem(title = "Ferry", created = now, reminders = listOf(0, 30), schedule = Schedule.of(day))
+        var note = ""
+        opened { storage ->
+            storage.library.add(task)
+            note = storage.library.addNote("Travel", null, now).id
+            val reference = jsonOf("type" to "taskReference", "attrs" to jsonOf("taskId" to task.id, "fallbackTitle" to task.title))
+            val paragraph = jsonOf("type" to "paragraph", "content" to listOf(reference))
+            storage.library.updateNote(note) { it.withContent(Node.read(jsonOf("type" to "doc", "content" to listOf(paragraph)))) }
+            assertEquals(listOf(note), storage.taskMentions(task.id))
+        }
+        opened { storage ->
+            assertEquals(listOf(note), storage.taskMentions(task.id))
+            assertEquals(listOf(0, 30), storage.state.task(task.id)!!.reminders)
+            storage.library.updateTask(task.id) { it.copy(reminders = emptyList()) }
+            storage.library.updateNote(note) { it.withContent(document("Removed link")) }
+            assertTrue(storage.taskMentions(task.id).isEmpty())
+        }
+        opened { storage ->
+            assertEquals(emptyList<Int>(), storage.state.task(task.id)!!.reminders)
+            storage.library.updateTask(task.id) { it.copy(reminders = null) }
+        }
+        opened { storage -> assertNull(storage.state.task(task.id)!!.reminders) }
+    }
+
+    @Test fun savedFiltersKeepSharedSettingsAndSurviveRestart() {
+        val book = Notebook(name = "Work", tint = Tint.CORAL)
+        val filter = TaskFilter(name = "This week", projects = listOf(null, "project"), tags = listOf("trip"),
+            priorities = listOf(Priority.HIGH, Priority.MEDIUM), dates = listOf(TaskFilter.Date.NEXT7), notebookId = book.id)
+        opened { storage ->
+            storage.library.add(book)
+            storage.setAutomaticSync(15)
+            storage.setFilters(listOf(filter))
+        }
+        opened { storage ->
+            assertEquals(listOf(filter), storage.filters.value)
+            assertEquals(15, storage.sync.value.minutes)
+            assertEquals(book, storage.state.notebook(book.id))
+            storage.setFilters(emptyList())
+        }
+        opened { storage ->
+            assertTrue(storage.filters.value.isEmpty())
+            assertEquals(15, storage.sync.value.minutes)
+        }
+    }
+
+    @Test fun readsExistingFiltersAndSkipsInvalidOptions() {
+        val raw = json(listOf(jsonOf("id" to "bad id", "name" to "Invalid"), jsonOf("id" to "ok", "name" to " Shared ",
+            "projects" to listOf("inbox", "inbox"), "priorities" to listOf(1, 9, "x"), "dates" to listOf("later", "unknown"),
+            "tags" to listOf("#TRIP", "trip"), "status" to "all"), jsonOf("id" to "ok", "name" to "Duplicate")))
+        val filter = readFilters(raw).single()
+        assertEquals(TaskFilter("ok", "Shared", listOf(null), listOf("trip"), listOf(Priority.LOW),
+            listOf(TaskFilter.Date.LATER), TaskFilter.Status.ALL), filter)
+    }
 
     @Test fun keepsEverything() {
         val tag = jsonOf("type" to "text", "text" to "#trip", "marks" to listOf(jsonOf("type" to "bodyTag", "attrs" to jsonOf("tag" to "trip"))))
@@ -163,6 +429,13 @@ class StorageTest {
         val before = records()["tasks"].list.associateBy { it.id }
         opened { storage ->
             assertEquals(setOf("trip", "planned"), storage.state.tasks.map { it.id }.toSet())
+            val alerts = storage.reminderTasks(zone).associateBy { it.id }
+            assertEquals(setOf("trip", "planned"), alerts.keys)
+            assertEquals(Instant.ofEpochMilli(noon), alerts["planned"]!!.moment!!.at)
+            assertEquals(day.atTime(9, 0).atZone(zone).toInstant(), alerts["trip"]!!.moment!!.at)
+            assertEquals(listOf(0, 30), alerts["trip"]!!.reminders)
+            assertTrue(storage.hasExtraSchedule("planned"))
+            assertTrue(storage.hasExtraSchedule("trip"))
             assertEquals(Schedule.of(day), storage.state.task("trip")!!.schedule)
             assertEquals(Schedule.of(LocalDate.of(2026, 12, 30)), storage.state.task("planned")!!.schedule)
             for (id in listOf("trip", "planned")) storage.library.updateTask(id) { it.copy(title = "$id!") }

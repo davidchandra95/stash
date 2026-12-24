@@ -4,6 +4,25 @@ package local.stash.document
 class NoteEditor(doc: Node) {
     var state: EditorState
         private set
+    val folds = HeadingFolds()
+
+    fun toggleFold(pos: Int) {
+        val heading = state.doc.headings().find { it.pos == pos && it.to > it.from } ?: return
+        val closing = pos !in folds.positions
+        folds.set(state.doc, if (closing) folds.positions + pos else folds.positions - pos)
+        if (closing && state.selection.to >= heading.from && state.selection.from < heading.to) {
+            select(heading.from - 1)
+        } else onChange?.invoke(emptyList())
+    }
+
+    fun reveal(pos: Int, to: Int = pos + 1): Boolean {
+        val hidden = folds.covering(state.doc, pos, to)
+        if (hidden.isEmpty()) return false
+        folds.set(state.doc, folds.positions - hidden)
+        onChange?.invoke(emptyList())
+        return true
+    }
+
     private var history = History()
     /** The shortcut just applied. Backspace right after it brings the typed characters back. */
     private var lastShortcut: AppliedShortcut? = null
@@ -32,6 +51,7 @@ class NoteEditor(doc: Node) {
         transaction.selection = selection.normalized(state.doc) ?: selection
         lastShortcut = null
         state = transaction.state()
+        folds.follow(listOf(transaction), state)
         onChange?.invoke(listOf(transaction))
     }
 
@@ -45,10 +65,29 @@ class NoteEditor(doc: Node) {
 
     /** Types text over a range, applying Markdown shortcuts such as `- ` and `**bold**`. */
     fun type(text: String, from: Int, to: Int, time: Long = now()): Boolean =
-        applyShortcut(text, from, to, time) || perform(time) { replaceText(from, to, text) }
+        applyShortcut(text, from, to, time) || perform(time) {
+            if (text == " " && from == to) confirmTypedTag(from)
+            replaceText(from, to, text)
+        }
 
     fun press(key: EditorKey, time: Long = now()): Boolean {
         val cursor = state.selection.cursor
+        if (cursor != null && folds.positions.isNotEmpty()) {
+            val headings = state.doc.headings().filter { it.pos in folds.positions }
+            val end = headings.find { cursor.pos == it.from - 1 }
+            if (end != null && key == EditorKey.ENTER) return perform(time) { headingAfter(end) }
+            if (end != null && key == EditorKey.DELETE) {
+                toggleFold(end.pos)
+                return true
+            }
+            if (key == EditorKey.BACKSPACE && cursor.depth > 0 && cursor.parentOffset == 0 &&
+                (1 until cursor.depth).all { cursor.index(it) == 0 }) {
+                headings.firstOrNull { it.to == cursor.before(1) }?.let {
+                    toggleFold(it.pos)
+                    return true
+                }
+            }
+        }
         if (key == EditorKey.ENTER && cursor != null && !(cursor.depth > 1 && cursor.node(cursor.depth - 1).isListItem) &&
             applyShortcut("\n", cursor.pos, cursor.pos, time)
         ) return true
@@ -63,9 +102,15 @@ class NoteEditor(doc: Node) {
                 true
             }
         }
-        return perform(time) { press(key) }
+        return perform(time) {
+            if (key == EditorKey.ENTER && cursor != null) confirmTypedTag(cursor.pos)
+            press(key)
+        }
     }
+    var markdownShortcuts = true
+
     private fun applyShortcut(text: String, from: Int, to: Int, time: Long): Boolean {
+        if (!markdownShortcuts) return false
         val edit = state.transaction()
         try {
             if (!edit.applyShortcut(from, to, text)) return false
@@ -90,6 +135,7 @@ class NoteEditor(doc: Node) {
         }
         if (transaction.docChanged || transaction.selectionSet) lastShortcut = null
         state = applied.last().state()
+        folds.follow(applied, state)
         onChange?.invoke(applied)
         return applied.size
     }
@@ -98,10 +144,15 @@ class NoteEditor(doc: Node) {
     private fun finish(transaction: Transaction): List<Transaction> {
         val applied = mutableListOf(transaction)
         val before = transaction.original
+        if (transaction.docChanged) {
+            val words = transaction.state().transaction()
+            words.checkWords(after = transaction)
+            if (words.docChanged) applied += words
+        }
         // There is always a paragraph to continue writing in.
         val last = transaction.doc.lastChild
         if (last != null && last.type.name != "paragraph") {
-            applied += transaction.state().transaction().apply { insert(doc.content.size, schema.node("paragraph").create()) }
+            applied += applied.last().state().transaction().apply { insert(doc.content.size, schema.node("paragraph").create()) }
         }
         if (!before.selection.isEmpty && before.selection.from == Selection.atStart(before.doc).from &&
             before.selection.to == Selection.atEnd(before.doc).to && isEmpty(transaction.doc) &&
@@ -142,6 +193,7 @@ class NoteEditor(doc: Node) {
         history = updated
         lastShortcut = null
         state = transaction.state()
+        folds.follow(listOf(transaction), state)
         onChange?.invoke(listOf(transaction))
         return true
     }

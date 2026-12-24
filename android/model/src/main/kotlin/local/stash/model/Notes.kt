@@ -49,7 +49,10 @@ enum class Tint(val hex: String) {
     }
 }
 
-data class Notebook(val id: String = newId(), val name: String, val tint: Tint, val parentId: String? = null)
+data class Notebook(
+    val id: String = newId(), val name: String, val tint: Tint, val parentId: String? = null,
+    val isLinked: Boolean = false,
+)
 
 /** [id] is how the library stores it. */
 enum class NoteStatus(val id: String, val label: String, val tint: Tint) {

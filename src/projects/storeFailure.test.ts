@@ -111,3 +111,26 @@ it('does not accept edits to an optimistic snapshot while recovery is reading di
   expect(await saving).toContain('Revision conflict')
   expect(invoke.mock.calls.filter(([command]) => command === 'save_projects')).toHaveLength(1)
 })
+
+it('keeps a direct notebook on ordinary task edits and clears it when moved', async () => {
+  const data = previewProjectData()
+  const task = { ...data.tasks[0], projectId: null, notebookId: 'travel' }
+  data.tasks = [task]
+  invoke.mockResolvedValue(data)
+  const { projectStore } = await import('./store')
+  const { moveTask, updateTask } = await import('./actions')
+  await projectStore.open()
+  updateTask(task, { title: 'Pack bag' })
+  await projectStore.flush()
+  expect(invoke.mock.lastCall?.[1].changes.tasks[0]).toMatchObject({
+    title: 'Pack bag',
+    projectId: null,
+    notebookId: 'travel',
+  })
+  moveTask(task, data.projects[0].id)
+  await projectStore.flush()
+  expect(invoke.mock.lastCall?.[1].changes.tasks[0]).toMatchObject({
+    projectId: data.projects[0].id,
+    notebookId: null,
+  })
+})

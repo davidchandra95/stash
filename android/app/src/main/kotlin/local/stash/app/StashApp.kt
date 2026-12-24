@@ -2,6 +2,8 @@ package local.stash.app
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,8 +20,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,25 +32,30 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 enum class Tab(val label: String, @param:DrawableRes val icon: Int) {
@@ -65,7 +73,9 @@ fun StashApp(stash: StashApplication) {
     Box(Modifier.fillMaxSize().background(LocalStashColors.current.background)) {
         when (val opening = opening) {
             StashApplication.Opening.Loading -> Unit
-            is StashApplication.Opening.Ready -> Pages(opening.app)
+            is StashApplication.Opening.Ready -> CompositionLocalProvider(
+                LocalTabs provides opening.app.tabs, LocalAddButtonVisible provides remember { mutableStateOf(false) },
+            ) { Pages(opening.app) }
             is StashApplication.Opening.Failed -> Box(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing)) {
                 Notice("Your library could not be opened. ${opening.message}") { NoticeButton("Try again", onClick = stash::open) }
             }
@@ -76,30 +86,79 @@ fun StashApp(stash: StashApplication) {
 @Composable
 private fun Pages(app: AppState) {
     val state by app.storage.shown.collectAsState()
+    val pdf = app.reader
     val open = app.note
+    val taskId = app.taskId
+    val linkedProject = app.linkedProject
+    val projectId = linkedProject ?: app.projectId
+    val habitId = app.habits.openId
     BackHandler(enabled = app.canGoBack) { app.goBack() }
-    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-        val short = maxHeight < 440.dp
-        val hasKeyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-        Column {
-            Box(Modifier.weight(1f)) {
+    val fullScreen = pdf != null || taskId != null || habitId != null || app.settings != null ||
+        (open != null && linkedProject == null) || (app.isSearching && projectId == null)
+    // The keyboard covers the fixed tabs. A sheet owns its keyboard in a separate
+    // window, so the list and Add button behind it must keep their resting bounds.
+    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.screenEdges)) {
+        val inline = !fullScreen && app.tab == Tab.Home && projectId == null
+        val page = when {
+            fullScreen -> Modifier.imePadding()
+            // Discount the tabs already under Home's keyboard.
+            inline -> Modifier.recalculateWindowInsets()
+            else -> Modifier
+        }
+        val message = if (inline) Modifier.imePadding() else Modifier
+        Column(Modifier.weight(1f).fillMaxWidth().then(page)) {
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val compact = maxHeight < 240.dp
+                val short = maxHeight < 440.dp
                 // Keeps what a page remembers, such as how far it was scrolled, while a note covers it.
                 val pages = rememberSaveableStateHolder()
-                when {
-                    open != null -> NotePage(app, state, open)
-                    app.isSearching -> pages.SaveableStateProvider("search") { SearchPage(app, state) }
-                    else -> pages.SaveableStateProvider(app.tab) {
-                        when (app.tab) {
-                            Tab.Home -> HomePage(app, state)
-                            Tab.Notes -> NotesPage(app, state)
-                            else -> LaterPage(app.tab)
+                PageMotion(app, state) {
+                    when {
+                        taskId != null -> key(taskId) { TaskPage(app, state, taskId) }
+                        pdf != null -> key(pdf.id) { PdfReader(app, pdf) }
+                        app.settings == SettingsPage.WRITING -> WritingPage(app)
+                        linkedProject != null -> pages.SaveableStateProvider("linked:${app.tab}:${app.noteDepth}:$linkedProject") {
+                            ProjectPage(app, state, linkedProject)
+                        }
+                        open != null -> NotePage(app, state, open, compact)
+                        habitId != null -> key(habitId) { HabitPage(app, state, habitId) }
+                        projectId != null -> pages.SaveableStateProvider("project:${app.tab}:$projectId") {
+                            ProjectPage(app, state, projectId)
+                        }
+                        app.isSearching -> pages.SaveableStateProvider("search:${app.tab}") { SearchPage(app, state) }
+                        app.settings == SettingsPage.MAIN -> Settings(app)
+                        app.settings == SettingsPage.APPEARANCE -> AppearancePage(app)
+                        app.settings == SettingsPage.DEFAULTS -> DefaultsPage(app)
+                        app.settings == SettingsPage.NOTIFICATIONS -> NotificationsPage(app)
+                        app.settings == SettingsPage.SYNC -> SyncPage(app)
+                        else -> pages.SaveableStateProvider(app.tab) {
+                            when (app.tab) {
+                                Tab.Home -> HomePage(app, state)
+                                Tab.Notes -> NotesPage(app, state)
+                                Tab.Tasks -> TasksPage(app, state)
+                                Tab.Calendar -> CalendarPage(app, state)
+                                Tab.Habits -> HabitsPage(app, state)
+                            }
                         }
                     }
                 }
-                app.toast?.let { ToastView(app, it, Modifier.align(Alignment.BottomCenter)) }
+                if (app.reminders.showRecent) RecentReminders(app) { app.reminders.showRecent = false }
+                app.quickTask?.let { QuickAddSheet(app, state, it) }
+                app.toast?.let {
+                    // Leave the formatting buttons accessible while the keyboard is open.
+                    val hasKeyboard = keyboardOpen()
+                    val space = when {
+                        open != null && hasKeyboard && !short -> 56.dp
+                        !hasKeyboard && LocalAddButtonVisible.current.value -> 70.dp
+                        else -> 0.dp
+                    }
+                    key(it) { ToastView(app, it, message.align(Alignment.BottomCenter).padding(bottom = space).riseOnOpen(200)) }
+                }
             }
-            SaveNotice(app)
-            if (open == null && !app.isSearching && !hasKeyboard) TabBar(app.tab, short, app::select)
+            SaveNotice(app, message)
+        }
+        if (!fullScreen) BoxWithConstraints(Modifier.behindKeyboard()) {
+            TabBar(app.tab, maxHeight < 440.dp) { app.select(it) }
         }
     }
 }
@@ -108,7 +167,7 @@ private fun Pages(app: AppState) {
 private fun ToastView(app: AppState, toast: AppState.Toast, modifier: Modifier) {
     val colors = LocalStashColors.current
     LaunchedEffect(toast) {
-        delay(if (toast.undo == null) 3000 else 6000)
+        delay(if (toast.undo == null) 3000 else UNDO_MILLIS)
         if (app.toast === toast) app.toast = null
     }
     Row(
@@ -127,41 +186,44 @@ private fun ToastView(app: AppState, toast: AppState.Toast, modifier: Modifier) 
     }
 }
 
-/** A page that comes in a later phase of the plan. */
-@Composable
-private fun LaterPage(tab: Tab) = Column(Modifier.fillMaxWidth()) {
-    Bar(tab.label) {}
-    BasicText("Not in this preview yet.", Modifier.padding(horizontal = 18.dp), StashType.body.copy(color = LocalStashColors.current.secondary))
-}
-
 @Composable
 private fun TabBar(current: Tab, short: Boolean, onSelect: (Tab) -> Unit) {
     val colors = LocalStashColors.current
     Column {
         Spacer(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
-        Row(Modifier.fillMaxWidth().padding(6.dp).selectableGroup()) {
-            for (tab in Tab.entries) TabButton(tab, tab == current, short, Modifier.weight(1f)) { onSelect(tab) }
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(6.dp)) {
+            val gap = if (short) 46.dp else 6.dp
+            val size = fittingLabelSize(
+                Tab.Calendar.label, StashType.label.copy(fontWeight = FontWeight.Bold),
+                maxWidth / Tab.entries.size - gap, 6.sp,
+            )
+            Row(Modifier.fillMaxWidth().selectableGroup()) {
+                for (tab in Tab.entries) TabButton(tab, tab == current, short, size, Modifier.weight(1f)) { onSelect(tab) }
+            }
         }
     }
 }
 
 @Composable
-private fun TabButton(tab: Tab, selected: Boolean, short: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun TabButton(tab: Tab, selected: Boolean, short: Boolean, size: TextUnit, modifier: Modifier, onClick: () -> Unit) {
     val colors = LocalStashColors.current
     val touches = remember { MutableInteractionSource() }
     val pressed by touches.collectIsPressedAsState()
+    val target = if (selected) 1f else 0f
+    val progress = if (motionEnabled()) animateFloatAsState(target, tween(200), label = "Selected tab").value else target
     val icon = @Composable {
-        val fill = if (selected) colors.ink else if (pressed) colors.pressed else Color.Transparent
+        val fill = if (!selected && pressed) colors.pressed else colors.ink.copy(alpha = progress)
         Box(
             Modifier.size(width = if (short) 36.dp else 56.dp, height = 30.dp).clip(RoundedCornerShape(15.dp)).background(fill),
             contentAlignment = Alignment.Center,
         ) {
-            val tint = if (selected) colors.background else colors.secondary
+            val tint = lerp(colors.secondary, colors.background, progress)
             Image(painterResource(tab.icon), contentDescription = null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(tint))
         }
     }
     val label = @Composable {
-        val style = StashType.label.copy(color = if (selected) colors.ink else colors.secondary)
+        val style = StashType.label.copy(color = if (selected) colors.ink else colors.secondary, fontSize = size,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold)
         BasicText(tab.label, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     val button = modifier.heightIn(min = 48.dp)

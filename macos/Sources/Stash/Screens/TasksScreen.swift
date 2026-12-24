@@ -151,7 +151,7 @@ struct TaskPanel: View {
           .textFieldStyle(.plain).font(.system(size: 22, weight: .bold)).padding(.vertical, 16)
         row("Project") {
           Menu {
-            Button("Inbox") { app.library.updateTask(task.id) { $0.projectID = nil } }
+            Button("Inbox") { app.library.updateTask(task.id) { $0.projectID = nil; $0.notebookID = nil } }
             Divider()
             ForEach(app.library.projects) { project in
               Button(project.name) { app.library.updateTask(task.id) { $0.projectID = project.id } }

@@ -49,7 +49,7 @@ data class RemindedTask(
  * `src/projects/reminders.ts`, with the same IDs.
  */
 class Reminders(private val tasks: List<RemindedTask>, private val defaults: ReminderDefaults = ReminderDefaults()) {
-    data class Entry(val id: String, val title: String, val body: String, val at: Instant)
+    data class Entry(val id: String, val title: String, val body: String, val at: Instant, val taskId: String, val moment: Instant)
     data class Recent(val id: String, val taskId: String, val title: String, val at: Instant, val label: String)
     data class Snooze(val id: String, val taskId: String, val moment: Instant, val until: Instant) {
         companion object {
@@ -80,7 +80,7 @@ class Reminders(private val tasks: List<RemindedTask>, private val defaults: Rem
     /** The soonest future reminders. The rest are scheduled later, as these go off. */
     fun entries(now: Instant, limit: Int = MAX_WAITING): List<Entry> =
         tasks.flatMap(::planned).filter { it.at > now }.sortedBy { it.at }.take(maxOf(0, limit))
-            .map { Entry(it.id, it.task.title, body(it.minutes, it.moment.kind), it.at) }
+            .map { Entry(it.id, it.task.title, body(it.minutes, it.moment.kind), it.at, it.task.id, it.moment.at) }
 
     /** Waiting reminders whose time has passed without delivery, for a task that has since changed. */
     fun outdated(ids: List<String>, now: Instant): List<String> {

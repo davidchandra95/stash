@@ -263,7 +263,7 @@ public final class Library {
       defer { reportAll() }
       projects.insert(project, at: min(index, projects.count))
       if withTasks { return tasks += own }
-      for index in tasks.indices where ids.contains(tasks[index].id) && tasks[index].projectID == nil { tasks[index].projectID = id }
+      for index in tasks.indices where ids.contains(tasks[index].id) && tasks[index].projectID == nil && tasks[index].notebookID == nil { tasks[index].projectID = id }
     }
   }
   public func summaries(today: Day = .today) -> [ProjectSummary] {

@@ -6,7 +6,6 @@ import android.text.Layout
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.LeadingMarginSpan
-import android.text.style.LineBackgroundSpan
 import android.text.style.LineHeightSpan
 import android.text.style.MetricAffectingSpan
 import android.text.style.ReplacementSpan
@@ -17,9 +16,8 @@ interface NoteSpan
 
 /** The size, margins, marker and background of a block. */
 data class BlockSpan(val style: BlockStyle, private val look: NoteLook) :
-    MetricAffectingSpan(), NoteSpan, LeadingMarginSpan, LineHeightSpan.WithDensity, LineBackgroundSpan {
+    MetricAffectingSpan(), NoteSpan, LeadingMarginSpan, LineHeightSpan.WithDensity {
     val before get() = (style.before * density).toInt()
-    val after get() = (style.after * density).toInt()
     private val density get() = look.density
     private val textScale get() = look.textScale
 
@@ -32,7 +30,20 @@ data class BlockSpan(val style: BlockStyle, private val look: NoteLook) :
         paint.color = if (style.done) look.secondary else look.ink
         paint.isStrikeThruText = style.done
     }
-    override fun getLeadingMargin(first: Boolean) = (style.indent * density).toInt()
+    private val margin = run {
+        val number = (style.marker as? Marker.Heading)?.number
+        val label = if (number != null) "$number." else (style.marker as? Marker.Label)?.text
+        val base = style.indent * density
+        if (label == null) base.toInt() else {
+            val paint = Paint().apply {
+                textSize = this@BlockSpan.style.size * textScale
+                typeface = look.font(if (number != null) 700 else 400, false, false)
+            }
+            val space = paint.measureText(label) + 9 * density
+            (if (number != null) base + space else base + maxOf(0f, space - 28 * density)).toInt()
+        }
+    }
+    override fun getLeadingMargin(first: Boolean) = margin
 
     override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanTop: Int, top: Int, metrics: Paint.FontMetricsInt, paint: TextPaint) =
         chooseHeight(text, start, end, spanTop, top, metrics)
@@ -40,26 +51,14 @@ data class BlockSpan(val style: BlockStyle, private val look: NoteLook) :
         text as Spanned
         // Android also asks an empty last block about the line above it.
         if (start < end && text.getSpanStart(this) >= end) return
-        val height = (style.lineHeight * textScale).toInt()
+        val height = (style.lineHeight(look.lineSpacing) * textScale).toInt()
         val extra = height - (metrics.descent - metrics.ascent)
-        if (extra > 0) {
-            metrics.ascent -= extra / 2
-            metrics.descent += extra - extra / 2
-        }
+        // The drag handle sits on the line bottom. Put leading above the letters, keeping the
+        // natural descent for text, emoji and inline objects. Only the first line has no predecessor.
+        if (extra > 0) metrics.ascent -= if (start == 0) extra / 2 else extra
         if (start <= text.getSpanStart(this)) metrics.ascent -= before
-        if (end >= text.getSpanEnd(this)) metrics.descent += after
         metrics.top = metrics.ascent
         metrics.bottom = metrics.descent
-    }
-
-    override fun drawBackground(
-        canvas: Canvas, paint: Paint, left: Int, right: Int, top: Int, baseline: Int, bottom: Int, text: CharSequence, start: Int, end: Int, line: Int,
-    ) {
-        val panel = style.panel ?: return
-        val color = paint.color
-        paint.color = look.fill
-        canvas.drawRect(left + panel * density, top.toFloat(), right.toFloat(), bottom.toFloat(), paint)
-        paint.color = color
     }
 
     override fun drawLeadingMargin(
@@ -68,29 +67,34 @@ data class BlockSpan(val style: BlockStyle, private val look: NoteLook) :
     ) {
         val marker = style.marker ?: return
         val isFirst = first && start == (text as Spanned).getSpanStart(this)
-        if (!isFirst && marker != Marker.Quote) return
+        if (!isFirst) return
         val color = paint.color
         val old = paint.style
         paint.style = Paint.Style.FILL
         paint.color = look.ink
-        val right = x + style.indent * density
+        val oldSize = paint.textSize
+        val oldWidth = paint.strokeWidth
+        val oldFace = paint.typeface
+        val right = x + margin.toFloat()
         // The middle of small letters.
         val middle = baseline - style.size * textScale * 0.27f
         when (marker) {
             is Marker.Bullet -> {
+                paint.color = look.secondary
                 paint.style = if (marker.depth % 2 == 0) Paint.Style.FILL else Paint.Style.STROKE
                 canvas.drawCircle(right - 15 * density, middle, 2.8f * density, paint)
             }
             is Marker.Label -> {
+                paint.color = look.secondary
                 paint.textSize = style.size * textScale
                 canvas.drawText(marker.text, right - 8 * density - paint.measureText(marker.text), baseline.toFloat(), paint)
             }
             is Marker.Task -> {
-                val center = right - 16 * density
+                val center = right - 22 * density
                 paint.color = if (marker.done) look.checked else look.secondary
                 paint.style = if (marker.done) Paint.Style.FILL else Paint.Style.STROKE
-                paint.strokeWidth = 1.6f * density
-                canvas.drawCircle(center, middle, 9 * density, paint)
+                paint.strokeWidth = 2 * density
+                canvas.drawCircle(center, middle, (if (marker.done) 11 else 10) * density, paint)
                 if (marker.done) {
                     paint.color = look.check
                     paint.strokeWidth = 2 * density
@@ -99,12 +103,38 @@ data class BlockSpan(val style: BlockStyle, private val look: NoteLook) :
                 }
             }
             Marker.Quote -> {
-                val lineEnd = layout.getLineEnd(layout.getLineForOffset(start))
-                val space = if (lineEnd >= (text as Spanned).getSpanEnd(this)) after else 0
-                canvas.drawRect(right - 16 * density, top.toFloat(), right - 13 * density, (bottom - space).toFloat(), paint)
+                paint.typeface = look.font(600, false, false)
+                paint.textSize = minOf(style.size * textScale * 2.1f, 52 * density)
+                canvas.drawText("“", right - 30 * density, baseline + 0.31f * paint.textSize, paint)
             }
-            is Marker.Section -> canvas.drawText(if (marker.open) "▾" else "▸", right - 22 * density, baseline.toFloat(), paint)
+            is Marker.Heading, is Marker.Section -> {
+                val heading = marker as? Marker.Heading
+                if (heading == null || heading.canFold) {
+                    val cx = if (heading == null) right - 16 * density else x + 14 * density
+                    val d = 4.5f * density
+                    paint.color = look.secondary
+                    paint.strokeWidth = 2 * density
+                    val closed = heading?.folded ?: !(marker as Marker.Section).open
+                    if (closed) {
+                        canvas.drawLine(cx - d / 2, middle - d, cx + d / 2, middle, paint)
+                        canvas.drawLine(cx + d / 2, middle, cx - d / 2, middle + d, paint)
+                    } else {
+                        canvas.drawLine(cx - d, middle - d / 2, cx, middle + d / 2, paint)
+                        canvas.drawLine(cx, middle + d / 2, cx + d, middle - d / 2, paint)
+                    }
+                }
+                if (heading?.number != null) {
+                    val label = "${heading.number}."
+                    paint.color = look.accent
+                    paint.textSize = style.size * textScale
+                    paint.typeface = look.font(700, false, false)
+                    canvas.drawText(label, right - 8 * density - paint.measureText(label), baseline.toFloat(), paint)
+                }
+            }
         }
+        paint.textSize = oldSize
+        paint.strokeWidth = oldWidth
+        paint.typeface = oldFace
         paint.color = color
         paint.style = old
     }
@@ -125,17 +155,24 @@ data class MarkSpan(val marks: List<Mark>, private val look: NoteLook) : MetricA
         updateMeasureState(paint)
         if (has("strike")) paint.isStrikeThruText = true
         if (has("underline") || has("link")) paint.isUnderlineText = true
-        if (has("link") || has("bodyTag")) paint.color = look.accent
-        for (mark in marks) if (mark.type.name == "textStyle") color(mark, "color")?.let { paint.color = it }
+        foreground?.let { paint.color = it }
     }
-    /** [NoteEditText] draws this. Android would also fill the space around the paragraph. */
-    val background: Int? = marks.fold(if (has("code")) look.fill else null) { shown, mark ->
+
+    private val savedInk = marks.lastOrNull { it.type.name == "textStyle" }?.let { color(it, "color") }
+    private val savedFill: Int? = marks.fold(if (has("code")) look.fill else null) { shown, mark ->
         when (mark.type.name) {
             "highlight" -> color(mark, "color") ?: look.highlight
             "textStyle" -> color(mark, "backgroundColor") ?: shown
             else -> shown
         }
     }
+    // Resolve once per span. A color chosen on another device may be unreadable in this theme.
+    private val foreground = savedInk?.let { if (savedFill == null) readableTint(it, look.page) else it }
+        ?: look.accent.takeIf { has("link") || has("bodyTag") }
+
+    /** [NoteEditText] draws this. Android would also fill the space around the paragraph. */
+    val background = savedFill?.let { readableTint(it, foreground ?: look.ink) }
+
     private fun color(mark: Mark, key: String): Int? = (mark.attrs[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
         ?.takeIf { it.length == 7 && it[0] == '#' }?.drop(1)?.toIntOrNull(16)?.let { it or (0xFF shl 24) }
 }

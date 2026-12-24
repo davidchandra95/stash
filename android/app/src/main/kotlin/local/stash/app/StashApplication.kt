@@ -34,15 +34,30 @@ class StashApplication : Application() {
             _opening.value = try {
                 withContext(Dispatchers.IO) { initTls(this@StashApplication) }
                 // Where the current app keeps it, for when this one takes its place.
-                Opening.Ready(AppState(Storage.open(dataDir, SyncTokens(this@StashApplication), scope), scope, getSharedPreferences("view", MODE_PRIVATE)))
+                val storage = Storage.open(dataDir, SyncTokens(this@StashApplication), scope)
+                val app = AppState(storage, scope, getSharedPreferences("view", MODE_PRIVATE), this@StashApplication)
+                app.restoreNote()
+                Opening.Ready(app)
             } catch (error: Exception) {
                 Opening.Failed(error.message ?: error.toString())
             }
+            syncWhileInUse()
         }
+    }
+    /** Whether the app is on the screen. Only then it syncs by itself. */
+    var isInUse = false
+        set(value) {
+            field = value
+            syncWhileInUse()
+        }
+    private fun syncWhileInUse() {
+        val storage = (opening.value as? Opening.Ready)?.app?.storage ?: return
+        if (isInUse) storage.startAutomaticSync() else storage.stopAutomaticSync()
     }
     /** Android can end the app at any time once it is out of sight. */
     fun save() {
-        val storage = (opening.value as? Opening.Ready)?.app?.storage ?: return
-        scope.launch { storage.save() }
+        val app = (opening.value as? Opening.Ready)?.app ?: return
+        app.rememberNote()
+        scope.launch { app.storage.save() }
     }
 }

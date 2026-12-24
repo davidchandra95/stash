@@ -17,11 +17,13 @@ class ReplayTest {
     @Test fun matchesTheCurrentEditor() = replay("edits.json", "STASH_FIXTURE")
     @Test fun matchesTypedShortcuts() = replay("typing.json", "STASH_TYPING_FIXTURE")
     @Test fun matchesTableEdits() = replay("tables.json", "STASH_TABLES_FIXTURE")
+    /** Skip desktop tag confirmations here. BodyTagTest checks tagging with the phone keyboard. */
+    @Test fun matchesAutomaticLinks() = replay("words.json", "STASH_WORDS_FIXTURE") { "bodyTag" !in "$it" }
 
     private class Failure(var count: Int, var example: String)
 
-    private fun replay(file: String, override: String) {
-        val cases = System.getenv(override)?.let { Json.parseToJsonElement(File(it).readText()).array!! } ?: fixture(file)
+    private fun replay(file: String, override: String, isWanted: (JsonElement) -> Boolean = { true }) {
+        val cases = (System.getenv(override)?.let { Json.parseToJsonElement(File(it).readText()).array!! } ?: fixture(file)).filter(isWanted)
         var edits = 0
         val failures = HashMap<String, Failure>()
         for ((index, item) in cases.withIndex()) {

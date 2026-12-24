@@ -8,6 +8,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NoteTest {
+    @Test fun markdownPreferenceKeepsLiteralInputAndCanBeEnabledAgain() {
+        val editor = NoteEditor(Schema.notes.emptyDocument)
+        editor.markdownShortcuts = false
+        editor.type("#", 1, 1)
+        editor.type(" ", 2, 2)
+        assertEquals("# ", editor.state.doc.textContent)
+        assertEquals("paragraph", editor.state.doc.child(0).type.name)
+        editor.markdownShortcuts = true
+        editor.type(" ", 2, 3)
+        assertEquals("heading", editor.state.doc.child(0).type.name)
+    }
+
+    @Test fun duplicatedDrawingsHaveIndependentIds() {
+        val doc = note("""{"type":"drawing","attrs":{"id":"old","data":"sample"}}""")
+        val copy = doc.duplicated()
+        assertEquals("old", doc.child(0).attrs["id"].string)
+        assertTrue(copy.child(0).attrs["id"].string !in listOf(null, "old"))
+        assertEquals("sample", copy.child(0).attrs["data"].string)
+    }
+
     @Test fun keepsEveryNote() {
         val docs = listOf("edits.json", "typing.json", "tables.json").flatMap { fixture(it) }.map { it["doc"]!! }
         assertTrue(docs.size > 400)

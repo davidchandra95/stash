@@ -2,11 +2,19 @@ package local.stash.editortest
 
 import local.stash.editor.*
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Rect
+import android.util.Base64
+import android.view.PixelCopy
+import java.io.ByteArrayOutputStream
 import android.os.Debug
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.view.FrameMetrics
+import android.view.View.MeasureSpec
 import android.view.Window
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -39,9 +47,81 @@ class Checks(private val activity: MainActivity, private val intent: Intent) {
 
     fun run(mode: String) = when (mode) {
         "fixtures" -> fixtures()
+        "spreadsheet" -> spreadsheet()
+        "richpaste" -> richPaste()
         "random" -> random()
         "typing" -> typing()
+        "picture" -> picture()
+        "caret" -> caret()
         else -> log("unknown mode $mode")
+    }
+
+    /** Android places the drag handle at the bottom of the line. Check both the line metrics and
+     * the pixels of the real cursor drawable, including an empty final line and wrapping. */
+    private fun caret() {
+        val doc = Node.read(parse("""
+            {"type":"doc","content":[
+                {"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"This is H2"}]},
+                {"type":"paragraph","content":[{"type":"text","text":"This paragraph wraps at the edge of the screen."}]},
+                {"type":"paragraph","content":[{"type":"text","text":"Hh"}]},
+                {"type":"paragraph"}
+            ]}
+        """))
+        var checked = 0
+        for ((body, spacing) in listOf(15f to 1.45f, 17f to 1.6f, 19f to 1.8f)) {
+            val look = NoteLook(activity, bodySize = body, lineSpacing = spacing)
+            val note = NoteView(activity, NoteEditor(doc), look)
+            val width = (192 * look.density).toInt()
+            note.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.UNSPECIFIED)
+            note.layout(0, 0, width, note.measuredHeight)
+            val field = note.text
+            val layout = field.layout
+            val cursor = checkNotNull(field.textCursorDrawable)
+            val pixels = Bitmap.createBitmap(cursor.intrinsicWidth, layout.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(pixels)
+            for (line in 0 until layout.lineCount) {
+                val top = layout.getLineTop(line)
+                val bottom = layout.getLineBottom(line)
+                val block = field.projection.indexAtText(layout.getLineStart(line))
+                val size = field.projection.blocks[block].style.size * look.textScale
+                cursor.setBounds(0, top, pixels.width, bottom)
+                cursor.draw(canvas)
+                val height = (top until bottom).count { pixels.getPixel(0, it) == look.accent }
+                val descent = bottom - layout.getLineBaseline(line)
+                if (pixels.getPixel(0, bottom - 1) != look.accent || height.toFloat() !in size..(size * 1.2f) || descent > size * .4f) {
+                    return log("DONE caret: FAILED body=$body line=$line height=$height size=$size descent=$descent")
+                }
+                checked++
+            }
+        }
+        log("DONE caret: passed $checked lines")
+    }
+
+    /** Read the actual window. Drawing the view into a bitmap would bypass Android's cached text. */
+    private fun picture() {
+        val image = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+        image.eraseColor(Color.MAGENTA)
+        val bytes = ByteArrayOutputStream()
+        image.compress(Bitmap.CompressFormat.PNG, 100, bytes)
+        val src = "data:image/png;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+        val editor = NoteEditor(sample(0))
+        editor.perform { insertImages(listOf(NoteImage(src, "Square"))) }
+        activity.open("a", editor.state.doc)
+        whenReady {
+            handler.postDelayed({
+                val view = activity.noteView!!.text
+                val location = IntArray(2)
+                view.getLocationInWindow(location)
+                val x = location[0] + (48 * view.resources.displayMetrics.density).toInt()
+                val y = location[1] + view.layout.getLineBaseline(0) - (48 * view.resources.displayMetrics.density).toInt()
+                val pixel = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                PixelCopy.request(activity.window, Rect(x, y, x + 1, y + 1), pixel, { result ->
+                    val color = pixel.getPixel(0, 0)
+                    if (result == PixelCopy.SUCCESS && color == Color.MAGENTA) log("DONE picture: passed")
+                    else log("DONE picture: FAILED copy=$result color=${Integer.toHexString(color)}")
+                }, handler)
+            }, 1500)
+        }
     }
 
     /** One open note, whichever view shows it. */
@@ -83,6 +163,69 @@ class Checks(private val activity: MainActivity, private val intent: Intent) {
         }
     }
 
+    /** Use only on an isolated emulator. Exercises Android's actual clipboard and cell editors. */
+    private fun richPaste() {
+        activity.open("a", Schema.notes.emptyDocument)
+        whenReady {
+            val target = Target()
+            target.focus()
+            val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
+            try {
+                val html = """<p><b>Mint</b> <a href="https://example.org">guide</a></p><table><tr><th>Seeds</th><td>12</td></tr></table>"""
+                clipboard.setPrimaryClip(android.content.ClipData.newHtmlText("Garden", "Mint guide", html))
+                target.home!!.onTextContextMenuItem(android.R.id.paste)
+                val doc = target.editor.state.doc
+                check(doc.child(0).child(0).marks.first().type.name == "bold")
+                check(doc.child(0).child(2).marks.first().type.name == "link")
+                check(doc.child(1).child(0).child(1).textContent == "12")
+                check(target.problem() == null)
+                target.undo()
+                target.home!!.onTextContextMenuItem(android.R.id.pasteAsPlainText)
+                check(target.editor.state.doc.textContent == "Mint guide")
+                check(target.editor.state.doc.child(0).child(0).marks.isEmpty())
+                check(target.problem() == null)
+                log("DONE richpaste: passed")
+            } catch (error: Throwable) {
+                log("DONE richpaste: FAILED " + error.stackTraceToString().take(1200))
+            }
+        }
+    }
+
+    private fun spreadsheet() {
+        activity.open("a", Schema.notes.emptyDocument)
+        whenReady {
+            val target = Target()
+            target.focus()
+            val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
+            fun requireView() {
+                val problem = target.problem()
+                check(problem == null) { problem.orEmpty() }
+            }
+            try {
+                target.command { insertTable(1, 1, false) }
+                val before = target.editor.state.doc
+                val text = "Mint\t12\nLily\t18"
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Plants", text))
+                target.home!!.onTextContextMenuItem(android.R.id.paste)
+                requireView()
+                val pasted = target.editor.state.doc
+                check(pasted.child(0).child(1).child(1).textContent == "18")
+                check(target.editor.state.selection.selectedCells.size == 4)
+                target.home!!.onTextContextMenuItem(android.R.id.copy)
+                check(clipboard.primaryClip?.getItemAt(0)?.text.toString() == text)
+                target.undo()
+                requireView()
+                check(target.editor.state.doc == before)
+                target.home!!.onTextContextMenuItem(android.R.id.paste)
+                requireView()
+                check(target.editor.state.doc == pasted)
+                log("DONE spreadsheet: passed")
+            } catch (error: Throwable) {
+                log("DONE spreadsheet: FAILED " + error.stackTraceToString().take(1200))
+            }
+        }
+    }
+
     // The recorded edits of the current app
 
     private fun fixtures() {
@@ -99,7 +242,7 @@ class Checks(private val activity: MainActivity, private val intent: Intent) {
                 return log("DONE fixtures: $edits edits, $typed through the keyboard, ${failures.values.sumOf { it.size }} notes differ")
             }
             val (name, case) = cases[index]
-            if (only != null && only != name) return next2(index, ::next)
+            if (only != null && only != name && only != name.substringBefore(" ")) return next2(index, ::next)
             val doc = Node.read(case["doc"]!!)
             activity.open("a", doc)
             whenReady {

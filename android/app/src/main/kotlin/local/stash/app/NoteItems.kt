@@ -18,11 +18,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -31,6 +35,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import local.stash.document.linkToNote
 import local.stash.model.LibraryState
 import local.stash.model.Note
 import local.stash.model.NoteStatus
@@ -58,51 +63,62 @@ fun ago(time: Instant, now: Instant = Instant.now(), zone: ZoneId = ZoneId.syste
 /** Opens a note on tap, and what can be done with it when held. One in the trash only has actions. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NoteTarget(app: AppState, note: Note, modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
-    var hasMenu by remember { mutableStateOf(false) }
-    Box(
-        modifier.combinedClickable(
-            onLongClickLabel = "Note actions", onLongClick = { hasMenu = true },
-            onClick = { if (note.isTrashed) hasMenu = true else app.open(note.id) },
-        ),
-    ) {
+internal fun NoteTarget(app: AppState, note: Note, modifier: Modifier, drag: NoteDrag? = null, content: @Composable BoxScope.() -> Unit) {
+    val menu = rememberHoldMenu()
+    val target = modifier.then(menu.track)
+    Box(if (drag != null && !note.isTrashed && !note.isLinked) target.dragNote(drag, app, note, menu::show)
+        else target.combinedClickable(
+            onLongClickLabel = "Note actions", onLongClick = menu::show,
+            onClick = { if (note.isTrashed) menu.show() else app.open(note.id) },
+        )) {
         content()
-        if (hasMenu) NoteMenu(app, note.id) { hasMenu = false }
+        if (menu.visible) NoteMenu(app, note.id, at = menu.at, onDismiss = menu::close)
     }
 }
 
 @Composable
-fun NoteRow(app: AppState, state: LibraryState, note: Note) {
+internal fun NoteRow(app: AppState, state: LibraryState, note: Note, drag: NoteDrag? = null) {
+    NoteTarget(app, note, Modifier.fillMaxWidth(), drag) { NotePreview(state, note) }
+}
+
+@Composable
+internal fun NotePreview(state: LibraryState, note: Note, modifier: Modifier = Modifier) {
     val colors = LocalStashColors.current
     val notebook = state.notebook(note.notebookIds.firstOrNull())
-    NoteTarget(app, note, Modifier.fillMaxWidth()) {
-        Row(Modifier.heightIn(min = 68.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
-            Thumb(notebook?.tint, note.id, 44.dp)
+    val compact = LocalAppearance.current.value.compact
+    val large = LocalDensity.current.fontScale > 1.3f
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.heightIn(min = if (compact) 56.dp else 68.dp).padding(vertical = if (large) 8.dp else 4.dp),
+            Arrangement.spacedBy(if (compact) 10.dp else 13.dp), Alignment.CenterVertically) {
+            Thumb(notebook?.tint, note.id, if (compact) 38.dp else 44.dp, Modifier.noteCover(note.id))
             Column(Modifier.weight(1f)) {
-                BasicText(note.displayTitle, style = StashType.button.copy(color = colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(note.displayTitle, Modifier.noteTitle(note.id, 16), style = StashType.button.copy(color = colors.ink),
+                    maxLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis)
                 val preview = note.text.take(100)
                 if (preview.isNotEmpty()) {
                     BasicText(preview, style = StashType.small.copy(color = colors.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                if (large) Badge(notebook, Modifier.padding(top = 4.dp))
             }
-            Badge(notebook)
+            if (!large) Badge(notebook)
         }
-        Line(Modifier.align(Alignment.BottomCenter))
+        Line()
     }
 }
 
 @Composable
-fun NoteCard(app: AppState, state: LibraryState, note: Note) {
+internal fun NoteCard(app: AppState, state: LibraryState, note: Note, drag: NoteDrag? = null) {
     val notebook = state.notebook(note.notebookIds.firstOrNull())
-    NoteTarget(app, note, Modifier) {
+    val large = LocalDensity.current.fontScale > 1.35f
+    NoteTarget(app, note, Modifier, drag) {
         Column {
-            Box(Modifier.fillMaxWidth().aspectRatio(1 / 1.06f).clip(RoundedCornerShape(18.dp)).cover(notebook?.tint, note.id)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(if (large) 1.3f else 1 / 1.06f).noteCover(note.id).clip(RoundedCornerShape(18.dp)).cover(notebook?.tint, note.id)) {
                 BasicText(
-                    note.displayTitle, Modifier.padding(start = 15.dp, end = 15.dp, top = 14.dp, bottom = 44.dp),
-                    StashType.section.copy(color = notebook?.tint.shades.ink, letterSpacing = (-0.02).em), maxLines = 4, overflow = TextOverflow.Ellipsis,
+                    note.displayTitle, Modifier.padding(start = 15.dp, end = 15.dp, top = 14.dp, bottom = if (large) 56.dp else 44.dp).noteTitle(note.id, 19, notebook?.tint.shades.ink),
+                    StashType.section.copy(color = notebook?.tint.shades.ink, fontWeight = FontWeight(720), letterSpacing = (-0.02).em), maxLines = 4, overflow = TextOverflow.Ellipsis,
                 )
-                Badge(notebook, Modifier.align(Alignment.BottomStart).padding(11.dp), onCover = true)
-                Row(Modifier.align(Alignment.BottomEnd).padding(end = 11.dp, bottom = 13.dp), Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(11.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { Badge(notebook, onCover = true) }
                     if (note.isQuickAccess) Icon(R.drawable.ic_bookmark, 18.dp, Color.White)
                     if (note.isPinned) Icon(R.drawable.ic_pin, 18.dp, Color.White)
                 }
@@ -121,31 +137,58 @@ fun NoteCard(app: AppState, state: LibraryState, note: Note) {
 private enum class Part { MAIN, MOVE, STATUS }
 
 @Composable
-fun NoteMenu(app: AppState, id: String, onDismiss: () -> Unit) {
+fun NoteMenu(app: AppState, id: String, onFind: (() -> Unit)? = null, onContents: (() -> Unit)? = null,
+    at: IntOffset? = null, onDismiss: () -> Unit) {
     val note = app.library.state.note(id) ?: return
     var part by remember { mutableStateOf(Part.MAIN) }
+    val context = LocalContext.current
     fun act(action: () -> Unit) {
         onDismiss()
         action()
     }
-    Menu(onDismiss) {
+    Menu(onDismiss, width = 242.dp, at = at) {
         when {
-            note.isTrashed -> MenuItem("Restore", R.drawable.ic_undo_2) {
-                act { app.change(id, "Note restored") { it.copy(isTrashed = false) } }
+            note.isTrashed -> {
+                MenuItem("Restore", R.drawable.ic_undo_2) {
+                    act { app.change(id, "Note restored") { it.copy(isTrashed = false) } }
+                }
+                if (!note.isLinked) MenuItem("Delete permanently", R.drawable.ic_trash, isDanger = true) {
+                    act { app.deletePermanently(note) }
+                }
             }
             part == Part.MAIN -> {
-                MenuItem(if (note.isPinned) "Unpin" else "Pin", R.drawable.ic_pin) {
-                    act { app.change(id, if (note.isPinned) "Unpinned" else "Pinned") { it.copy(isPinned = !it.isPinned) } }
+                MenuTiles {
+                    MenuTile(R.drawable.ic_pin, if (note.isPinned) "Unpin" else "Pin") {
+                        act { app.change(id, if (note.isPinned) "Unpinned" else "Pinned") { it.copy(isPinned = !it.isPinned) } }
+                    }
+                    MenuTile(
+                        R.drawable.ic_bookmark, if (note.isQuickAccess) "Remove" else "Quick",
+                        if (note.isQuickAccess) "Remove from Quick Access" else "Add to Quick Access",
+                    ) {
+                        act {
+                            app.change(id, if (note.isQuickAccess) "Removed from Quick Access" else "Added to Quick Access") {
+                                it.copy(isQuickAccess = !it.isQuickAccess)
+                            }
+                        }
+                    }
+                    if (onFind != null) MenuTile(R.drawable.ic_search, "Find") { act(onFind) }
+                    else MenuTile(R.drawable.ic_notebook, "Move", "Move to notebook") { part = Part.MOVE }
+                    MenuTile(note.status.icon(), "Status") { part = Part.STATUS }
                 }
-                MenuItem(if (note.isQuickAccess) "Remove from Quick Access" else "Add to Quick Access", R.drawable.ic_bookmark) {
+                if (onContents != null) MenuItem("About this note", R.drawable.ic_info) { act(onContents) }
+                if (onContents != null) MenuItem("Text settings", R.drawable.ic_type) { act { app.settings = SettingsPage.WRITING } }
+                if (!note.isLinked) MenuItem("Duplicate", R.drawable.ic_copy) { act { app.duplicate(id) } }
+                MenuItem("Copy link", R.drawable.ic_link) {
                     act {
-                        app.change(id, if (note.isQuickAccess) "Removed from Quick Access" else "Added to Quick Access") {
-                            it.copy(isQuickAccess = !it.isQuickAccess)
+                        if (app.note?.takeIf { it.id == id && it.isNew }?.isBlank == true) {
+                            app.say("Write something in the note before copying its link.")
+                        } else {
+                            context.copyText("Link to a note", linkToNote(id))
+                            app.say("Link copied")
                         }
                     }
                 }
-                MenuItem("Move to notebook", R.drawable.ic_notebook) { part = Part.MOVE }
-                MenuItem("Status", note.status.icon()) { part = Part.STATUS }
+                MenuSeparator()
                 MenuItem("Move to Trash", R.drawable.ic_trash, isDanger = true) { act { app.trash(id) } }
             }
             part == Part.MOVE -> NotebookItems(app, note.notebookIds.firstOrNull()) { act { app.move(id, it) } }

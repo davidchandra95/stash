@@ -87,13 +87,14 @@ fun Notice(text: String, modifier: Modifier = Modifier, buttons: @Composable () 
 }
 
 @Composable
-fun NoticeButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+fun NoticeButton(label: String, enabled: Boolean = true, isPrimary: Boolean = false, onClick: () -> Unit) {
     val colors = LocalStashColors.current
+    val filled = isPrimary && enabled
     Box(
-        Modifier.clip(RoundedCornerShape(14.dp)).background(colors.pressed).clickable(enabled, role = Role.Button, onClick = onClick)
+        Modifier.clip(RoundedCornerShape(14.dp)).background(if (filled) colors.ink else colors.pressed).clickable(enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = 48.dp).padding(horizontal = 16.dp),
         Alignment.Center,
     ) {
-        BasicText(label, style = StashType.button.copy(color = if (enabled) colors.ink else colors.secondary))
+        BasicText(label, style = StashType.button.copy(color = if (filled) colors.background else if (enabled) colors.ink else colors.secondary))
     }
 }

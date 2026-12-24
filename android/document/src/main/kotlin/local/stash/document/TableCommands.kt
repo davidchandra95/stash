@@ -143,13 +143,29 @@ fun Transaction.addRow(after: Boolean): Boolean {
     return true
 }
 
-/** Adds a row below and puts the caret in its first cell. */
-internal fun Transaction.addRowAndEnter(): Boolean {
+/** Enters the first new cell. A merged cell may extend into the new row. */
+fun Transaction.addRowAndEnter(after: Boolean = true): Boolean {
     val selected = selectedTable ?: return false
-    if (!addRow(after = true)) return false
-    selection = Selection.near(doc.resolve(selected.start + selected.table.rowStart(selected.rect.bottom) + 1))
+    if (!addRow(after)) return false
+    val row = if (after) selected.rect.bottom else selected.rect.top
+    val next = reload(selected)
+    selection = Selection.near(doc, next.start + next.table.rowStart(row) + 1)
     return true
 }
+
+/** Enter the new column on the same row, including when the old cell spans columns. */
+fun Transaction.addColumnAndEnter(after: Boolean): Boolean {
+    val selected = selectedTable ?: return false
+    if (!addColumn(after)) return false
+    val column = if (after) selected.rect.right else selected.rect.left
+    val next = reload(selected)
+    selection = Selection.near(doc, next.start + next.map.cells[selected.rect.top * next.map.width + column])
+    return true
+}
+
+/** Keep at least one row and column. Only Remove table should remove the whole table. */
+val Transaction.canDeleteColumn: Boolean get() = selectedTable?.run { rect.width < map.width } == true
+val Transaction.canDeleteRow: Boolean get() = selectedTable?.run { rect.height < map.height } == true
 
 fun Transaction.deleteColumn(): Boolean {
     var selected = selectedTable ?: return false
@@ -217,6 +233,43 @@ private fun Transaction.keepCaretIn(selected: SelectedTable) {
 }
 
 // Cells
+
+/** Information for the table menu, computed only when it opens. */
+data class TableOptions(
+    val headerRow: Boolean, val headerColumn: Boolean, val headerCell: Boolean,
+    val color: String?, val width: Int?, val canRemoveRow: Boolean, val canRemoveColumn: Boolean,
+)
+
+fun Transaction.tableOptions(): TableOptions? {
+    val selected = selectedTable ?: return null
+    val cell = selected.cell(selected.rect.top * selected.map.width + selected.rect.left)
+    return TableOptions(
+        selected.isHeaderRow(0), selected.isHeaderColumn(0), cell.isHeaderCell,
+        (cell.attrs["backgroundColor"] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content,
+        cell.columnWidths?.firstOrNull()?.takeIf { it > 0 },
+        selected.rect.height < selected.map.height, selected.rect.width < selected.map.width,
+    )
+}
+
+fun Transaction.resizeColumn(width: Int): Boolean {
+    val selected = selectedTable ?: return false
+    return setColumnWidth(selected.start - 1, selected.rect.left, width)
+}
+
+/** A second tap sets the opposite corner. Never join cells belonging to different tables. */
+fun Transaction.selectCellsTo(position: Int? = null): Boolean {
+    val anchor = selection.anchorCell ?: selection.headPos.cellAround ?: return false
+    val target = position ?: anchor
+    if (doc.nodeAt(target)?.isCell != true || doc.resolve(anchor).tableStart != doc.resolve(target).tableStart) return false
+    selection = Selection.cells(doc, anchor, target)
+    return true
+}
+
+fun Transaction.finishCellSelection(): Boolean {
+    val head = selection.headCell ?: return false
+    selection = Selection.near(doc, head)
+    return true
+}
 
 val Transaction.canMergeCells: Boolean get() {
     val cells = selection.cells ?: return false
@@ -349,7 +402,7 @@ fun Transaction.setColumnWidth(table: Int, column: Int, width: Int): Boolean {
     val node = doc.nodeAt(table)
     if (node == null || !node.isTable) return false
     val map = TableMap(node)
-    if (column >= map.width) return false
+    if (column !in 0 until map.width || width < 0) return false
     for (pos in (0 until map.height).map { map.cells[it * map.width + column] }.distinct()) {
         val cell = node.nodeAt(pos)!!
         val widths = (cell.columnWidths ?: List(cell.colspan) { 0 }).toMutableList()
@@ -364,7 +417,7 @@ fun Transaction.setColumnWidth(table: Int, column: Int, width: Int): Boolean {
 // Moving
 
 /** Selects the text of the next or previous cell. */
-internal fun Transaction.moveToCell(direction: Int): Boolean {
+fun Transaction.moveToCell(direction: Int): Boolean {
     val cell = (if (isInTable) selectedCell else null) ?: return false
     val rows = cell.table.content.children
     val starts = rows.runningFold(cell.tableStart) { start, row -> start + row.nodeSize }

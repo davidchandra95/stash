@@ -15,12 +15,24 @@ data class TaskFilter(
     val priorities: List<Priority> = emptyList(),
     val dates: List<Date> = emptyList(),
     val status: Status = Status.OPEN,
+    /** Includes direct assignments and projects in the notebook or its descendants. */
+    val notebookId: String? = null,
 ) {
     enum class Date(val label: String) {
         OVERDUE("Overdue"), TODAY("Today"), TOMORROW("Tomorrow"), NEXT7("Next 7 days"), LATER("Later"), NONE("No date")
     }
     enum class Status(val label: String, internal val tasks: String) {
         OPEN("Open", "Open tasks"), DONE("Completed", "Completed tasks"), ALL("All", "Open and completed tasks")
+    }
+
+    fun matching(state: LibraryState, today: LocalDate): List<TaskItem> {
+        val notebooks = notebookId?.let(state::family)
+        val allowed = notebooks?.let { family ->
+            state.projects.filter { it.notebookId in family }.mapTo(hashSetOf()) { it.id }
+        }
+        return state.tasks.filter {
+            (notebooks == null || it.notebookId in notebooks || it.projectId in allowed.orEmpty()) && matches(it, today)
+        }.sortedWith(LibraryState.byTime)
     }
 
     fun copied(): TaskFilter = copy(id = newId(), name = "$name copy".take(MAX_NAME))
@@ -71,7 +83,8 @@ data class TaskFilter(
     /** What a task added from the filter's page starts with, so it usually lands on the page. */
     fun newTask(today: LocalDate): TaskDraft {
         val due = today.takeIf { Date.TODAY in dates || Date.NEXT7 in dates }
-        val draft = TaskDraft.new(today, due, projectId = projects.singleOrNull())
+        var draft = TaskDraft.new(today, due, projectId = projects.singleOrNull())
+        if (draft.projectId == null && notebookId != null) draft = draft.withNotebook(notebookId)
         return tags.firstOrNull()?.let { draft.withTag(it, true) } ?: draft
     }
 

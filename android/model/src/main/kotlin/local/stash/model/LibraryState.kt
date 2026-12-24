@@ -49,7 +49,13 @@ data class LibraryState(
 ) {
     // Notebooks
 
-    fun notebook(id: String?): Notebook? = notebooks.firstOrNull { it.id == id }
+    fun notebook(id: String?): Notebook? = if (id == null) null else notebooks.firstOrNull { it.id == id }
+    /** Linked folders belong to another device and cannot be task destinations. */
+    val taskNotebooks: List<NotebookRow> get() = notebooksInOrder.filterNot { it.notebook.isLinked }
+    fun taskDestinationNotebook(id: String?): Notebook? = notebook(id)?.takeUnless { it.isLinked }
+    fun taskNotebook(task: TaskItem): Notebook? = notebook(task.notebookId ?: project(task.projectId)?.notebookId)
+    fun taskDestination(task: TaskItem): String =
+        project(task.projectId)?.name ?: notebook(task.notebookId)?.name ?: "Inbox"
     fun children(id: String?): List<Notebook> = notebooks.filter { it.parentId == id }
 
     data class NotebookRow(val notebook: Notebook, val depth: Int)
@@ -66,7 +72,7 @@ data class LibraryState(
         return path.last()
     }
     /** The notebook and everything inside it. */
-    private fun family(id: String): Set<String> {
+    internal fun family(id: String): Set<String> {
         val found = linkedSetOf(id)
         val queue = ArrayDeque(found)
         while (queue.isNotEmpty()) children(queue.removeFirst()).filter { found.add(it.id) }.mapTo(queue) { it.id }
@@ -91,7 +97,7 @@ data class LibraryState(
                 is NoteScope.InNotebook -> !note.isTrashed && note.notebookIds.any { it in family }
             } && (!filter.isPinned || note.isPinned) &&
                 (!filter.hasOpenTasks || (note.progress != null && note.progress.done < note.progress.total)) &&
-                (filter.status == null || note.status == filter.status) && (filter.tag == null || filter.tag in note.tags)
+                (filter.status == null || (note.status ?: NoteStatus.ACTIVE) == filter.status) && (filter.tag == null || filter.tag in note.tags)
         }.sortedWith(
             when (sort) {
                 NoteSort.EDITED -> newest
@@ -103,7 +109,7 @@ data class LibraryState(
 
     // Projects
 
-    fun project(id: String?): Project? = projects.firstOrNull { it.id == id }
+    fun project(id: String?): Project? = if (id == null) null else projects.firstOrNull { it.id == id }
     fun summaries(today: LocalDate): List<ProjectSummary> {
         val own = tasks.groupBy { it.projectId }
         return projects.map { project ->
@@ -142,6 +148,9 @@ data class LibraryState(
             TaskList.COMPLETED -> section("Completed", tasks.filter { it.isDone }.sortedByDescending { it.completed })
         }
     }
+    /** All dated tasks, including completed ones, with all-day entries first on each day. */
+    fun calendarTasks(): List<TaskItem> = tasks.filter { it.due != null }.sortedWith(byTime)
+
     /** Open tasks to find a time for: without a date, or on a day up to today. */
     fun unplanned(today: LocalDate): List<TaskItem> = tasks.filter { task ->
         !task.isDone && task.time == null && task.due.let { it == null || it <= today }
@@ -190,7 +199,10 @@ data class LibraryState(
         }
         return Results(
             found.sortedByDescending { has(it.searchTitle) }.take(limit),
-            tasks.filter { has(it.title.folded(), project(it.projectId)?.name.orEmpty().folded(), it.tags.asTags()) }
+            tasks.filter {
+                has(it.title.folded(), project(it.projectId)?.name.orEmpty().folded(),
+                    taskNotebook(it)?.name.orEmpty().folded(), it.tags.asTags())
+            }
                 .sortedWith(compareBy<TaskItem> { it.isDone }.then(byTime)).take(limit),
             projects.filter { has(it.name.folded()) }.take(limit),
             habits.filter { has(it.name.folded()) }.take(limit),

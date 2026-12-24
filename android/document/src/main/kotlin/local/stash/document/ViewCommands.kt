@@ -26,10 +26,10 @@ fun Transaction.insertPlainText(text: String): Boolean {
         insertText(text.replace("\r\n", "\n").replace("\r", "\n"))
         return true
     }
-    val lines = text.split(*LINE_ENDS.toCharArray()).filter { it.isNotEmpty() }
+    val lines = text.replace("\r\n", "\n").split(*LINE_ENDS.toCharArray())
     for ((index, line) in lines.withIndex()) {
         if (index > 0 && !(splitListItem() || splitBlock())) return true
-        insertText(line)
+        if (line.isNotEmpty()) insertText(line)
     }
     return true
 }
@@ -47,6 +47,13 @@ fun Transaction.paste(slice: Slice): Boolean {
     replaceRange(range.from, range.to, slice)
     selectInsertionEnd(count, if (last?.isInline ?: parent?.isTextblock ?: false) -1 else 1)
     return true
+}
+
+/** Empty spreadsheet fields matter. A final line ending terminates the last row. */
+fun Transaction.pasteSpreadsheet(text: String, tabular: Boolean = false): Boolean {
+    if ((!isInTable && !tabular) || isInCode || '\t' !in text) return false
+    val lines = text.replace("\r\n", "\n").replace('\r', '\n').removeSuffix("\n").split('\n')
+    return pasteRows(lines.map { it.split('\t') })
 }
 
 /** Pastes rows of text, such as cells from a spreadsheet. Outside a table they become a new one. */

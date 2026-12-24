@@ -14,6 +14,16 @@ class LibraryTest {
     private val tomorrow = today.plusDays(1)
     private fun List<TaskItem>.ids() = joinToString(" ") { it.id }
 
+    @Test fun activeIncludesNotesWithNoStoredStatus() {
+        val library = Library()
+        val plain = library.addNote("Plain", null, now)
+        val active = library.addNote("Active", null, now, NoteStatus.ACTIVE)
+        val hold = library.addNote("Hold", null, now, NoteStatus.ON_HOLD)
+        fun byStatus(status: NoteStatus) = library.state.notes(NoteScope.All, NoteFilter(status = status)).toSet()
+        assertEquals(setOf(plain, active), byStatus(NoteStatus.ACTIVE))
+        assertEquals(setOf(hold), byStatus(NoteStatus.ON_HOLD))
+    }
+
     @Test fun opensTheSample() {
         val library = sample()
         assertEquals("A garden journal", library.recentNotes.first().title)

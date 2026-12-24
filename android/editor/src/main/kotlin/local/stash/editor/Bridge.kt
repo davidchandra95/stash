@@ -24,6 +24,8 @@ fun now() = System.nanoTime() / 1_000_000
 fun NoteEditor.apply(edit: NativeEdit, shown: Projection, base: Int, time: Long) {
     val from = base + shown.doc(edit.from)
     val to = base + shown.doc(edit.to)
+    // A keyboard can replace a range without first selecting it. Show hidden text before editing across it.
+    if (!shown.preview && from < to && reveal(from, to)) return
     val selection = state.selection
     val selected = shown.range(selection, base)
     val isSelected = !selection.isEmpty && selected.from == edit.from && selected.to == edit.to

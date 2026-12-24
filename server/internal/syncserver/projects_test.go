@@ -52,6 +52,8 @@ func TestProjectRecordValidationPreventsPoison(t *testing.T) {
 		projectOp("p", "P", 0, map[string]any{"sort": nil}),
 		taskOp("t", long, 0, nil),
 		taskOp("t", "T", 0, map[string]any{"status": "later"}),
+		taskOp("t", "T", 0, map[string]any{"projectId": "p", "notebookId": "n"}),
+		taskOp("t", "T", 0, map[string]any{"notebookId": "bad id"}),
 		taskOp("t", "T", 0, map[string]any{"priority": 4}),
 		taskOp("t", "T", 0, map[string]any{"dueTime": "10:00"}),
 		taskOp("t", "T", 0, map[string]any{"dueDate": "2026-03-01", "dueTime": "24:00"}),

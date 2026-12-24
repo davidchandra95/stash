@@ -814,6 +814,56 @@ clicking the Dock icon or choosing Show Stash restores it.
 
 ## Android
 
+### Native Android preview
+
+The [phone prototype](documents/stash-2/phone.html) and the
+[native Android plan](documents/NATIVE_ANDROID_IMPLEMENTATION_PLAN.md) guide the app in
+`android/`. Use the native theme and type styles for the controls. Keep the writing surface
+in the native editor, with the reader's font, size and line spacing.
+
+- Keep Home, Notes, Tasks, Calendar and Habits in that order. Find Projects inside Tasks.
+  Project pages keep the tabs. Switching tabs keeps each tab's place. Tapping the current
+  tab again returns from a project or scrolls a list to the top. Hide the tabs for a note,
+  task, habit detail, search, settings or PDF reader. Let the keyboard cover and uncover
+  the tabs in place, with no second animation. Hide the tabs from accessibility while
+  covered and hide them for a floating keyboard too. Keep them above the narrow control
+  strip that can appear with a hardware keyboard.
+- Use wave covers for notebooks, a horizontal notebook strip and two columns of covers on
+  phones. List rows share a thumbnail, title, preview and notebook badge. At large text
+  sizes move the badge under the preview. Keep counts and Compact spacing optional.
+- Keep press feedback. Open long-press menus near the finger, above or below it where
+  there is room. For a button, keyboard or accessibility action, anchor the menu to the
+  control. Show frequent actions in a short row of tiles and wrap them when text needs
+  more space. Keep destructive actions separate.
+  With TalkBack, keep swipe focus inside the open menu and leave the keyboard
+  attached to the field being edited. Announce each action, date or task once.
+  Reserve the selected state for controls that have a selection.
+- Open notebook, project, filter and habit forms in bottom sheets with Name ready for
+  typing. Drag the header down to dismiss. A tap on the handle keeps the draft open.
+  Sheets and short messages rise 60 dp in 240 ms and 200 ms respectively. Respect both
+  the app and system animation settings. Keep Undo clear of the floating Add button.
+  Leave the page and Add button in place behind a sheet. Move the sheet with its
+  keyboard. Returning from the date picker keeps the field the user was editing.
+- Quick Add and Move offer Inbox, projects and notebooks in that order. Indent child
+  notebooks and show their parent in inline suggestions. A task uses its own notebook
+  badge or inherits one from its project. An undated task without a project stays
+  visible in Inbox even when assigned directly to a notebook.
+- In Month, a task below the selected week can be dragged to another day in that week.
+  Keep its time and offer Undo. Holding without dragging opens the task menu.
+- Put status, edit time, word count and tags under the note title. The formatting bar sits
+  above the keyboard with 44 dp controls and follows it as it opens and closes. In
+  short layouts, reduce the padding and move the header away with the keyboard. Paragraph
+  spacing belongs above the next line so the cursor ends where the Android drag handle
+  starts. Keep room for the handle when bringing the cursor into view. If opening
+  or closing the keyboard scrolls the text, show the handle at the new cursor
+  position when the motion ends. Keep selection handles and dragging available.
+- In the editor, **Link to a note** opens a sheet and waits for a choice before editing
+  the text. Keep inline suggestions for people who type `[[` themselves.
+- Keep PDF pages in a continuous vertical scroll with shared zoom and sideways movement.
+  The title opens page controls. The quote action stays within reach over the document.
+
+### Current Tauri app
+
 Android uses the same tokens, color roles, accent and color mode, at touch size.
 `src/mobile/index.css` loads the shared stylesheets (all but the sidebar and command palette),
 then `src/mobile/mobile.css`, `month.css` and `popup.css` for touch sizes and mobile layouts.

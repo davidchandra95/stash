@@ -342,7 +342,7 @@ impl Store {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(db_err)?;
-        if version > 23 {
+        if version > 24 {
             return Err(
                 "This library needs a newer version of Stash. Your files have not been changed."
                     .into(),
@@ -525,6 +525,11 @@ impl Store {
         if version < 23 {
             let tx = store.conn.transaction().map_err(db_err)?;
             tx.execute_batch(include_str!("note_search_schema.sql")).map_err(db_err)?;
+            tx.commit().map_err(db_err)?;
+        }
+        if version < 24 {
+            let tx = store.conn.transaction().map_err(db_err)?;
+            tx.execute_batch(include_str!("task_notebook_schema.sql")).map_err(db_err)?;
             tx.commit().map_err(db_err)?;
         }
         if version >= 23 {

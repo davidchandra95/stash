@@ -55,6 +55,7 @@ final class StorageTests {
       timed.steps = [.init(title: "Fill the can", isDone: true), .init(title: "Front bed")]
       library.add(timed)
       var dated = TaskItem(id: "dated", title: "Buy seeds")
+      dated.notebookID = sub.id
       dated.schedule = Schedule(day)
       library.add(dated)
       library.complete("dated")
@@ -80,6 +81,7 @@ final class StorageTests {
       #expect(timed.schedule.repeats == TaskRepeat(.week, every: 2, on: [1, 3]))
       #expect(timed.steps.map(\.isDone) == [true, false] && timed.tags == ["garden"])
       #expect(library.task("later")?.schedule == Schedule(day, repeats: TaskRepeat(.month, every: 3, afterCompletion: true)))
+      #expect(library.task("dated")?.notebookID == ids.sub)
       #expect(library.task("dated")?.isDone == true && library.task("dated")?.due == day)
       #expect(library.checkIn(ids.habit, day) == CheckIn(isDone: true, note: "By the river"))
       #expect(library.noteDays?.values.reduce(0, +) == 1)

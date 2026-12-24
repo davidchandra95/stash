@@ -8,6 +8,8 @@ kotlin {
 
 dependencies {
     api(libs.serialization.json)
+    implementation(libs.jsoup)
+    runtimeOnly(libs.re2j)
     testImplementation(libs.junit)
 }
 
@@ -21,4 +23,5 @@ tasks.test {
 // The note format has one copy, generated from the TipTap editor.
 tasks.processResources {
     from(fixtures.resolve("editor/schema.json")) { into("stash") }
+    from(rootDir.resolve("../macos/Sources/StashDocument/Resources/domains.txt")) { into("stash") }
 }

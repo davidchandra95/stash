@@ -27,6 +27,8 @@ pub struct Task {
     pub description: String,
     pub status: String,
     pub project_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notebook_id: Option<String>,
     pub priority: i64,
     pub start_date: Option<String>,
     pub due_date: Option<String>,
@@ -118,6 +120,8 @@ pub struct SaveTask {
     pub description: String,
     pub status: String,
     pub project_id: Option<String>,
+    #[serde(default)]
+    pub notebook_id: Option<String>,
     pub priority: i64,
     pub start_date: Option<String>,
     pub due_date: Option<String>,
@@ -147,7 +151,7 @@ pub struct ProjectChanges {
 }
 
 const PROJECT_COLUMNS: &str = "id,name,description,status,start_date,end_date,completed_at,notebook_id,color,sort,deleted_at,created,updated,revision";
-const TASK_COLUMNS: &str = "id,title,description,status,project_id,priority,start_date,due_date,completed_at,sort,deleted_at,created,updated,revision,due_time,schedule,due_linked,repeat,reminders,tags,checklist";
+const TASK_COLUMNS: &str = "id,title,description,status,project_id,priority,start_date,due_date,completed_at,sort,deleted_at,created,updated,revision,due_time,schedule,due_linked,repeat,reminders,tags,checklist,notebook_id";
 
 fn project_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
     Ok(Project {
@@ -174,6 +178,7 @@ fn task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
         description: r.get(2)?,
         status: r.get(3)?,
         project_id: r.get(4)?,
+        notebook_id: r.get(21)?,
         priority: r.get(5)?,
         start_date: r.get(6)?,
         due_date: r.get(7)?,
@@ -361,6 +366,12 @@ fn validate_task(t: &SaveTask) -> Result<()> {
     if t.project_id.as_deref().is_some_and(|id| !valid_record_id(id)) {
         return Err("Invalid project ID.".into());
     }
+    if t.notebook_id.as_deref().is_some_and(|id| !valid_record_id(id)) {
+        return Err("Invalid notebook ID.".into());
+    }
+    if t.project_id.is_some() && t.notebook_id.is_some() {
+        return Err("Choose either a project or a notebook for this task.".into());
+    }
     if !t.sort.is_finite() {
         return Err("Invalid task order.".into());
     }
@@ -405,11 +416,14 @@ pub(super) fn synced_project(conn: &Connection, id: &str) -> Result<Option<Value
     serde_json::to_value(project).map(Some).map_err(db_err)
 }
 pub(super) fn synced_task(conn: &Connection, id: &str) -> Result<Option<Value>> {
-    conn.query_row(&format!("SELECT {TASK_COLUMNS} FROM tasks WHERE id=?"), [id], task_row)
+    let task = conn.query_row(&format!("SELECT {TASK_COLUMNS} FROM tasks WHERE id=?"), [id], task_row)
         .optional()
-        .map_err(db_err)?
-        .map(|task| serde_json::to_value(task).map_err(db_err))
-        .transpose()
+        .map_err(db_err)?;
+    let Some(mut task) = task else { return Ok(None) };
+    if local_notebook(conn, task.notebook_id.as_deref())? {
+        task.notebook_id = None;
+    }
+    serde_json::to_value(task).map(Some).map_err(db_err)
 }
 fn local_notebook(conn: &Connection, id: Option<&str>) -> Result<bool> {
     let Some(id) = id else { return Ok(false) };
@@ -468,6 +482,7 @@ pub(super) fn apply_synced_task(conn: &Connection, id: &str, data: Value) -> Res
         description: t.description.clone(),
         status: t.status.clone(),
         project_id: t.project_id.clone(),
+        notebook_id: t.notebook_id.clone(),
         priority: t.priority,
         start_date: t.start_date.clone(),
         due_date: t.due_date.clone(),
@@ -485,14 +500,23 @@ pub(super) fn apply_synced_task(conn: &Connection, id: &str, data: Value) -> Res
     if t.id != id {
         return Err("Invalid synced task.".into());
     }
+    let mut notebook_id = t.notebook_id;
+    if t.project_id.is_none() && notebook_id.is_none() {
+        let local: Option<String> = conn
+            .query_row("SELECT notebook_id FROM tasks WHERE id=?", [id], |r| r.get(0))
+            .optional().map_err(db_err)?.flatten();
+        if local_notebook(conn, local.as_deref())? {
+            notebook_id = local;
+        }
+    }
     conn.execute(
-        "INSERT INTO tasks(id,title,description,status,project_id,priority,start_date,due_date,completed_at,sort,deleted_at,created,updated,revision,due_time,schedule,due_linked,repeat,reminders,tags,checklist)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?)
+        "INSERT INTO tasks(id,title,description,status,project_id,priority,start_date,due_date,completed_at,sort,deleted_at,created,updated,revision,due_time,schedule,due_linked,repeat,reminders,tags,checklist,notebook_id)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?)
          ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,status=excluded.status,
          project_id=excluded.project_id,priority=excluded.priority,start_date=excluded.start_date,due_date=excluded.due_date,
          completed_at=excluded.completed_at,sort=excluded.sort,deleted_at=excluded.deleted_at,created=excluded.created,
-         updated=excluded.updated,revision=tasks.revision+1,due_time=excluded.due_time,schedule=excluded.schedule,due_linked=excluded.due_linked,repeat=excluded.repeat,reminders=excluded.reminders,tags=excluded.tags,checklist=excluded.checklist",
-        params![t.id, t.title, t.description, t.status, t.project_id, t.priority, t.start_date, t.due_date, t.completed_at, t.sort, t.deleted_at, t.created, t.updated, t.due_time, t.schedule.as_ref().map(serde_json::to_string).transpose().map_err(db_err)?, t.due_linked, t.repeat.as_ref().map(serde_json::to_string).transpose().map_err(db_err)?, t.reminders.as_ref().map(serde_json::to_string).transpose().map_err(db_err)?, serde_json::to_string(&t.tags).map_err(db_err)?, serde_json::to_string(&t.checklist).map_err(db_err)?],
+         updated=excluded.updated,revision=tasks.revision+1,due_time=excluded.due_time,schedule=excluded.schedule,due_linked=excluded.due_linked,repeat=excluded.repeat,reminders=excluded.reminders,tags=excluded.tags,checklist=excluded.checklist,notebook_id=excluded.notebook_id",
+        params![t.id, t.title, t.description, t.status, t.project_id, t.priority, t.start_date, t.due_date, t.completed_at, t.sort, t.deleted_at, t.created, t.updated, t.due_time, t.schedule.as_ref().map(serde_json::to_string).transpose().map_err(db_err)?, t.due_linked, t.repeat.as_ref().map(serde_json::to_string).transpose().map_err(db_err)?, t.reminders.as_ref().map(serde_json::to_string).transpose().map_err(db_err)?, serde_json::to_string(&t.tags).map_err(db_err)?, serde_json::to_string(&t.checklist).map_err(db_err)?, notebook_id],
     )
     .map_err(db_err)?;
     Ok(())
@@ -620,10 +644,10 @@ impl Store {
                 .deleted
                 .then(|| current.as_ref().and_then(|c| c.4).unwrap_or(at));
             tx.execute(
-                "INSERT INTO tasks(id,title,description,status,project_id,priority,start_date,due_date,completed_at,sort,deleted_at,created,updated,revision,due_time,schedule,due_linked,repeat,reminders,tags,checklist)
-                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                "INSERT INTO tasks(id,title,description,status,project_id,priority,start_date,due_date,completed_at,sort,deleted_at,created,updated,revision,due_time,schedule,due_linked,repeat,reminders,tags,checklist,notebook_id)
+                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                  ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,status=excluded.status,
-                 project_id=excluded.project_id,priority=excluded.priority,start_date=excluded.start_date,due_date=excluded.due_date,due_time=excluded.due_time,schedule=excluded.schedule,due_linked=excluded.due_linked,repeat=excluded.repeat,reminders=excluded.reminders,tags=excluded.tags,checklist=excluded.checklist,
+                 project_id=excluded.project_id,priority=excluded.priority,start_date=excluded.start_date,due_date=excluded.due_date,due_time=excluded.due_time,schedule=excluded.schedule,due_linked=excluded.due_linked,repeat=excluded.repeat,reminders=excluded.reminders,tags=excluded.tags,checklist=excluded.checklist,notebook_id=excluded.notebook_id,
                  completed_at=excluded.completed_at,sort=excluded.sort,deleted_at=excluded.deleted_at,
                  updated=excluded.updated,revision=excluded.revision",
                 params![
@@ -647,7 +671,8 @@ impl Store {
                     t.repeat.as_ref().map(serde_json::to_string).transpose().map_err(db_err)?,
                     t.reminders.as_ref().map(serde_json::to_string).transpose().map_err(db_err)?,
                     serde_json::to_string(&t.tags).map_err(db_err)?,
-                    serde_json::to_string(&t.checklist).map_err(db_err)?
+                    serde_json::to_string(&t.checklist).map_err(db_err)?,
+                    t.notebook_id,
                 ],
             )
             .map_err(db_err)?;

@@ -18,6 +18,8 @@ import local.stash.model.Notebook
 import local.stash.model.Priority
 import local.stash.model.Project
 import local.stash.model.ProjectStatus
+import local.stash.model.RemindedTask
+import local.stash.model.ReminderMoment
 import local.stash.model.Schedule
 import local.stash.model.TaskItem
 import local.stash.model.TaskRepeat
@@ -32,7 +34,9 @@ private fun time(text: String?): LocalTime? = try { text?.let(LocalTime::parse) 
 private fun JsonObject?.color(tint: Tint): String = this["color"].string?.takeIf { Tint.of(it) == tint } ?: tint.hex
 private val JsonElement.tint: Tint get() = Tint.of(text("color"))
 
-internal fun notebook(record: JsonElement) = Notebook(record.id, record.text("name"), record.tint, record["parentId"].string)
+internal fun notebook(record: JsonElement) = Notebook(
+    record.id, record.text("name"), record.tint, record["parentId"].string, isLinked = record["rootId"].string != null,
+)
 internal fun Notebook.record(stored: JsonObject?): JsonObject =
     (stored ?: jsonOf("icon" to "notebook")).with("id" to id, "name" to name, "color" to stored.color(tint), "parentId" to parentId)
 
@@ -64,6 +68,23 @@ internal fun Project.record(stored: JsonObject?, sort: Double): JsonObject = (st
     "endDate" to end?.toString(), "notebookId" to notebookId, "color" to stored.color(tint), "deletedAt" to null,
 )
 
+private fun JsonElement?.reminders() = this["reminders"]?.list?.mapNotNull { it.long?.toInt() }
+/** A timed work schedule wins even if the editor is showing a separate deadline. */
+internal fun remindedTask(record: JsonElement, zone: ZoneId): RemindedTask? {
+    if (record.isDeleted || record["status"].string in listOf("done", "cancelled")) return null
+    val plan = record["schedule"]
+    val moment = if (plan != null && plan["kind"].string != "allDay") {
+        ReminderMoment(Instant.ofEpochMilli(plan["start"].long ?: return null), ReminderMoment.Kind.START)
+    } else {
+        val linked = record["dueLinked"].bool && plan != null
+        val due = if (linked) day(plan["end"].string)?.minusDays(1) else day(record["dueDate"].string)
+        val date = due ?: day(plan["start"].string) ?: return null
+        val clock = if (linked) null else record["dueTime"].string?.let { time(it) ?: return null }
+        ReminderMoment.due(date, clock, zone)
+    }
+    return RemindedTask(record.id, record.text("title"), true, moment, record.reminders())
+}
+
 private fun steps(record: JsonElement?) = record["checklist"].list.map { TaskItem.Step(it.id, it.text("title"), it["done"].bool) }
 /** Null for tasks that won't be done, which this app has no place for yet. */
 internal fun task(record: JsonElement, zone: ZoneId): TaskItem? {
@@ -75,14 +96,17 @@ internal fun task(record: JsonElement, zone: ZoneId): TaskItem? {
         record["tags"].strings, steps(record), isStarted = record["status"].string == "doing",
         completed = if (record["status"].string == "done") record["completedAt"].long?.let(Instant::ofEpochMilli) ?: created else null,
         created = created, sort = record["sort"].double,
+        reminders = record.reminders(), notebookId = record["notebookId"].string,
     )
 }
 internal fun TaskItem.record(stored: JsonObject?, zone: ZoneId): JsonObject {
     var record = (stored ?: jsonOf("dueLinked" to false, "sort" to 0.0, "created" to created.toEpochMilli())).with(
-        "id" to id, "title" to title, "description" to details, "projectId" to projectId, "priority" to priority.ordinal,
+        "id" to id, "title" to title, "description" to details, "projectId" to projectId,
+        "notebookId" to notebookId, "priority" to priority.ordinal,
         "status" to if (isDone) "done" else if (isStarted) "doing" else "todo", "deletedAt" to null,
     )
     if (sort != null && sort != record["sort"].double) record = record.with("sort" to sort)
+    if (reminders != stored.reminders()) record = record.with("reminders" to reminders)
     if (tags != stored["tags"].strings) record = record.with("tags" to tags)
     if (steps != steps(stored)) {
         record = record.with("checklist" to steps.map { jsonOf("id" to it.id, "title" to it.title, "done" to it.isDone) })
@@ -137,9 +161,9 @@ private fun JsonObject.scheduled(new: Schedule, old: Shown, zone: ZoneId): JsonO
     val day = new.day
     val time = new.time
     if (before.day == day && before.time == time && before.endTime == new.endTime) return record
-    if (!old.fits && before.day != null && day != null && time == null) {
+    if (!old.fits && before.day != null && day != null && before.time == time && before.endTime == new.endTime) {
         // Only the day was changed. What isn't shown moves along or stays.
-        if (!hasLinkedSchedule) return record.with("dueDate" to day.toString(), "dueTime" to null)
+        if (!hasLinkedSchedule) return record.with("dueDate" to day.toString())
         return record.with("schedule" to (this["schedule"] as JsonObject).moved(ChronoUnit.DAYS.between(before.day, day), zone))
     }
     val dated = record.with("schedule" to null, "dueLinked" to false, "dueDate" to day?.toString(), "dueTime" to time?.toString())

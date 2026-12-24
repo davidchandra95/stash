@@ -38,6 +38,10 @@ internal class SaveQueue<Key>(
         waiting[key] = job
         if (_status.value != Status.FAILED) start()
     }
+    /** Forgets what waits under a key. */
+    fun remove(key: Key) {
+        waiting.remove(key)
+    }
 
     /** Saves everything now, including what failed before. Returns why it stopped, or null once all is saved. */
     suspend fun flush(): Exception? {

@@ -172,6 +172,13 @@ class Node private constructor(
 
     val textContent: String get() = text ?: content.children.joinToString("") { it.textContent }
 
+    /** Drawings are edited by ID. A copy must not share that ID with the original. */
+    fun duplicated(): Node = when {
+        type.name == "drawing" -> Node(type, attrs + ("id" to JsonPrimitive(java.util.UUID.randomUUID().toString())), content, marks)
+        content.children.all { it.isText } -> this
+        else -> copy(Fragment(content.children.map { it.duplicated() }))
+    }
+
     internal fun copy(content: Fragment) = Node(type, attrs, content, marks)
     internal fun withText(text: String) = Node(type, text, marks)
     internal fun mark(marks: List<Mark>) = if (marks == this.marks) this else Node(type, attrs, content, marks, text)

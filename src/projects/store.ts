@@ -60,6 +60,7 @@ function saveRequest(changes: Changes) {
       description: t.description,
       status: t.status,
       projectId: t.projectId,
+      notebookId: t.projectId ? null : (t.notebookId ?? null),
       priority: t.priority,
       startDate: t.startDate,
       dueDate: t.dueDate,

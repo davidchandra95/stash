@@ -14,4 +14,5 @@ kotlin {
 
 dependencies {
     api(project(":document"))
+    testImplementation(libs.junit)
 }

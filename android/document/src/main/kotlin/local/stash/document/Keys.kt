@@ -39,7 +39,8 @@ private fun Transaction.enter(): Boolean {
 /** In a collapsible section, Enter on the title opens it and an empty last line leaves it. */
 private fun Transaction.enterInSection(): Boolean {
     val from = selection.start
-    if (!selection.isEmpty) return false
+    if (!selection.isEmpty && (!from.sameParent(selection.end) || from.parentOffset != 0 ||
+            selection.end.parentOffset != from.parent.content.size)) return false
     for (depth in from.depth - 1 downTo 1) {
         val name = from.node(depth).type.name
         if (name == "collapsibleBody") break
@@ -50,7 +51,7 @@ private fun Transaction.enterInSection(): Boolean {
         selection = Selection.near(doc.resolve(pos + section.child(0).nodeSize + 2))
         return true
     }
-    if (from.depth <= 2 || from.parent.type.name != "paragraph" || from.parent.content.size > 0) return false
+    if (!selection.isEmpty || from.depth <= 2 || from.parent.type.name != "paragraph" || from.parent.content.size > 0) return false
     val body = from.node(from.depth - 1)
     if (body.type.name != "collapsibleBody" || from.index(from.depth - 1) != body.childCount - 1) return false
     val first = steps.size

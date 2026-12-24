@@ -1,7 +1,9 @@
 package local.stash.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -16,6 +18,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -78,18 +81,37 @@ fun Thumb(tint: Tint?, seed: String, size: Dp, modifier: Modifier = Modifier) =
 @Composable
 fun Badge(notebook: Notebook?, modifier: Modifier = Modifier, onCover: Boolean = false) {
     if (notebook == null) return
-    val colors = notebook.tint.shades
+    ToneBadge(notebook.name, notebook.tint, modifier, onCover = onCover)
+}
+
+@Composable
+internal fun ToneBadge(label: String, tint: Tint?, modifier: Modifier = Modifier, icon: Int? = null,
+    onCover: Boolean = false, large: Boolean = false,
+) {
+    val colors = tint.shades
     val isDark = LocalStashColors.current.isDark && !onCover
     val fill = when {
         onCover -> Color(0xE8FFFFFF)
         isDark -> lerp(Color(0xFF141416), colors.dark, 0.52f)
         else -> lerp(Color.White, colors.light, 0.46f)
     }
-    Box(
-        modifier.widthIn(max = 130.dp).heightIn(min = 23.dp).clip(RoundedCornerShape(12.dp)).background(fill).padding(horizontal = 9.dp),
-        Alignment.Center,
+    val height = if (large) 32.dp else 23.dp
+    Row(
+        modifier.widthIn(max = if (large) 180.dp else 130.dp).heightIn(min = height)
+            .background(fill, RoundedCornerShape(height / 2)).padding(horizontal = if (large) 12.dp else 9.dp),
+        Arrangement.spacedBy(4.dp), Alignment.CenterVertically,
     ) {
         val ink = if (isDark) lerp(Color.White, colors.light, 0.45f) else colors.ink
-        BasicText(notebook.name, style = StashType.label.copy(color = ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (icon != null) Icon(icon, 14.dp, ink)
+        BasicText(label, style = StashType.label.copy(color = ink, fontWeight = FontWeight(650)), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+@Composable
+internal fun TagBadge(tag: String, ink: Color = LocalStashColors.current.secondary) {
+    val colors = LocalStashColors.current
+    BasicText(
+        "#$tag", Modifier.background(colors.pressed, RoundedCornerShape(9.dp)).padding(horizontal = 9.dp, vertical = 2.dp),
+        StashType.pill.copy(color = ink),
+    )
 }

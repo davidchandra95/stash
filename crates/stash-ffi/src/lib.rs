@@ -91,6 +91,29 @@ fn call(service: &Service, name: &str, input: &[u8]) -> Result<Value> {
             service.access(|s| s.delete_notebook(&input))?;
             Ok(Value::Bool(true))
         }
+        "list_pdfs" => reply(service.access(|s| s.list_pdfs())?),
+        "import_pdf" => {
+            let path: String = read(input)?;
+            reply(service.import_pdf(Path::new(&path))?)
+        }
+        "pdf_companion" => {
+            let Id { id } = read(input)?;
+            reply(service.access(|s| s.ensure_pdf_companion(&id))?)
+        }
+        "save_pdf_reading" => {
+            #[derive(Deserialize)]
+            struct Position {
+                id: String,
+                reading: stash_core::pdf::ReadingState,
+            }
+            let Position { id, reading } = read(input)?;
+            service.access(|s| s.save_pdf_reading(&id, &reading))?;
+            Ok(Value::Bool(true))
+        }
+        "task_mentions" => {
+            let Id { id } = read(input)?;
+            reply(service.access(|s| s.task_mentions(&id))?)
+        }
         "backlinks" => {
             let Id { id } = read(input)?;
             reply(service.access(|s| s.backlink_candidates(&id))?)

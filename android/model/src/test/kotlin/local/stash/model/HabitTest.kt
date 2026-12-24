@@ -57,6 +57,14 @@ class HabitTest {
         assertEquals("3 weeks", met.label(met.best))
         assertEquals(0, stats(twice, days, "2026-11-10").current)
     }
+    @Test fun logLimitPreservesCompleteUnicodeCharacters() {
+        val item = habit(from = "2026-11-01")
+        val library = Library(LibraryState(habits = listOf(item)))
+        val text = "a".repeat(Habit.MAX_NOTE - 1) + "🌱"
+        library.setCheckIn(item.id, item.start, item.start) { CheckIn(true, text + "more") }
+        assertEquals(text, library.state.checkIn(item.id, item.start).note)
+    }
+
     @Test fun keepsCheckIns() {
         val library = Library(LibraryState(habits = listOf(habit(from = "2026-11-01"))))
         val today = day("2026-11-05")

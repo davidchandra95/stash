@@ -19,7 +19,7 @@ data class TaskItem(
     val id: String = newId(),
     val title: String,
     val details: String = "",
-    /** Null is the Inbox. */
+    /** A project supplies its own notebook. */
     val projectId: String? = null,
     val priority: Priority = Priority.NONE,
     val schedule: Schedule = Schedule.of(),
@@ -32,7 +32,13 @@ data class TaskItem(
     val sort: Double? = null,
     /** Its place on its day once that day was put in order by hand. */
     val dayOrder: Int? = null,
+    /** Minutes before the scheduled time. Null inherits defaults, empty explicitly disables reminders. */
+    val reminders: List<Int>? = null,
+    /** Only for direct assignments. Both IDs are null for Inbox. */
+    val notebookId: String? = null,
 ) {
+    init { require(projectId == null || notebookId == null) }
+
     data class Step(val id: String = newId(), val title: String, val isDone: Boolean = false)
 
     val due: LocalDate? get() = schedule.day

@@ -9,8 +9,18 @@ adb="adb -s $1"
 $adb install -r app/build/outputs/apk/debug/app-debug.apk >/dev/null
 $adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
 trap '$adb uninstall $app.test >/dev/null' EXIT
-run() { $adb shell am instrument -w "$@" $app.test/local.stash.app.DeviceChecks | sed -n 's/^INSTRUMENTATION_RESULT: result=//p; /crashed/p'; }
+run() {
+  output=$($adb shell am instrument -w "$@" $app.test/local.stash.app.DeviceChecks)
+  # am instrument can exit successfully even when a check failed or the app crashed.
+  if ! printf '%s\n' "$output" | grep -q '^INSTRUMENTATION_RESULT: result=PASSED '; then
+    printf '%s\n' "$output" >&2
+    exit 1
+  fi
+  printf '%s\n' "$output" | sed -n 's/^INSTRUMENTATION_RESULT: result=//p'
+}
 
+run -e check noteScroll
+run -e check pdfText
 run -e check tokens
 run -e check tls
 for round in 1 2 3 4 5 6 7 8; do

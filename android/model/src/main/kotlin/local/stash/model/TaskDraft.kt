@@ -13,9 +13,11 @@ class TaskDraft private constructor(private val given: Given) {
 
     private data class Given(
         val today: LocalDate,
+        val smart: Boolean = true,
         val text: String = "",
         val details: String = "",
         val projectId: String? = null,
+        val notebookId: String? = null,
         /** Used when the text names no date or priority. */
         val defaultDue: LocalDate? = null,
         val defaultPriority: Priority = Priority.NONE,
@@ -31,6 +33,7 @@ class TaskDraft private constructor(private val given: Given) {
     val text: String get() = given.text
     val details: String get() = given.details
     val projectId: String? get() = given.projectId
+    val notebookId: String? get() = given.notebookId
     /** In the order they were typed. */
     val words: List<Word>
     val schedule: Schedule
@@ -38,7 +41,7 @@ class TaskDraft private constructor(private val given: Given) {
     val tags: List<String>
 
     init {
-        val text = given.text
+        val text = if (given.smart) given.text else ""
         val allTags = SmartInput.tags(text)
         fun SmartInput.Match<*>.isFree() = Dismissed(span, this.text) !in given.dismissed
         fun SmartInput.Match<*>.isOutsideTags() = allTags.none { it.span.from < span.to && span.from < it.span.to }
@@ -70,7 +73,8 @@ class TaskDraft private constructor(private val given: Given) {
     val whenLabel: String? get() = schedule.label(given.today)
 
     fun withDetails(details: String): TaskDraft = TaskDraft(given.copy(details = details))
-    fun withProject(projectId: String?): TaskDraft = TaskDraft(given.copy(projectId = projectId))
+    fun withProject(projectId: String?): TaskDraft = TaskDraft(given.copy(projectId = projectId, notebookId = null))
+    fun withNotebook(id: String?): TaskDraft = TaskDraft(given.copy(projectId = null, notebookId = id))
     fun withText(new: String): TaskDraft {
         val line = new.replace('\n', ' ')
         return if (line == text) this else TaskDraft(given.copy(text = line, dismissed = movedDismissed(line)))
@@ -103,7 +107,7 @@ class TaskDraft private constructor(private val given: Given) {
 
     fun task(created: Instant): TaskItem = applyTo(TaskItem(title = title, created = created))
     fun applyTo(task: TaskItem): TaskItem = task.copy(
-        title = title, details = details.trim(), projectId = projectId, schedule = schedule, priority = priority, tags = tags,
+        title = title, details = details.trim(), projectId = projectId, notebookId = notebookId, schedule = schedule, priority = priority, tags = tags,
     )
 
     private fun without(vararg kinds: Kind) = removing { it.kind in kinds }
@@ -132,14 +136,15 @@ class TaskDraft private constructor(private val given: Given) {
     }
 
     companion object {
-        fun new(today: LocalDate, due: LocalDate? = null, priority: Priority = Priority.NONE, projectId: String? = null) =
-            TaskDraft(Given(today, projectId = projectId, defaultDue = due, defaultPriority = priority))
+        fun new(today: LocalDate, due: LocalDate? = null, priority: Priority = Priority.NONE, projectId: String? = null, smart: Boolean = true) =
+            TaskDraft(Given(today, smart = smart, projectId = projectId, defaultDue = due, defaultPriority = priority))
 
         /** To change a task. What its title says stays plain text, whatever it looks like. */
         fun editing(task: TaskItem, today: LocalDate): TaskDraft {
             var draft = TaskDraft(
                 Given(
-                    today, task.title.replace('\n', ' '), task.details, task.projectId, picked = task.schedule,
+                    today, text = task.title.replace('\n', ' '), details = task.details, projectId = task.projectId,
+                    notebookId = task.notebookId, picked = task.schedule,
                     pickedTags = task.tags, pickedPriority = task.priority,
                 ),
             )

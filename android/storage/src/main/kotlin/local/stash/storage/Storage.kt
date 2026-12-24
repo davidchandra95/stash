@@ -8,10 +8,18 @@ import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -27,6 +35,7 @@ import local.stash.model.CheckIn
 import local.stash.model.Library
 import local.stash.model.LibraryChange
 import local.stash.model.LibraryState
+import local.stash.model.TaskFilter
 import local.stash.model.Note
 import local.stash.model.newId
 
@@ -53,9 +62,12 @@ class Storage private constructor(
     private sealed interface Key {
         data object Notebooks : Key
         data class OfNote(val id: String) : Key
+        data class DeleteNote(val id: String) : Key
         data object Projects : Key
         data object Habits : Key
         data object DayOrder : Key
+        /** Takes in what a sync downloaded. */
+        data object Synced : Key
     }
     private data class CheckInKey(val habit: String, val day: LocalDate)
     /** What the library file holds of a note. */
@@ -63,7 +75,7 @@ class Storage private constructor(
     /** What the library file holds, to build on it and to send only what changed. */
     private class Contents(
         val notes: MutableMap<String, StoredNote>, val notebooks: MutableMap<String, JsonObject>,
-        var preferences: Long, val appearance: JsonElement,
+        var preferences: Long, var appearance: JsonElement,
         val projects: MutableMap<String, JsonObject>, val tasks: MutableMap<String, JsonObject>,
         val habits: MutableMap<String, JsonObject>, val checkIns: MutableMap<CheckInKey, JsonObject>,
     )
@@ -76,9 +88,29 @@ class Storage private constructor(
     /** Changes the library refused, and why. Changing them, or trying again, saves them once more. */
     private val refused = LinkedHashMap<LibraryChange, String>()
 
+    private val _filters = MutableStateFlow(readFilters(stored.appearance["taskFilters"]))
+    val filters: StateFlow<List<TaskFilter>> = _filters
+
+    /** Filters are local appearance preferences, alongside the current app's other settings. */
+    fun setFilters(filters: List<TaskFilter>) {
+        if (filters == _filters.value) return
+        val settings = stored.appearance as? JsonObject ?: firstAppearance
+        stored.appearance = settings.with("taskFilters" to filters.map { it.record() })
+        _filters.value = filters
+        changed(LibraryChange.Notebooks)
+    }
+
     private val _shown = MutableStateFlow(library.state)
     /** Everything the app shows. */
     val shown: StateFlow<LibraryState> = _shown
+    private val _sync = MutableStateFlow(SyncState())
+    /** How syncing goes. Connecting and syncing are further down. */
+    val sync: StateFlow<SyncState> = _sync
+    /** Called right after synced changes were put into the library, before anything else is saved. */
+    var onSynced: () -> Unit = {}
+    private var automaticSync: kotlinx.coroutines.Job? = null
+    private var lastChange = TimeSource.Monotonic.markNow()
+
     private val _problems = MutableStateFlow(SaveProblems(conflicts = conflicts))
     val problems: StateFlow<SaveProblems> = _problems
 
@@ -103,7 +135,8 @@ class Storage private constructor(
                 val read = read(file)
                 val library = Library(read.state)
                 library.storedNotes = read.contents.notes.keys.toSet()
-                return Storage(file, library, read.contents, scope, read.conflicts)
+                val sync = syncRecord(file.call("sync_status"))
+                return Storage(file, library, read.contents, scope, read.conflicts).also { it.showSync(sync) }
                     .also { scope.launch(Dispatchers.IO) { it.buildSearchIndex() } }
             } catch (error: Exception) {
                 file.close()
@@ -115,15 +148,18 @@ class Storage private constructor(
 
         private class Read(val contents: Contents, val state: LibraryState, val conflicts: Set<String>)
         /** Everything in the file, besides the contents of notes. */
-        private suspend fun read(file: LibraryFile): Read {
+        private suspend fun read(file: LibraryFile, shownPlaces: Map<String, Int>? = null): Read {
             val main = file.call("library")
             val projects = file.call("projects")
             val habits = file.call("habits")
             val lists = file.call("checklists")
             val activity = file.call("activity")
-            val places = dayOrder(file)
+            val places = shownPlaces ?: dayOrder(file)
             return withContext(Dispatchers.Default) { read(main, projects, habits, lists, activity, places) }
         }
+        private fun noteDays(log: JsonElement) =
+            log.list.associate { LocalDate.parse(it.text("date")) to it["notes"].long!!.toInt() }
+
         private fun read(
             main: JsonElement, projects: JsonElement, habits: JsonElement, lists: JsonElement, activity: JsonElement, places: Map<String, Int>,
         ): Read {
@@ -160,7 +196,7 @@ class Storage private constructor(
                 contents.habits.live().mapNotNull(::habit),
                 checkIns.entries.filter { (key, record) -> checkIn(record) != CheckIn() && contents.habits[key.habit]?.isDeleted == false }
                     .groupBy({ it.key.habit }) { it.key.day to checkIn(it.value) }.mapValues { it.value.toMap() },
-                activity.list.associate { LocalDate.parse(it.text("date")) to it["notes"].long!!.toInt() },
+                noteDays(activity),
             )
             return Read(contents, state, drafts.keys)
         }
@@ -189,12 +225,106 @@ class Storage private constructor(
      * for a note with something this version doesn't know.
      */
     suspend fun load(id: String) {
-        if (library.state.note(id)?.content != null) return
-        val content = file.content(id)
+        var content: Node
+        do {
+            if (library.state.note(id)?.content != null) return
+            val revision = stored.notes[id]?.revision
+            content = file.content(id)
+            // A sync may have changed the note while it was being read.
+        } while (revision != stored.notes[id]?.revision)
         if (library.state.note(id)?.content != null) return
         library.adoptNote(id) { it.withContent(content) }
         val old = stored.notes[id] ?: return
         stored.notes[id] = StoredNote(old.revision, old.note?.withContent(content))
+    }
+
+    /** Read the full body even for a note that has only appeared in a list. */
+    suspend fun duplicate(id: String): Note {
+        load(id)
+        val source = library.state.note(id)?.takeUnless { it.isLinked || it.isTrashed }
+            ?: throw StorageError("This note is no longer available.")
+        val current = draft(id)
+        val title = (current?.title ?: source.title).ifBlank { "Untitled" }
+        val body = current?.content ?: source.content ?: throw StorageError("The note could not be read.")
+        val copy = source.copy(id = newId(), title = "$title copy", isPinned = false, updated = Instant.now())
+            .withContent(body.duplicated())
+        library.add(copy)
+        return copy
+    }
+
+    /** Delete between saves, never over a newer revision or a restore that arrived during Undo. */
+    suspend fun deleteTrashed(note: Note) {
+        val id = note.id
+        if (!note.isTrashed || note.isLinked) throw StorageError("Only ordinary notes in Trash can be deleted.")
+        if (!save()) throw StorageError("Save your changes before deleting this note.")
+        val key = Key.DeleteNote(id)
+        var result: Result<Unit>? = null
+        queue.add(key) {
+            result = try {
+                val revision = stored.notes[id]?.revision
+                if (revision == null || library.state.note(id) != note || id in problems.value.conflicts) {
+                    throw StorageError("The note changed. Check Trash and try again.")
+                }
+                file.call("delete_trashed_note", jsonOf("id" to id, "expectedRevision" to revision))
+                stored.notes.remove(id)
+                library.load(library.state.copy(notes = library.state.notes.filterNot { it.id == id }), stored.notes.keys.toSet())
+                lastChange = TimeSource.Monotonic.markNow()
+                Result.success(Unit)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
+        }
+        queue.flush()
+        if (result == null) {
+            queue.remove(key)
+            throw StorageError("The library could not be saved.")
+        }
+        result.getOrThrow()
+    }
+
+    /** Editing the time or removing the date would replace a separate plan or a multi-day schedule. */
+    fun hasExtraSchedule(id: String): Boolean =
+        stored.tasks[id]?.let { !shown(it, ZoneId.systemDefault()).fits } ?: false
+
+    /** Refresh the local edit log after leaving the editor, including a save still in the queue. */
+    suspend fun noteActivity(): Map<LocalDate, Int> {
+        save()
+        val log = file.call("activity")
+        return withContext(Dispatchers.Default) { noteDays(log) }
+    }
+
+    suspend fun backlinks(id: String): List<String> {
+        save()
+        return file.call("backlinks", jsonOf("id" to id)).strings
+    }
+
+    val pdfs = PdfLibrary(file)
+
+    /** The shared store creates the note and mapping together. Never overwrite an open draft. */
+    suspend fun companionNote(pdf: PdfFile): String {
+        val record = file.call("pdf_companion", jsonOf("id" to pdf.id))
+        val id = record.id
+        if (library.state.note(id) == null) {
+            val added = note(record, null)
+            stored.notes[id] = StoredNote(record.revision, added)
+            library.load(library.state.copy(notes = library.state.notes + added), library.storedNotes + id)
+        }
+        return id
+    }
+
+    /** Read the indexed references, including a task just inserted into the open note. */
+    suspend fun taskMentions(id: String): List<String> {
+        save()
+        return file.call("task_mentions", jsonOf("id" to id)).strings
+    }
+
+    /** Read committed schedules, including fields the phone editor cannot represent. */
+    suspend fun reminderTasks(zone: ZoneId): List<local.stash.model.RemindedTask> {
+        save()
+        val records = stored.tasks.values.toList()
+        return withContext(Dispatchers.Default) { records.mapNotNull { remindedTask(it, zone) } }
     }
 
     // Saving
@@ -217,11 +347,13 @@ class Storage private constructor(
     }
     /** Waits for the calls that are running, and lets go of the folder. */
     suspend fun close() {
+        automaticSync?.cancel()
         save()
         withContext(Dispatchers.IO) { file.close() }
     }
 
     private fun changed(change: LibraryChange) {
+        lastChange = TimeSource.Monotonic.markNow()
         when (change) {
             LibraryChange.Notebooks -> add(Key.Notebooks, ::saveNotebooks)
             LibraryChange.DayOrder -> queue.add(Key.DayOrder, ::saveDayOrder)
@@ -388,6 +520,17 @@ class Storage private constructor(
             val habits = changedHabits.mapNotNull { id ->
                 val old = stored.habits[id]
                 val habit = library.state.habit(id)
+                // A delete can reach disk before an unsaved check-in. On Undo reconcile additions,
+                // edits and cleared days with the rows kept under the deleted habit.
+                if (habit != null && (old == null || old.isDeleted)) {
+                    val days = library.state.checkIns[id].orEmpty()
+                    val storedDays = if (old == null) emptyList() else stored.checkIns.keys.filter { it.habit == id }.map { it.day }
+                    for (day in days.keys + storedDays) {
+                        val key = CheckInKey(id, day)
+                        val before = stored.checkIns[key]?.let(::checkIn) ?: CheckIn()
+                        if (before != (days[day] ?: CheckIn())) changedCheckIns += key
+                    }
+                }
                 if (old == null) last++
                 outgoing(LibraryChange.OfHabit(id), habit?.name ?: "Habit", old, habit?.record(old, last, Instant.now()))
             }
@@ -467,6 +610,190 @@ class Storage private constructor(
         library.adoptNote(id) { theirs }
         refused -= LibraryChange.OfNote(id)
         show(conflicts = problems.value.conflicts - id)
+    }
+
+    // Connecting to a server
+
+    /** Connects this library to the user's own server. The password is only sent to it, never kept. Nothing syncs yet. */
+    suspend fun signIn(server: String, username: String, password: String) =
+        connect("sign_in_sync", jsonOf("url" to server, "username" to username, "password" to password))
+    /** Connects with a token made on the server. */
+    suspend fun connect(server: String, token: String) = connect("configure_sync", jsonOf("url" to server, "token" to token))
+    private suspend fun connect(call: String, input: JsonObject) {
+        val status = file.call(call, usesNetwork = true, input = { input }, read = ::syncRecord)
+        _sync.value = _sync.value.copy(problem = null)
+        showSync(status)
+    }
+    /** Counts again what waits for the next sync. */
+    suspend fun refreshSync() {
+        if (!sync.value.isConnected || sync.value.isRunning) return
+        val status = syncRecord(file.call("sync_status"))
+        if (!sync.value.isRunning) showSync(status)
+    }
+    private fun showSync(status: SyncState) {
+        val now = _sync.value
+        _sync.value = status.copy(isRunning = now.isRunning, problem = now.problem, minutes = stored.appearance["autoSyncMinutes"].long?.toInt() ?: 0)
+    }
+
+    // Syncing by itself
+
+    /** Kept with the settings of the current app, under the name it has there. 0 is only by hand. */
+    fun setAutomaticSync(minutes: Int) {
+        val settings = stored.appearance as? JsonObject ?: firstAppearance
+        stored.appearance = settings.with("autoSyncMinutes" to minutes)
+        _sync.value = _sync.value.copy(minutes = minutes)
+        changed(LibraryChange.Notebooks)
+    }
+    /**
+     * Syncs now and then for as long as the app is in use, beginning at once when the last sync is long ago. Waits
+     * for a pause in what the user does, so that nothing changes in front of them while they work.
+     */
+    fun startAutomaticSync(minute: Duration = 1.minutes, pause: Duration = 30.seconds) {
+        automaticSync?.cancel()
+        automaticSync = scope.launch {
+            var last = sync.value.lastSync?.let { TimeSource.Monotonic.markNow() - (System.currentTimeMillis() - it.toEpochMilli()).coerceAtLeast(0).milliseconds }
+            sync.collectLatest { state ->
+                if (state.isRunning) last = TimeSource.Monotonic.markNow()
+                if (!state.isConnected || state.isRunning || state.minutes <= 0) return@collectLatest
+                last?.let { delay(minute * state.minutes - it.elapsedNow()) }
+                while (lastChange.elapsedNow() < pause) delay(pause - lastChange.elapsedNow())
+                last = TimeSource.Monotonic.markNow()
+                // Goes on when the app is left in the middle of it.
+                scope.launch { syncNow() }
+            }
+        }
+    }
+    fun stopAutomaticSync() {
+        automaticSync?.cancel()
+        automaticSync = null
+    }
+
+    // Syncing
+
+    /** Sends what changed here and takes in what changed elsewhere. Editing and saving go on meanwhile. */
+    suspend fun syncNow() {
+        if (!sync.value.isConnected || sync.value.isRunning) return
+        _sync.value = _sync.value.copy(isRunning = true, problem = null)
+        try {
+            if (!save()) throw StorageError(unsaved)
+            val transferred = file.call("transfer_changes", usesNetwork = true) { it }
+            takeChanges(transferred)
+        } catch (stopped: CancellationException) {
+            throw stopped
+        } catch (error: Exception) {
+            _sync.value = _sync.value.copy(problem = error.message ?: error.toString())
+            // What waits now. The reason above matters more than failing to count it.
+            try { showSync(syncRecord(file.call("sync_status"))) } catch (second: StorageError) { System.err.println("Sync status: $second") }
+        } finally {
+            _sync.value = _sync.value.copy(isRunning = false)
+        }
+    }
+    private val unsaved: String get() =
+        if (problems.value.conflicts.isEmpty()) "Some changes on this phone could not be saved, so they can’t be synced yet."
+        else "A note has two versions. Choose which one to keep, then sync again."
+
+    /** Runs between two saves, so that no save is based on what the sync replaces. */
+    private suspend fun takeChanges(transferred: JsonElement) {
+        var result: Result<Unit>? = null
+        fun add(): Unit = queue.add(Key.Synced) {
+            // What was changed here goes first. The library then knows it as a change of its own and leaves it
+            // alone, and the server compares it with the next sync.
+            if (queue.keys.isNotEmpty()) add() else {
+                result = try { Result.success(apply(transferred)) } catch (stopped: CancellationException) { throw stopped } catch (error: Exception) { Result.failure(error) }
+            }
+        }
+        add()
+        while (result == null) {
+            if (queue.flush() == null) continue
+            queue.remove(Key.Synced)
+            throw StorageError(unsaved)
+        }
+        result.getOrThrow()
+    }
+    private suspend fun apply(transferred: JsonElement) {
+        if (!problems.value.isEmpty) throw StorageError(unsaved)
+        val status = syncRecord(file.call("apply_changes", transferred))
+        takeStored()
+        showSync(status)
+    }
+    /** Shows what the file holds after it was changed by more than a save. */
+    private suspend fun takeStored() {
+        val read = read(file, library.state.tasks.mapNotNull { task -> task.dayOrder?.let { task.id to it } }.toMap())
+        val new = read.contents
+        // The contents that are in use here and may have changed. More can be opened while these are read.
+        val contents = HashMap<String, Node?>()
+        while (true) {
+            val (id, old) = stored.notes.entries.firstOrNull { (id, old) -> id !in contents && id in new.notes && old.note?.content != null } ?: break
+            val shown = old.note!!.content!!
+            // An unchanged note stays the same one, so an open editor keeps its place.
+            contents[id] = if (old.revision == new.notes[id]!!.revision) shown else try {
+                file.content(id).takeIf { it != shown } ?: shown
+            } catch (error: DocumentError) {
+                // A newer version of the app wrote something in it. It stays closed, and the rest still arrives.
+                System.err.println("A synced note could not be read: $error")
+                null
+            }
+        }
+        // From here on nothing waits, so nothing can change in between.
+        for ((id, content) in contents) if (content != null) new.notes[id]!!.let { new.notes[id] = StoredNote(it.revision, it.note!!.withContent(content)) }
+        val loaded = read.state.copy(notes = read.state.notes.map { note -> if (note.id in contents) new.notes[note.id]!!.note!! else note })
+        val copies = ArrayList<String>()
+        val merged = merge(new, loaded, copies)
+        stored = new
+        _filters.value = readFilters(new.appearance["taskFilters"])
+        library.load(merged, new.notes.keys.toSet())
+        for (id in copies) changed(LibraryChange.OfNote(id))
+        onSynced()
+    }
+
+    /** Keeps what was changed in the moment the sync took to apply. It is saved next, over the synced records. */
+    private fun merge(new: Contents, loaded: LibraryState, copies: MutableList<String>): LibraryState {
+        val mine = library.state
+        val waiting = queue.keys
+        var notebooks = loaded.notebooks
+        if (Key.Notebooks in waiting) {
+            val changed = mine.notebooks.filter { book -> stored.notebooks[book.id]?.let(::notebook) != book }.map { it.id }
+            val deleted = stored.notebooks.keys.filter { mine.notebook(it) == null }
+            notebooks = notebooks.keeping((changed + deleted).toSet(), mine.notebooks) { it.id }
+            new.appearance = stored.appearance
+        }
+        val checkIns = loaded.checkIns.toMutableMap()
+        for (key in changedCheckIns) checkIns[key.habit] = checkIns[key.habit].orEmpty() + (key.day to mine.checkIn(key.habit, key.day))
+
+        val notes = loaded.notes.associateByTo(LinkedHashMap()) { it.id }
+        for (note in mine.notes) {
+            if (note.id in stored.notes && Key.OfNote(note.id) !in waiting) continue
+            val draft = draft(note.id)
+            val written = if (draft == null) note else note.copy(title = draft.title).withContent(draft.content)
+            val before = stored.notes[note.id]?.note
+            val theirs = notes[note.id]
+            if (theirs == null) {
+                // New here, or deleted elsewhere while it was being written in.
+                if (before == null || written.content != null) notes[note.id] = written
+                continue
+            }
+            val content = written.content
+            if (content != null && theirs.content != before?.content && content != before?.content) {
+                // Both wrote in it. As on the server, theirs stays and mine becomes a copy.
+                val copy = written.copy(id = newId(), title = "${written.title} (conflict copy)".trim(), isPinned = false, isQuickAccess = false)
+                notes[copy.id] = copy
+                copies += copy.id
+            } else {
+                notes[note.id] = if (content == before?.content && theirs.content != null) written.withContent(theirs.content!!) else written
+            }
+        }
+        return loaded.copy(
+            notebooks = notebooks, notes = notes.values.toList(), checkIns = checkIns,
+            projects = loaded.projects.keeping(changedProjects, mine.projects) { it.id }, tasks = loaded.tasks.keeping(changedTasks, mine.tasks) { it.id },
+            habits = loaded.habits.keeping(changedHabits, mine.habits) { it.id },
+        )
+    }
+    /** This list with [ids] the way they are in [mine], or without them where they were deleted. */
+    private fun <Item> List<Item>.keeping(ids: Set<String>, mine: List<Item>, id: (Item) -> String): List<Item> {
+        if (ids.isEmpty()) return this
+        val kept = mine.filter { id(it) in ids }.associateBy(id)
+        val own = map(id).toSet()
+        return mapNotNull { if (id(it) in ids) kept[id(it)] else it } + kept.filterKeys { it !in own }.values
     }
 }
 
