@@ -237,8 +237,15 @@ private struct AppCommands: Commands {
           noteButton(.title).disabled(app.writingNote == nil)
           noteButton(.editor).disabled(app.writingNote == nil)
         }
-        Button(app.showsNoteList ? "Hide Note List" : "Show Note List") { app.showsNoteList.toggle() }
-          .keyboardShortcut(app.shortcut(.sidebar)).disabled(isOutsideNote)
+        if let reader = app.pdfs.reader, app.keyNoteID == nil {
+          Button(reader.showsContents ? "Hide Contents" : "Show Contents") {
+            app.pdfs.compactNote = false
+            reader.showsContents.toggle()
+          }.keyboardShortcut(app.shortcut(.sidebar)).disabled(reader.count == 0)
+        } else {
+          Button(app.showsNoteList ? "Hide Note List" : "Show Note List") { app.showsNoteList.toggle() }
+            .keyboardShortcut(app.shortcut(.sidebar)).disabled(isOutsideNote)
+        }
         Button(app.notePane == .info ? "Hide Note Info" : "Show Note Info") { app.toggle(.info) }
           .keyboardShortcut(app.shortcut(.contents)).disabled(isOutsideNote)
         Button(app.isFocusMode ? "Leave Focus Mode" : "Focus Mode") { app.isFocusMode.toggle() }

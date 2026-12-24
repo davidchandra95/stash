@@ -41,8 +41,9 @@ struct HabitsScreen: View {
     @Bindable var app = app
     Tabs("View", selection: $app.showsActivity, [false: "Habits", true: "Activity"])
     if !app.showsActivity {
-      Button { app.newHabit() } label: { Label("New habit", icon: "plus") }
+      Button { app.newHabit(from: .page) } label: { Label("New habit", icon: "plus") }
         .buttonStyle(BlockButtonStyle()).focusable(false).fixedSize()
+        .creationAnchor(.page)
     }
   }
 }
@@ -61,7 +62,7 @@ private struct HabitList: View {
         Text(summary).font(.system(size: 15)).foregroundStyle(Color.secondaryInk).monospacedDigit().padding(.top, 2)
       }
       if habits.isEmpty {
-        EmptyMessage(title: "No habits yet", message: "Add something you’d like to do often.")
+        EmptyMessage(title: "No habits yet", message: "Add something you’d like to do often.", action: ("New habit", { app.newHabit(from: .empty) }))
       } else {
         HabitColumns(isNarrow: isNarrow) {
           EmptyView()
@@ -479,57 +480,6 @@ private struct HabitMonth: View {
       }
     }
     .buttonStyle(.plain).focusable(false).help(title).accessibilityLabel(title)
-  }
-}
-
-/// Makes a habit. Changing one happens in its details.
-struct HabitForm: View {
-  let app: AppModel
-  @State var habit: Habit
-  private var canSave: Bool { !habit.name.allSatisfy(\.isWhitespace) }
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      Text("New habit").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.secondaryInk)
-      InputField(text: $habit.name, placeholder: "Read a book", size: 24, weight: .bold, takesFocus: true) { key, _ in
-        switch key {
-        case .submit: save()
-        case .escape: app.dismissOverlay()
-        default: return false
-        }
-        return true
-      }
-      .padding(.top, 6).padding(.bottom, 14)
-      Divider().overlay(Color.line)
-      row("Repeat") { FrequencyPicker(frequency: $habit.frequency, isRaised: true) }.padding(.top, 10)
-      row("Starts") { DayPill(title: "Start", day: Binding(get: { habit.start }, set: { habit.start = $0 ?? habit.start }), isRequired: true, isRaised: true) }
-      row("Color") { TintPicker(tint: $habit.tint).padding(.leading, -7) }
-      HStack(spacing: 8) {
-        Spacer()
-        Button("Cancel") { app.dismissOverlay() }.buttonStyle(BlockButtonStyle(isRaised: true)).keyboardShortcut(.cancelAction)
-        Button("Create habit", action: save).buttonStyle(BlockButtonStyle(isPrimary: true)).disabled(!canSave).opacity(canSave ? 1 : 0.4)
-      }
-      .padding(.top, 18)
-    }
-    .padding(22)
-    .frame(maxWidth: 500)
-    .floating(radius: 16)
-    .onExitCommand { app.dismissOverlay() }
-    .accessibilityElement(children: .contain)
-    .accessibilityLabel("New habit")
-  }
-  private func row(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
-    HStack(alignment: .top, spacing: 8) {
-      Text(title).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).frame(width: 84, height: 32, alignment: .leading)
-      content()
-      Spacer(minLength: 0)
-    }
-    .padding(.vertical, 5)
-  }
-  private func save() {
-    guard canSave else { return }
-    habit.name = Habit.limited(habit.name.trimmingCharacters(in: .whitespacesAndNewlines), to: Habit.maxName)
-    app.add(habit)
   }
 }
 

@@ -29,6 +29,7 @@ final class PDFReader: NSObject, @MainActor PDFDocumentDelegate {
   private(set) var scale = 1.0
   private(set) var hasSelection = false
   var error: String?
+  var showsContents = false
   var showsFind = false
   var query = "" { didSet { if query != oldValue { search() } } }
   private(set) var matches = [PDFSelection]()
@@ -69,6 +70,9 @@ final class PDFReader: NSObject, @MainActor PDFDocumentDelegate {
     view.document = document
     let center = NotificationCenter.default
     scroll?.useStashScrollbars()
+    // Leave enough scroll range to read the last line above the floating tools.
+    scroll?.automaticallyAdjustsContentInsets = false
+    scroll?.contentInsets.bottom = 76
     if let clip = scroll?.contentView {
       clip.postsBoundsChangedNotifications = true
       center.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: clip)

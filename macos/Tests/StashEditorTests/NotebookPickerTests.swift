@@ -28,7 +28,7 @@ struct NotebookPickerTests {
     draft.tint = .pink
     var closed = false
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 344, height: 310), styleMask: .borderless, backing: .buffered, defer: false)
-    let host = NSHostingView(rootView: NewNotebookForm(app: app, draft: draft) { closed = true })
+    let host = NSHostingView(rootView: NotebookForm(app: app, draft: draft) { closed = true })
     window.contentView = host
     for dark in [false, true] {
       window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -44,9 +44,44 @@ struct NotebookPickerTests {
     let child = try #require(app.library.children(of: parent.id).first)
     #expect(closed && child.name == "Drafts" && child.tint == .pink)
     #expect(app.scope == .notebook(child.id))
+    var nested = app.notebookDraft()
+    #expect(nested.parentID == child.id)
+    nested.name = "Travel"
+    app.addNotebook(nested)
+    let leaf = try #require(app.library.children(of: child.id).first)
+    #expect(app.library.notebookPath(to: leaf.id).map(\.id) == [parent.id, child.id, leaf.id])
+    #expect(app.scope == .notebook(leaf.id))
+    let note = app.library.addNote(titled: "Packing", in: leaf.id)
+    #expect(app.library.notes(in: .notebook(parent.id)).map(\.id) == [note.id])
     app.library.updateNotebook(parent.id) { $0.rootID = "linked" }
     #expect(app.notebookDraft().parentID == nil)
     #expect(app.notebookDraft(in: parent.id).parentID == parent.id)
+  }
+
+  @Test func editingPreservesContentsAndPosition() async throws {
+    let app = AppModel.sample()
+    let target = try #require(app.library.notebook("beds"))
+    app.open(target)
+    app.editNotebook(target.id)
+    let item = try #require(app.editedNotebook)
+    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 344, height: 250), styleMask: .borderless, backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: .aqua)
+    let host = NSHostingView(rootView: NotebookForm(app: app, draft: item, editing: true) { app.editedNotebook = nil })
+    window.contentView = host
+    try await Task.sleep(for: .milliseconds(180))
+    try snapshot(host, "edit-notebook", false)
+    let field = try #require(window.firstResponder as? LineView)
+    #expect(field.selectedRange().length == item.name.utf16.count)
+    field.insertText("  Seedlings ", replacementRange: NSRange(location: NSNotFound, length: 0))
+    try await Task.sleep(for: .milliseconds(80))
+    field.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    let saved = try #require(app.library.notebook(target.id))
+    #expect(saved.name == "Seedlings" && saved.parentID == target.parentID)
+    #expect(app.editedNotebook == nil && app.scope == .notebook(target.id))
+    #expect(app.library.notes(in: app.scope).map(\.id) == ["garden"])
+    app.library.updateNotebook(target.id) { $0.rootID = "linked" }
+    app.editNotebook(target.id)
+    #expect(app.editedNotebook == nil)
   }
 
   @Test func destinationsAndSearch() throws {
@@ -56,8 +91,10 @@ struct NotebookPickerTests {
     #expect(options.visible("IDEAS", collapsed: ["work"]).map(\.path) == ["Work › Job Prep", "Learning"])
     #expect(options.visible("work ideas", collapsed: ["work"]).compactMap(\.id) == ["ideas"])
     #expect(options.visible("unknown", collapsed: []).isEmpty)
-    library.updateNotebook("personal") { $0.rootID = "link" }
     library.updateNotebook("read") { $0.rootID = "link" }
+    let folder = NotebookOptions(library, current: "read", linked: true) { _ in }
+    #expect(folder.rows.first?.depth == 0 && folder.rows.first?.path == "")
+    library.updateNotebook("personal") { $0.rootID = "link" }
     let linked = NotebookOptions(library, current: "read", linked: true) { _ in }
     #expect(linked.rows.map(\.id) == ["personal", "read"])
     let regular = NotebookOptions(library, current: nil, linked: false) { _ in }
@@ -118,6 +155,34 @@ struct NotebookPickerTests {
         try snapshot(host, "header-\(width)", dark)
       }
     }
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
+  func drawsNotebookNavigation() async throws {
+    let app = AppModel.sample()
+    app.show(.notes)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 860), styleMask: .titled, backing: .buffered, defer: false)
+    let host = NSHostingView(rootView: MainWindow(app: app))
+    host.sizingOptions = []
+    window.contentView = host
+    func draw(_ name: String, width: Int, height: Int, dark: Bool) async throws {
+      window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      window.setContentSize(CGSize(width: width, height: height))
+      try await Task.sleep(for: .milliseconds(250))
+      try snapshot(host, name, dark)
+    }
+    for dark in [false, true] { try await draw("notes", width: 1240, height: 860, dark: dark) }
+    let spring = app.library.addNotebook(named: "Spring planting", tint: .teal, parentID: "beds")
+    let seeds = app.library.addNotebook(named: "Seedlings", tint: .amber, parentID: spring.id)
+    app.move("garden", to: seeds.id)
+    app.open(seeds)
+    for dark in [false, true] { try await draw("nested", width: 900, height: 650, dark: dark) }
+    for i in 1...18 { app.library.addNotebook(named: "Season \(i)", tint: .blue, parentID: spring.id) }
+    app.library.updateNotebook(seeds.id) { $0.name = String(repeating: "A long notebook title ", count: 8) }
+    app.noteFilter.tag = String(repeating: "VeryLongTag", count: 6)
+    try await draw("overflow", width: 720, height: 520, dark: false)
+    app.show(.projects)
+    try await draw("projects", width: 1240, height: 860, dark: false)
   }
 
   private func snapshot(_ view: NSView, _ name: String, _ dark: Bool) throws {

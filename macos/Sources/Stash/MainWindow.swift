@@ -13,7 +13,7 @@ struct MainWindow: View {
       else if app.pdfs.reader == nil, let note = app.note, let entry = app.library.note(note.id) {
         NoteBar(app: app, note: entry).zIndex(1)
       }
-      else if !app.isFocusMode || app.pdfs.reader == nil { TopBar(app: app).zIndex(1) }
+      else if app.pdfs.reader == nil { TopBar(app: app).zIndex(1) }
       Group {
         if let reader = app.pdfs.reader {
           PDFWorkspace(app: app, reader: reader).id(ObjectIdentifier(reader))
@@ -40,29 +40,40 @@ struct MainWindow: View {
       .clipped()
     }
     .overlay(alignment: .bottom) {
-      Messages(app: app, place: .main).padding(.bottom, app.note == nil && app.pdfNote == nil ? 26 : 84)
+      Messages(app: app, place: .main).padding(.bottom, app.note == nil && app.pdfs.reader == nil ? 26 : 84)
     }
-    .overlay {
+    .overlayPreferenceValue(CreationAnchors.self) { anchors in
       if let overlay = app.overlay {
         GeometryReader { window in
+          let creating = overlay == .project || overlay == .habit || overlay == .filter
+          let source = anchors[app.creationOrigin].map { window[$0] }
           ZStack(alignment: .top) {
-            Color.black.opacity(0.22).onTapGesture { app.dismissOverlay() }.accessibilityHidden(true)
+            if creating {
+              Button { app.dismissOverlay() } label: { Color.clear.contentShape(.rect) }
+                .buttonStyle(.plain).focusable(false).accessibilityHidden(true)
+            } else {
+              Color.black.opacity(0.22).onTapGesture { app.dismissOverlay() }.accessibilityHidden(true)
+            }
             Group {
               switch overlay {
               case .quickAdd: QuickAdd(app: app).padding(.top, window.size.height * 0.18)
-              case .project:
+              case .project, .habit, .filter:
+                CreationPlacement(source: source) {
+                  if overlay == .project, let project = app.editedProject {
+                    NewProjectForm(app: app, project: project)
+                  } else if overlay == .habit, let habit = app.editedHabit {
+                    HabitForm(app: app, habit: habit)
+                  } else if overlay == .filter, let filter = app.editedFilter {
+                    FilterForm(app: app, filter: filter)
+                  }
+                }
+              case .editProject:
                 if let project = app.editedProject { ProjectForm(app: app, project: project).padding(.top, window.size.height * 0.14) }
-              case .habit:
-                if let habit = app.editedHabit { HabitForm(app: app, habit: habit).padding(.top, window.size.height * 0.16) }
-              case .filter:
-                if let filter = app.editedFilter { FilterForm(app: app, filter: filter).padding(.top, window.size.height * 0.1).padding(.bottom, 24) }
-              case .notebook:
-                if let notebook = app.editedNotebook { NotebookForm(app: app, notebook: notebook).padding(.top, window.size.height * 0.18) }
               case .settings: SettingsPanel(app: app).frame(maxHeight: min(640, window.size.height * 0.86)).padding(.top, window.size.height * 0.07)
               case .search, .bodySearch: SearchPanel(app: app).padding(.top, window.size.height * 0.12)
               }
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, creating ? 0 : 24)
             .accessibilityAddTraits(.isModal)
           }
         }
@@ -83,7 +94,7 @@ struct MainWindow: View {
     .overlay(alignment: .topTrailing) {
       @Bindable var app = app
       Color.clear.frame(width: 80, height: 46).allowsHitTesting(false)
-        .newNotebookPopover(app, draft: $app.notebookBeingNamed).padding(.trailing, 14)
+        .notebookPopover(app, draft: $app.notebookBeingNamed).padding(.trailing, 14)
     }
     .confirmationDialog(
       "Delete “\(app.projectBeingDeleted?.name ?? "")”?",
@@ -157,7 +168,7 @@ struct WindowHandle: NSViewRepresentable {
 }
 
 /// Takes the place of the top bar in focus mode. Its button shows itself under the pointer.
-private struct FocusBar: View {
+struct FocusBar: View {
   let app: AppModel
   var body: some View {
     Hoverable { isHovered in
@@ -224,6 +235,7 @@ private struct TopBar: View {
             MenuChoice("Project…", "target") { app.newProject() },
             MenuChoice("Habit…", "flame") { app.newHabit() },
             MenuChoice("Notebook…", "notebook") { app.newNotebook() },
+            MenuChoice("Import PDF…", "file-type", enabled: app.storage != nil && !app.pdfs.importing) { app.choosePDF() },
           ]
         } label: {
           HStack(spacing: 7) {
@@ -239,6 +251,7 @@ private struct TopBar: View {
         }
         .fixedSize()
         .accessibilityLabel("New")
+        .creationAnchor(.toolbar)
       }
       .fixedSize()
       .frame(maxWidth: .infinity, alignment: .trailing)

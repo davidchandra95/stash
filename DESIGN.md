@@ -991,8 +991,15 @@ behavior, document formats and storage rules. Keep intentional improvements in t
   Keep page margins separate. The track replaces the trailing inset in compact lists. Keep
   native overlays and intentionally hidden indicators. Use `StashScrollView` in SwiftUI
   and `useStashScrollbars()` in AppKit.
-- **Linked folders** appear beside regular notebooks with a link badge. Put Link Folder
-  next to PDFs on the Notes page. Show the selected path and refresh action under the
+- **Notes and project cards** use a centered page up to 1120 pt wide, including the
+  32 pt side margins. Project tables and timelines can use 1364 pt. Offer a direct
+  action for an empty library or a filter with no results when one is available.
+- **Notebook navigation** uses the current name as a heading and opens the searchable
+  tree from it. Underline the top notebook on the cover strip. Show the path back
+  for deeper levels and a scrollable row for “All of” and children. At a leaf, keep
+  the siblings visible. Provide edge arrows for overflow and full names on hover.
+- **Linked folders** use a folder link icon beside the notebook name. Put Link Folder
+  and PDFs after New, beside Trash. Show the selected path and refresh action under the
   notebook strip. Confirm the location and file count before linking and explain what
   happens to the original files before converting. Keep Both preserves a separate draft.
 - **Writing** keeps the system caret at the same height and baseline on an empty line and
@@ -1027,15 +1034,32 @@ behavior, document formats and storage rules. Keep intentional improvements in t
   open the status menu. The arrow advances one stage and stops at Done. The adjacent check
   turns green on hover and completes the task or reopens it when done. Below Subtasks,
   keep Mentioned in visible even when empty. Each note uses a 24 pt thumbnail and its title.
-- **PDFs** open from Notes or ⌘O in a separate reader tab. Keep paper colors unchanged.
-  Use the shared tab row, compact page field, zoom menu and icon buttons. The paired
-  workspace starts at 60% PDF and 40% note, with an 8 pt divider and 360 pt minimum
+- **PDFs** open from Notes or filename matches in Search in a separate reader tab.
+  Offer Import PDF in New and Search alongside ⌘O. Keep paper colors unchanged.
+  Use one draggable 56 pt header with Back and Contents on the left, a centered
+  filename and Note beside and Focus controls on the right. Keep the shared tab
+  row when several tabs are open. Put page navigation, zoom, find, reference and
+  quote actions in a floating dock above the bottom edge of the PDF pane. Leave
+  enough room to scroll the last line clear of the dock. Use document bookmarks
+  for Contents, falling back to page numbers. Float the list over narrow panes.
+  The paired workspace starts at 60% PDF and 40% note, with an 8 pt divider and 360 pt minimum
   on each side. Below 728 pt, switch between PDF and Notes without losing either pane.
   Keep the capture confirmation clear of the writing dock. Focus mode retains both panes.
 - **Calendar** keeps the view selector compact. Use a single menu with submenus for day and
   week counts. A work block and a deadline can belong to the same task. Show a separate
   deadline with a flag when it falls outside the work period. Keep the full title available
   on hover. Year and Agenda use the available width without the scheduling tray.
+- **Saved filters** use the same 344 pt card for creating and editing. Keep the
+  add button visible when task tabs scroll. Show the live match count next to the
+  title. Project, Priority, Due and Tag allow multiple selections. Keep these menus
+  open while choosing values. Any clears that rule. Show selects one task state.
+- **New project and New habit** open in a 344 pt card below the button that was
+  clicked. Keep the page visible at normal brightness. Use a 19 pt heading, a
+  focused name field, 38 pt controls with aligned labels and a full-width action.
+  Return in the name field saves a valid draft. Escape or an outside click cancels.
+  Keep the whole form in the window when expanding options or resizing.
+  Projects show Notebook, Ends and a multiline description. Options reveals status,
+  start date and color. Habits show Starts and Repeat with a separate Color control.
 - **Projects** starts with active and planned projects. The scope and sort carry across
   Cards, Table and Timeline. Summary totals always cover all projects.
 - **Habits** shows daily progress in the seven column headers. Keep weekly goals in their
@@ -1051,7 +1075,11 @@ behavior, document formats and storage rules. Keep intentional improvements in t
   same picker. Preserve the destination restrictions for linked files.
 - **New notebook** opens below New without dimming the window. The 344 pt popover
   includes a focused name field, nine colors, the Inside picker, a full-width primary
-  action and Link a Markdown folder. Creating a linked subfolder keeps its parent fixed.
+  action and Link a Markdown folder. Default to the selected regular notebook, even
+  several levels down. Creating a linked subfolder keeps its parent fixed.
+- **Edit notebook** uses the same popover under the Notes header. Select the name
+  on open, keep color and Delete available, and preserve the existing parent.
+  Linked folders keep their separate file actions.
 - **Dropdowns** use the shared SwiftUI `Dropdown` with a leading Lucide icon, a label and a
   trailing accent checkmark for the selected value. Use a raised surface and 12 pt corners.
   Use 32 pt rows and scroll long lists. Keep context menus

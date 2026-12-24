@@ -14,14 +14,8 @@ struct NotesScreen: View {
     StashScrollView {
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 10) {
-          PageTitle("Notes")
-          if let storage = app.storage {
-            Button { app.chooseFolder() } label: { Label("Link Folder", icon: "folder.badge.plus") }
-              .buttonStyle(BlockButtonStyle()).focusable(false).disabled(storage.workingOnFolder)
-            Button { app.pdfs.showingLibrary = true } label: { Label("PDFs", icon: "book-open") }
-              .buttonStyle(BlockButtonStyle()).focusable(false)
-          }
-          Spacer()
+          scopeTitle
+          Spacer(minLength: 0)
           if case .notebook(let id) = app.scope, let notebook = app.library.notebook(id) {
             Dropdown(width: 274) { NotebookActions(app: app, notebook: notebook).choices } label: {
               Icon("ellipsis").frame(width: 36, height: 36).contentShape(.rect)
@@ -43,7 +37,8 @@ struct NotesScreen: View {
             .init(value: true, title: "Covers", symbol: "layout-grid"), .init(value: false, title: "List", symbol: "list"),
           ])
         }
-        .padding(.bottom, 20)
+        .notebookPopover(app, draft: $app.editedNotebook, editing: true)
+        .padding(.bottom, 18)
         NotebookStrip(app: app)
         if case .notebook(let id) = app.scope, let book = app.library.notebook(id),
           let root = app.storage?.roots.first(where: { $0.id == book.rootID }) {
@@ -51,15 +46,18 @@ struct NotesScreen: View {
             Icon(root.error == nil ? "link" : "triangle-alert", size: 14)
             Text(root.error ?? app.folderURL(book)?.path ?? root.path).lineLimit(1).truncationMode(.middle)
             if root.error != nil { Button("Locate…") { app.chooseFolder(replacing: root.id) } }
-            Button { app.folderTask { try await $0.refreshFolder(root.id) } } label: { Icon("arrow.clockwise", size: 14) }
+            Button { app.folderTask { try await $0.refreshFolder(root.id) } } label: { Icon("refresh-cw", size: 14) }
               .help("Refresh folder").accessibilityLabel("Refresh folder")
           }
           .font(.system(size: 13)).foregroundStyle(Color.secondaryInk).buttonStyle(.plain).padding(.top, 12)
         }
-        NoteFilters(app: app).padding(.top, 18)
-        Text("\(notes.count) \(notes.count == 1 ? "note" : "notes")")
-          .font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit()
-          .padding(.top, 20).padding(.bottom, 12)
+        HStack(spacing: 8) {
+          NoteFilters(app: app)
+          Spacer(minLength: 0)
+          Text("\(notes.count) \(notes.count == 1 ? "note" : "notes")")
+            .font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit().fixedSize()
+        }
+        .padding(.top, 18).padding(.bottom, 22)
         if notes.isEmpty {
           empty
         } else if app.showsCovers {
@@ -73,23 +71,41 @@ struct NotesScreen: View {
       .padding(.horizontal, 32)
       .padding(.top, 28)
       .padding(.bottom, 60)
-      .frame(maxWidth: 1364)
+      .frame(maxWidth: 1120)
       .frame(maxWidth: .infinity)
+    }
+  }
+  @ViewBuilder private var scopeTitle: some View {
+    let title = app.scope == .all ? "Notes" : app.title(of: app.scope)
+    if app.scope == .quickAccess || app.scope == .trash {
+      PageTitle(title).lineLimit(1)
+    } else {
+      NotebookDropdown {
+        let id: String? = if case .notebook(let id) = app.scope { id } else { nil }
+        return NotebookOptions(app.library, current: id, emptyTitle: "Everything") { id in
+          app.scope = id.map(NoteScope.notebook) ?? .all
+        }
+      } label: {
+        HStack(spacing: 7) {
+          PageTitle(title).lineLimit(1).truncationMode(.middle)
+          Icon("chevron-down", size: 16).foregroundStyle(Color.secondaryInk)
+        }
+        .contentShape(.rect)
+      }
+      .help("\(title) · Choose a notebook").accessibilityLabel("Choose a notebook, \(title)")
     }
   }
   @ViewBuilder private var empty: some View {
     if app.noteFilter.isActive {
-      EmptyMessage(title: "No notes match", message: "Try fewer filters.")
+      EmptyMessage(title: "No notes match", message: "Try another notebook or clear the filters.",
+                   action: ("Clear filters", { app.noteFilter = NoteFilter() }))
     } else if app.scope == .trash {
       EmptyMessage(title: "Trash is empty", message: "Notes you delete wait here.")
     } else if app.scope == .quickAccess {
       EmptyMessage(title: "Nothing in Quick Access", message: "Right-click a note to keep it here.")
     } else {
-      VStack(spacing: 0) {
-        EmptyMessage(title: "No notes here yet", message: app.scope == .all ? "Start your first one." : "Start one and it lands in this notebook.").padding(.bottom, -36)
-        Button("New note") { app.newNote() }.buttonStyle(BlockButtonStyle(isPrimary: true))
-      }
-      .padding(.bottom, 40)
+      EmptyMessage(title: "No notes here yet", message: app.scope == .all ? "Start your first one." : "Start one in this notebook.",
+                   action: ("New note", { app.newNote() }))
     }
   }
 }
@@ -124,82 +140,170 @@ struct PillLabel: View {
   var body: some View { HStack(spacing: 7) { Icon(symbol, size: 15); Text(title) } }
 }
 
+/// Show an edge control only when there are more destinations in that direction.
+/// A mouse without horizontal scrolling can reach the whole strip.
+private struct NotebookScrolling: ViewModifier {
+  @State private var position = ScrollPosition()
+  @State private var viewport: ScrollGeometry?
+
+  func body(content: Content) -> some View {
+    content
+      .scrollIndicators(.never)
+      .scrollPosition($position)
+      .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, value in viewport = value }
+      .overlay(alignment: .leading) {
+        if let viewport, viewport.visibleRect.minX > 1 { arrow(false, viewport) }
+      }
+      .overlay(alignment: .trailing) {
+        if let viewport, viewport.visibleRect.maxX + 1 < viewport.contentSize.width { arrow(true, viewport) }
+      }
+  }
+
+  private func arrow(_ forward: Bool, _ scroll: ScrollGeometry) -> some View {
+    let title = forward ? "Show more notebooks" : "Show earlier notebooks"
+    let visible = scroll.visibleRect
+    return Button {
+      let step = max(visible.width - 90, visible.width / 2)
+      position.scrollTo(x: min(scroll.contentSize.width - visible.width, max(0, visible.minX + (forward ? step : -step))))
+    } label: {
+      Icon(forward ? "chevron-right" : "chevron-left", size: 15)
+        .frame(width: 24, height: 24).background(Color.raised, in: .circle)
+        .overlay(Circle().strokeBorder(Color.raisedLine))
+        .frame(width: 32, height: 32).contentShape(.rect)
+    }
+    .buttonStyle(.plain).help(title).accessibilityLabel(title)
+    .background(LinearGradient(colors: [.paper.opacity(0), .paper],
+                               startPoint: forward ? .leading : .trailing, endPoint: forward ? .trailing : .leading))
+  }
+}
+
 /// Every place notes can be, as a row of covers.
 private struct NotebookStrip: View {
   let app: AppModel
   @State private var draft: Notebook?
-  var body: some View {
-    ScrollView(.horizontal) {
-      HStack(alignment: .top, spacing: 4) {
-        tile("Everything", .all) { symbol("notebook-pen", Color.ink, Color.strongFill) }
-        tile("Quick Access", .quickAccess) { symbol("bookmark", Color.ink, Color.strongFill) }
-        ForEach(app.library.children(of: nil)) { notebook in
-          tile(notebook.name, .notebook(notebook.id)) {
-            Thumbnail(tint: notebook.tint, seed: notebook.id, size: 52)
-              .overlay(alignment: .bottomTrailing) {
-                if notebook.rootID != nil { Icon("link", size: 12).padding(4).background(.background, in: .circle) }
-              }
-          }
-            .contextMenu { NotebookActions(app: app, notebook: notebook) }
-        }
-        Button { draft = app.notebookDraft() } label: {
-          label("New", isOn: false) {
-            Icon("plus")
-              .frame(width: 52, height: 52)
-              .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color.strongFill, style: .init(lineWidth: 2, dash: [5, 4])))
-          }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("New notebook")
-        .newNotebookPopover(app, draft: $draft)
-        tile("Trash", .trash) { symbol("trash", Color.ink, Color.strongFill) }
-      }
-    }
-    .scrollIndicators(.never)
-    if let id = notebookID, let root = app.library.notebook(app.library.root(of: id)) {
-      let children = app.library.children(of: root.id)
-      if !children.isEmpty {
-        HStack(spacing: 8) {
-          pill("All of \(root.name)", root.id)
-          ForEach(children) { child in pill(child.name, child.id).contextMenu { NotebookActions(app: app, notebook: child) } }
-        }
-        .padding(.top, 14)
-      }
-    }
+  private var path: [Notebook] {
+    if case .notebook(let id) = app.scope { return app.library.notebookPath(to: id) }
+    return []
   }
-  private var notebookID: String? { if case .notebook(let id) = app.scope { id } else { nil } }
 
-  private func pill(_ title: String, _ id: String) -> some View {
-    Button { app.scope = .notebook(id) } label: {
-      HStack(spacing: 8) {
-        Thumbnail(tint: app.library.notebook(id)?.tint ?? .grey, seed: id, size: 22)
-        Text(title)
+  var body: some View {
+    let path = path
+    let scope = path.first.map { NoteScope.notebook($0.id) } ?? app.scope
+    ScrollViewReader { proxy in
+      ScrollView(.horizontal) {
+        HStack(alignment: .top, spacing: 6) {
+          tile("Everything", .all, scope) { symbol("notebook-pen") }
+          tile("Quick Access", .quickAccess, scope) { symbol("bookmark") }
+          ForEach(app.library.children(of: nil)) { book in
+            tile(book.name, .notebook(book.id), scope, linked: book.rootID != nil) {
+              Thumbnail(tint: book.tint, seed: book.id, size: 52)
+            }
+            .contextMenu { NotebookActions(app: app, notebook: book) }
+          }
+          Button { draft = app.notebookDraft() } label: {
+            label("New", isOn: false) {
+              Icon("plus")
+                .frame(width: 52, height: 52)
+                .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color.strongFill, style: .init(lineWidth: 2, dash: [5, 4])))
+            }
+          }
+          .buttonStyle(.plain).accessibilityLabel("New notebook")
+          .notebookPopover(app, draft: $draft)
+          Spacer(minLength: 12)
+          if let storage = app.storage {
+            Button { app.chooseFolder() } label: { label("Link Folder", isOn: false) { symbol("folder-symlink") } }
+              .buttonStyle(.plain).disabled(storage.workingOnFolder)
+            Button { app.pdfs.showingLibrary = true } label: { label("PDFs", isOn: false) { symbol("file-type") } }
+              .buttonStyle(.plain)
+          }
+          tile("Trash", .trash, scope) { symbol("trash") }
+        }
+        .padding(.horizontal, 4)
+        .frame(minWidth: stripWidth)
+      }
+      .modifier(NotebookScrolling())
+      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { stripWidth = $0 }
+      .onChange(of: scope, initial: true) { proxy.scrollTo(scope) }
+      .background(alignment: .bottom) { Color.line.frame(height: 1) }
+      .padding(.horizontal, -12)
+    }
+    if let selected = path.last {
+      let children = app.library.children(of: selected.id)
+      let branch = children.isEmpty ? path.dropLast() : path[...]
+      if let parent = branch.last {
+        if branch.count > 1 { ancestors(branch) }
+        let siblings = children.isEmpty ? app.library.children(of: parent.id) : children
+        ScrollViewReader { proxy in
+          ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+              pill("All of \(parent.name)", parent)
+              ForEach(siblings) { child in pill(child.name, child) }
+            }
+          }
+          .modifier(NotebookScrolling())
+          .onChange(of: selected.id, initial: true) { proxy.scrollTo(selected.id) }
+        }
+        .padding(.top, 12)
       }
     }
-    .buttonStyle(PillStyle(isOn: notebookID == id, leading: 6)).focusable(false)
   }
-  private func symbol(_ name: String, _ color: Color, _ fill: Color) -> some View {
-    Icon(name, size: 20).foregroundStyle(color)
-      .frame(width: 52, height: 52).background(fill, in: .rect(cornerRadius: 13))
+  @State private var stripWidth: CGFloat = 0
+
+  private func ancestors(_ path: ArraySlice<Notebook>) -> some View {
+    ScrollViewReader { proxy in
+      ScrollView(.horizontal) {
+        HStack(spacing: 5) {
+          ForEach(path) { book in
+            if book.id != path.first?.id { Icon("chevron-right", size: 12) }
+            Button(book.name) { app.scope = .notebook(book.id) }
+              .buttonStyle(.plain).lineLimit(1).frame(maxWidth: 220).help(book.name)
+              .contextMenu { NotebookActions(app: app, notebook: book) }.id(book.id)
+          }
+        }
+        .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk)
+      }
+      .modifier(NotebookScrolling())
+      .onChange(of: path.last?.id, initial: true) { if let id = path.last?.id { proxy.scrollTo(id, anchor: .trailing) } }
+    }
+    .padding(.top, 14)
   }
-  private func tile(_ title: String, _ scope: NoteScope, @ViewBuilder icon: () -> some View) -> some View {
-    let isOn = notebookID.map { .notebook(app.library.root(of: $0)) == scope } ?? (app.scope == scope)
-    return Button { app.scope = scope } label: { label(title, isOn: isOn, icon: icon) }
-      .buttonStyle(.plain)
-      .focusable(false)
-      .accessibilityAddTraits(isOn ? .isSelected : [])
+
+  private func pill(_ title: String, _ book: Notebook) -> some View {
+    Button { app.scope = .notebook(book.id) } label: {
+      HStack(spacing: 7) {
+        Thumbnail(tint: book.tint, seed: book.id, size: 20)
+        Text(title).lineLimit(1).truncationMode(.middle).frame(maxWidth: 200)
+      }
+    }
+    .buttonStyle(PillStyle(isOn: app.scope == .notebook(book.id), leading: 6))
+    .focusable(false).help(title).contextMenu { NotebookActions(app: app, notebook: book) }.id(book.id)
   }
-  private func label(_ title: String, isOn: Bool, @ViewBuilder icon: () -> some View) -> some View {
+
+  private func symbol(_ name: String) -> some View {
+    Icon(name, size: 20).frame(width: 52, height: 52).background(Color.strongFill, in: .rect(cornerRadius: 13))
+  }
+
+  private func tile(_ title: String, _ target: NoteScope, _ scope: NoteScope, linked: Bool = false, @ViewBuilder icon: () -> some View) -> some View {
+    Button { app.scope = target } label: { label(title, isOn: target == scope, linked: linked, icon: icon) }
+      .buttonStyle(.plain).focusable(false)
+      .accessibilityAddTraits(scope == target ? .isSelected : []).id(target)
+  }
+
+  private func label(_ title: String, isOn: Bool, linked: Bool = false, @ViewBuilder icon: () -> some View) -> some View {
     let icon = icon()
     return Hoverable { isHovered in
       VStack(spacing: 8) {
         icon
-        Text(title).font(.system(size: 13, weight: isOn ? .bold : .medium)).lineLimit(1)
-          .foregroundStyle(isOn || isHovered ? Color.ink : .secondaryInk)
-        Capsule().fill(isOn ? Color.ink : .clear).frame(width: 26, height: 3)
+        HStack(spacing: 4) {
+          if linked { Icon("folder-symlink", size: 14) }
+          Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+        }
+        .frame(maxWidth: 138).fixedSize(horizontal: true, vertical: false)
       }
-      .frame(width: 88)
-      .contentShape(.rect)
+      .foregroundStyle(isOn || isHovered ? Color.ink : .secondaryInk)
+      .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 13)
+      .overlay(alignment: .bottom) { if isOn { Capsule().fill(Color.ink).frame(height: 3).padding(.horizontal, 12) } }
+      .contentShape(.rect).help(title)
     }
   }
 }
@@ -208,13 +312,13 @@ private struct NoteFilters: View {
   let app: AppModel
   var body: some View {
     @Bindable var app = app
-    HStack(spacing: 8) {
+    Flow(spacing: 6) {
       Button { app.noteFilter.isPinned.toggle() } label: { PillLabel("Pinned", "pin") }.buttonStyle(PillStyle(isOn: app.noteFilter.isPinned))
       Button { app.noteFilter.hasOpenTasks.toggle() } label: { PillLabel("Open to-dos", "list-checks") }.buttonStyle(PillStyle(isOn: app.noteFilter.hasOpenTasks))
       Dropdown {
         MenuChoice.statuses(app.noteFilter.status, none: "Any status") { app.noteFilter.status = $0 }
       } label: {
-        MenuPill(title: app.noteFilter.status?.label ?? "Status", symbol: "circle", isOn: app.noteFilter.status != nil)
+        MenuPill(title: app.noteFilter.status?.label ?? "Status", symbol: app.noteFilter.status?.menuIcon ?? "circle", isOn: app.noteFilter.status != nil)
       }
       .fixedSize()
       Dropdown(width: 224) {
@@ -225,9 +329,10 @@ private struct NoteFilters: View {
       } label: {
         MenuPill(title: app.noteFilter.tag ?? "Tags", symbol: "hash", isOn: app.noteFilter.tag != nil)
       }
-      .fixedSize()
+      .frame(maxWidth: 142).fixedSize().help(app.noteFilter.tag ?? "Tags")
       if app.noteFilter.isActive {
-        Button("Clear") { app.noteFilter = NoteFilter() }.buttonStyle(.plain).font(.system(size: 14, weight: .medium))
+        Button { app.noteFilter = NoteFilter() } label: { PillLabel("Clear", "x").frame(height: 32) }
+          .buttonStyle(.plain).font(.system(size: 14, weight: .medium))
           .foregroundStyle(Color.secondaryInk).padding(.leading, 4)
       }
     }

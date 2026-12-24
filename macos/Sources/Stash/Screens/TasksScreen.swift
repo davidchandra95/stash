@@ -83,33 +83,47 @@ struct TasksScreen: View {
 /// The lists, and then the filters.
 private struct TaskTabs: View {
   let app: AppModel
+  @State private var rowWidth: CGFloat?
+  @State private var position = ScrollPosition()
+
   var body: some View {
-    ScrollViewReader { scroll in
-      ScrollView(.horizontal) {
-        HStack(spacing: 8) {
-          ForEach(TaskList.allCases) { list in
-            pill(list.label, app.library.count(list, today: app.today), isOn: open == nil && app.taskList == list) {
-              app.taskList = list
-              app.selectedTaskID = nil
-            }
+    HStack(spacing: 8) {
+      tabs.frame(maxWidth: rowWidth)
+      Button { app.newFilter() } label: { PillLabel("Filter", "plus") }
+        .buttonStyle(PillStyle()).focusable(false).fixedSize()
+        .creationAnchor(.newFilter).help("New filter").accessibilityLabel("New filter")
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private var tabs: some View {
+    ScrollView(.horizontal) {
+      HStack(spacing: 8) {
+        ForEach(TaskList.allCases) { list in
+          pill(list.label, app.library.count(list, today: app.today), isOn: open == nil && app.taskList == list) {
+            app.taskList = list
+            app.selectedTaskID = nil
           }
-          Rectangle().fill(Color.line).frame(width: 1, height: 24).padding(.horizontal, 4)
-          ForEach(app.preferences.filters) { filter in
-            pill(filter.name, app.library.count(filter, today: app.today), symbol: "funnel", isOn: open == filter.id) { app.openFilter(filter.id) }
-              .contextMenu { FilterItems(app: app, filter: filter) }
-              .id(filter.id)
-          }
-          Button { app.newFilter() } label: { PillLabel("Filter", "plus") }.buttonStyle(PillStyle()).focusable(false)
-            .help("New filter").accessibilityLabel("New filter")
+        }
+        Rectangle().fill(Color.line).frame(width: 1, height: 24).padding(.horizontal, 4)
+        ForEach(app.preferences.filters) { filter in
+          pill(filter.name, app.library.count(filter, today: app.today), symbol: "funnel", isOn: open == filter.id) { app.openFilter(filter.id) }
+            .contextMenu { FilterItems(app: app, filter: filter) }
+            .creationAnchor(.filterTab(filter.id)).id(filter.id)
         }
       }
-      .scrollIndicators(.never)
-      .task(id: open) {
-        // A filter that was just made is out of reach until the row has grown.
-        try? await Task.sleep(for: .milliseconds(100))
-        // Centered, as a filter half in sight would otherwise stay so.
-        if !Task.isCancelled, let open { withAnimation { scroll.scrollTo(open, anchor: .center) } }
-      }
+      .scrollTargetLayout()
+      .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
+    }
+    .scrollIndicators(.never)
+    .scrollPosition($position)
+    .task(id: open) {
+      guard let open else { return }
+      // The new tab and its count reach their final width after the form fades out.
+      try? await Task.sleep(for: .milliseconds(200))
+      guard !Task.isCancelled else { return }
+      if open == app.preferences.filters.last?.id { position.scrollTo(edge: .trailing) }
+      else { position.scrollTo(id: open, anchor: .center) }
     }
   }
   private var open: String? { app.filter(app.filterID)?.id }

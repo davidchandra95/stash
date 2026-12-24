@@ -306,10 +306,14 @@ struct SectionHeading: View {
 struct EmptyMessage: View {
   let title: String
   let message: String
+  var action: (title: String, run: () -> Void)? = nil
   var body: some View {
     VStack(spacing: 4) {
       Text(title).font(.system(size: 19, weight: .semibold))
       Text(message).font(.system(size: 15)).foregroundStyle(Color.secondaryInk).multilineTextAlignment(.center)
+      if let action {
+        Button(action.title, action: action.run).buttonStyle(BlockButtonStyle()).creationAnchor(.empty).padding(.top, 12)
+      }
     }
     .frame(maxWidth: .infinity)
     .padding(.vertical, 56)

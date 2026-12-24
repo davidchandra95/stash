@@ -530,6 +530,102 @@ struct ShellTests {
 
   // MARK: Projects
 
+  @Test func creationFormExpandsAndDismissesOutside() async throws {
+    let content = try #require(window.contentView)
+    func click(_ point: CGPoint) async throws {
+      for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        let event = try #require(NSEvent.mouseEvent(with: kind, location: content.convert(point, to: nil),
+          modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        NSApp.sendEvent(event)
+        try await settle(0.05)
+      }
+      try await settle(0.3)
+    }
+
+    window.setContentSize(NSSize(width: 720, height: 480))
+    window.alphaValue = 0
+    window.orderBack(nil)
+    defer { window.orderOut(nil) }
+    app.show(.projects)
+    app.newProject(from: .page)
+    try await settle(0.3)
+    try await type("A draft")
+    let field = try #require(window.firstResponder as? LineView)
+    let before = content.convert(field.bounds, from: field)
+    try await click(CGPoint(x: before.maxX - 18, y: before.midY - 43))
+    let after = content.convert(field.bounds, from: field)
+    #expect(after.minY < before.minY && after.minY > 0, "The options fit in the shortest window")
+    #expect(field.string == "A draft" && app.overlay == .project)
+    if let folder = ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] {
+      let image = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+      content.cacheDisplay(in: content.bounds, to: image)
+      try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: "Project-options.png"))
+    }
+    try await click(CGPoint(x: 80, y: 180))
+    #expect(app.overlay == nil && app.projectID == nil)
+  }
+
+  @Test func creationFormAcceptsProjectDetails() async throws {
+    app.show(.projects)
+    app.newProject(from: .page)
+    try await settle(0.3)
+    try await type("  Plants  ")
+    try await key("\t", code: 48)
+    try await type("Buy seeds")
+    #expect((window.firstResponder as? NSTextView)?.string == "Buy seeds")
+    try await key("\u{19}", code: 48)
+    try await returnKey()
+    try await settle(0.3)
+    let project = try #require(app.library.project(app.projectID))
+    #expect(project.name == "Plants" && project.details == "Buy seeds")
+  }
+
+  @Test func creationFormsKeepFocusAndCancelCleanly() async throws {
+    let projects = app.library.projects.count, habits = app.library.habits.count
+    for area in [Area.projects, .habits] {
+      app.show(area)
+      try await settle()
+      if area == .projects { app.newProject(from: .page) } else { app.newHabit(from: .page) }
+      try await settle(0.3)
+      let name = try #require(window.firstResponder as? LineView)
+      let content = try #require(window.contentView)
+      let rect = content.convert(name.bounds, from: name)
+      #expect(rect.minX > content.bounds.midX && rect.maxX < content.bounds.maxX)
+      #expect(rect.minY > 140 && rect.minY < 220, "The name field is below the page button")
+      try await type("   ")
+      try await returnKey()
+      #expect(app.overlay != nil)
+      try await type("Temporary")
+      try await escape()
+      try await settle(0.25)
+      #expect(app.overlay == nil && app.area == area)
+    }
+    #expect(app.library.projects.count == projects && app.library.habits.count == habits)
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
+  func creationCardPictures() async throws {
+    let folder = URL(filePath: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"]!)
+    for area in [Area.projects, .habits] {
+      app.show(area)
+      try await settle()
+      if area == .projects { app.newProject(from: .page) } else { app.newHabit(from: .page) }
+      for (width, height, dark) in [(1280, 800, false), (1280, 800, true), (900, 650, false), (900, 650, true), (720, 480, false)] {
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.setContentSize(NSSize(width: width, height: height))
+        try await settle(0.3)
+        let view = try #require(window.contentView)
+        let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: image)
+        let file = "\(area.title)-\(width)-\(dark ? "dark" : "light").png"
+        try image.representation(using: .png, properties: [:])!.write(to: folder.appending(path: file))
+      }
+      app.dismissOverlay()
+      try await settle(0.25)
+    }
+  }
+
   @Test func namesAProjectAtOnce() async throws {
     app.newProject()
     try await settle(0.3)
@@ -1486,6 +1582,51 @@ struct ShellTests {
 
   // MARK: Filters
 
+  @Test func filterMenuKeepsMultipleChoicesAndClearsThem() async throws {
+    app.show(.tasks)
+    app.newFilter()
+    window.alphaValue = 0
+    window.orderBack(nil)
+    defer { window.orderOut(nil) }
+    try await settle(0.3)
+    try await type("Important")
+    let name = try #require(window.firstResponder as? LineView)
+    let rect = window.contentView!.convert(name.bounds, from: name)
+    func click(_ target: NSWindow, _ point: CGPoint) async throws {
+      for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        let event = try #require(NSEvent.mouseEvent(with: kind, location: target.contentView!.convert(point, to: nil),
+          modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber,
+          context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        NSApp.sendEvent(event)
+        try await settle(0.05)
+      }
+      try await settle(0.25)
+    }
+    try await click(window, CGPoint(x: rect.midX, y: rect.midY + 88))
+    let menu = try #require(window.childWindows?.first(where: { $0.isVisible }))
+    menu.alphaValue = 0
+    defer { menu.orderOut(nil) }
+    let list = try #require(menu.contentView)
+    let top: CGFloat = list.isFlipped ? 1 : -1
+    func choose(_ row: Int) async throws {
+      let offset = CGFloat(21 + row * 32 + (row > 0 ? 9 : 0))
+      try await click(menu, CGPoint(x: list.bounds.midX, y: top > 0 ? offset : list.bounds.height - offset))
+      #expect(menu.isVisible && app.overlay == .filter)
+    }
+    try await choose(1)
+    try await choose(2)
+    try await choose(0)
+    try await choose(1)
+    try await choose(3)
+    menu.performClose(nil)
+    try await settle()
+    window.makeFirstResponder(name)
+    try await returnKey()
+    try await settle()
+    let saved = try #require(app.filter(app.filterID))
+    #expect(saved.priorities == [.high, .low])
+  }
+
   @Test func makesAndUsesAFilter() async throws {
     app.show(.tasks)
     app.newFilter()
@@ -1540,9 +1681,15 @@ struct ShellTests {
       try await type("A longer name")
       try await returnKey()
       try await settle(0.8)
-      // Only the button for another one, and the space before it, may be out of sight.
+      // The add button stays outside the scroll view. The new filter must be visible.
       let hidden = scroll.documentView!.frame.width - scroll.contentView.bounds.maxX
-      #expect(hidden < 92, "\(hidden) hidden")
+      if let folder = ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] {
+        let content = try #require(window.contentView)
+        let image = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+        content.cacheDisplay(in: content.bounds, to: image)
+        try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: "filter-scroll.png"))
+      }
+      #expect(hidden < 2, "\(hidden) hidden")
     }
   }
 
@@ -1559,7 +1706,7 @@ struct ShellTests {
     }
     for (name, dark, width, prepare) in [
       ("filter", false, 1240.0, work), ("filter-dark", true, 1240, work), ("filter-form", false, 1240, form), ("filter-form-dark", true, 1240, form),
-      ("filter-many", false, 1240, many), ("narrow-filter", false, 720, { $0.openFilter("work"); $0.selectedTaskID = "task-1" }),
+      ("filter-many", false, 1240, many), ("filter-small", true, 720, many), ("narrow-filter", false, 720, { $0.openFilter("work"); $0.selectedTaskID = "task-1" }),
     ] as [(String, Bool, Double, (AppModel) -> Void)] {
       let app = AppModel.sample()
       prepare(app)

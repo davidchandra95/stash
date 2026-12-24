@@ -38,7 +38,7 @@ struct Toast: Identifiable {
 /// What the window shows, and the actions shared by its screens, menus and shortcuts.
 @MainActor @Observable
 final class AppModel {
-  enum Overlay { case quickAdd, search, bodySearch, project, habit, notebook, filter, settings }
+  enum Overlay { case quickAdd, search, bodySearch, project, editProject, habit, filter, settings }
 
   let library: Library
   /// Nil for the sample, which isn't saved.
@@ -59,7 +59,7 @@ final class AppModel {
   /// The note with the cursor, when two are side by side.
   var focusedNoteID: String?
   /// The notebook in the form.
-  private(set) var editedNotebook: Notebook?
+  var editedNotebook: Notebook?
   var notebookBeingDeleted: Notebook?
 
   var scope = NoteScope.all
@@ -111,6 +111,8 @@ final class AppModel {
 
   var settingsPage = SettingsPage.appearance
 
+  enum CreationOrigin: Hashable { case toolbar, page, empty, newFilter, editFilter, filterTab(String) }
+  private(set) var creationOrigin: CreationOrigin = .toolbar
   private(set) var overlay: Overlay?
   /// Counts openings, so that opening again never brings back a panel that is still fading out.
   private(set) var overlayNumber = 0
@@ -610,9 +612,9 @@ final class AppModel {
 
   func notebookDraft(in parentID: String? = nil) -> Notebook {
     var parent = library.notebook(parentID)
-    if parentID == nil, area == .notes, case .notebook(let id) = scope,
-      let root = library.notebook(library.root(of: id)), root.rootID == nil {
-      parent = root
+    if parentID == nil, area == .notes, case .notebook(let id) = scope {
+      let path = library.notebookPath(to: id)
+      if path.allSatisfy({ $0.rootID == nil }) { parent = path.last }
     }
     return Notebook(name: "", tint: parent?.tint ?? nextTint, parentID: parent?.id)
   }
@@ -638,8 +640,8 @@ final class AppModel {
     open(library.addNotebook(named: name, tint: draft.tint, parentID: draft.parentID))
   }
   func editNotebook(_ id: String) {
-    editedNotebook = library.notebook(id)
-    if editedNotebook != nil { present(.notebook) }
+    guard let book = library.notebook(id), book.rootID == nil else { return }
+    editedNotebook = book
   }
   func open(_ notebook: Notebook) {
     show(.notes)
@@ -661,14 +663,15 @@ final class AppModel {
     finishEdit()
     (projectID, selectedTaskID) = (nil, nil)
   }
-  func newProject() {
+  func newProject(from origin: CreationOrigin = .toolbar) {
+    creationOrigin = origin
     let tint = Tint.allCases.min { a, b in library.projects.count { $0.tint == a } < library.projects.count { $0.tint == b } }!
     editedProject = Project(name: "", tint: tint)
     present(.project)
   }
   func editProject(_ id: String) {
     editedProject = library.project(id)
-    if editedProject != nil { present(.project) }
+    if editedProject != nil { present(.editProject) }
   }
   func save(_ project: Project) {
     dismissOverlay()
@@ -692,7 +695,8 @@ final class AppModel {
 
   // MARK: Habits
 
-  func newHabit() {
+  func newHabit(from origin: CreationOrigin = .toolbar) {
+    creationOrigin = origin
     let tint = Tint.allCases.min { a, b in library.habits.count { $0.tint == a } < library.habits.count { $0.tint == b } }!
     editedHabit = Habit(name: "", tint: tint, start: today)
     present(.habit)
@@ -830,10 +834,12 @@ final class AppModel {
   }
   func newFilter() {
     guard preferences.filters.count < TaskFilter.limit else { return say("You can save \(TaskFilter.limit) filters. Delete one to add another.") }
+    creationOrigin = .newFilter
     editedFilter = TaskFilter()
     present(.filter)
   }
-  func editFilter(_ id: String) {
+  func editFilter(_ id: String, from origin: CreationOrigin = .editFilter) {
+    creationOrigin = origin
     editedFilter = filter(id)
     if editedFilter != nil { present(.filter) }
   }

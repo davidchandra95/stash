@@ -65,9 +65,9 @@ extension AppModel {
   func folderChoices(_ book: Notebook, root: String) -> [MenuChoice] {
     var items = [
       MenuChoice("New Note Here", "notebook-pen") { self.newNote(in: book.id) },
-      MenuChoice("New Subfolder…", "folder.badge.plus") { self.newNotebook(in: book.id) },
+      MenuChoice("New Subfolder…", "folder-symlink") { self.newNotebook(in: book.id) },
       .divider,
-      MenuChoice("Refresh Folder", "arrow.clockwise") {
+      MenuChoice("Refresh Folder", "refresh-cw") {
         self.folderTask { storage in
           try await storage.refreshFolder(root)
           self.say("Folder refreshed")

@@ -6,7 +6,7 @@ struct FilterItems: View {
   let app: AppModel
   let filter: TaskFilter
   var body: some View {
-    Button("Edit…", icon: "pencil") { app.editFilter(filter.id) }
+    Button("Edit…", icon: "pencil") { app.editFilter(filter.id, from: .filterTab(filter.id)) }
     Button("Duplicate", icon: "copy") { app.duplicateFilter(filter.id) }.disabled(app.preferences.filters.count >= TaskFilter.limit)
     Divider()
     Button(role: .destructive) { app.deleteFilter(filter.id) } label: { MenuLabel(title: "Delete", icon: "trash") }
@@ -18,12 +18,12 @@ struct FilterButtons: View {
   var body: some View {
     ViewThatFits(in: .horizontal) {
       HStack(spacing: 8) {
-        Button("Edit filter") { app.editFilter(filter.id) }.buttonStyle(BlockButtonStyle())
+        Button("Edit filter") { app.editFilter(filter.id) }.buttonStyle(BlockButtonStyle()).creationAnchor(.editFilter)
         Button("Delete filter") { app.deleteFilter(filter.id) }.buttonStyle(BlockButtonStyle())
       }
       .fixedSize()
       HStack(spacing: 0) {
-        IconButton(title: "Edit filter", symbol: "pencil") { app.editFilter(filter.id) }
+        IconButton(title: "Edit filter", symbol: "pencil") { app.editFilter(filter.id) }.creationAnchor(.editFilter)
         IconButton(title: "Delete filter", symbol: "trash") { app.deleteFilter(filter.id) }
       }
     }
@@ -59,88 +59,67 @@ struct FilterForm: View {
   private var canSave: Bool { !filter.name.allSatisfy(\.isWhitespace) }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      Text(isNew ? "New filter" : "Edit filter").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.secondaryInk)
-      InputField(text: $filter.name, placeholder: "Name, like “Work this week”", size: 24, weight: .bold, takesFocus: true) { key, _ in
-        switch key {
-        case .submit: save()
-        case .escape: app.dismissOverlay()
-        default: return false
-        }
-        return true
+    let count = app.library.tasks.count { filter.matches($0, today: app.today) }
+    let tags = Set(app.library.tasks.flatMap(\.tags) + filter.tags).sorted()
+    CreationForm(app: app, title: "filter", placeholder: "Name, like “Work this week”", name: $filter.name,
+                 summary: count == 1 ? "1 match" : "\(count) matches", submitTitle: "Save filter", editing: !isNew, save: save) { _ in
+      row("Project", projects, \.projects) { $0 == TaskFilter.inbox ? "inbox" : "target" }
+      row("Priority", Priority.allCases.reversed().map { ($0, $0.label) }, \.priorities,
+          tint: { $0 == .none ? .ink : $0.color }) { $0 == .none ? "flag" : "flag.fill" }
+      row("Due", TaskFilter.Due.allCases.map { ($0, $0.label) }, \.dates, any: "Any time") { _ in "calendar-days" }
+      row("Tag", tags.map { ($0, "#" + $0) }, \.tags) { _ in "hash" }
+      CreationRow(title: "Show") {
+        Dropdown(width: 222) {
+          TaskFilter.Status.allCases.map { status in
+            MenuChoice(status.title, status.icon, selected: filter.status == status) { filter.status = status }
+          }
+        } label: { CreationValue(filter.status.title) }
+        .accessibilityLabel("Show, \(filter.status.title)")
       }
-      .onChange(of: filter.name) { if filter.name.count > TaskFilter.maxName { filter.name = String(filter.name.prefix(TaskFilter.maxName)) } }
-      .padding(.top, 6).padding(.bottom, 14)
-      Divider().overlay(Color.line)
-      // With many projects or tags the choices scroll, and the buttons stay in sight.
-      ViewThatFits(in: .vertical) {
-        choices
-        StashScrollView { choices }
-      }
-      HStack(spacing: 8) {
-        let count = app.library.tasks.count { filter.matches($0, today: app.today) }
-        Text(count == 1 ? "1 task matches now" : "\(count) tasks match now").font(.system(size: 14)).foregroundStyle(Color.secondaryInk).monospacedDigit()
-        Spacer()
-        Button("Cancel") { app.dismissOverlay() }.buttonStyle(BlockButtonStyle(isRaised: true)).keyboardShortcut(.cancelAction)
-        Button(isNew ? "Save filter" : "Save", action: save).buttonStyle(BlockButtonStyle(isPrimary: true))
-          .disabled(!canSave).opacity(canSave ? 1 : 0.4)
-      }
-      .padding(.top, 18)
     }
-    .padding(22)
-    .frame(maxWidth: 560)
-    .floating(radius: 16)
-    .onExitCommand { app.dismissOverlay() }
-    .accessibilityElement(children: .contain)
-    .accessibilityLabel(isNew ? "New filter" : "Edit filter")
+    .onChange(of: filter.name) {
+      if filter.name.count > TaskFilter.maxName { filter.name = String(filter.name.prefix(TaskFilter.maxName)) }
+    }
   }
 
-  private var choices: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      row("Priority", Priority.allCases.reversed().map { ($0, $0.label) }, \.priorities)
-      row("Due", TaskFilter.Due.allCases.map { ($0, $0.label) }, \.dates)
-      line("Show") {
-        Tabs("Show", selection: $filter.status, [.open: "Open", .done: "Completed", .all: "All"], isRaised: true)
-      }
-      // The rows that can get long come last.
-      row("Project", projects, \.projects)
-      // Tags and projects that are gone stay in sight while they are chosen, so they can be taken out.
-      let tags = Set(app.library.tasks.flatMap(\.tags) + filter.tags).sorted()
-      if !tags.isEmpty { row("Tag", tags.map { ($0, "#" + $0) }, \.tags) }
-    }
-    .padding(.top, 16)
-  }
+  // Keep missing projects and tags visible until the user removes them.
   private var projects: [(String, String)] {
     let all = app.library.projects
     return [(TaskFilter.inbox, "Inbox")] + all.map { ($0.id, $0.name) }
       + filter.projects.filter { id in id != TaskFilter.inbox && !all.contains { $0.id == id } }.map { ($0, "Deleted project") }
   }
-  /// Any number of them can be on.
-  private func row<Value: Hashable>(_ title: String, _ options: [(Value, String)], _ chosen: WritableKeyPath<TaskFilter, [Value]>) -> some View {
-    line(title) {
-      Flow(spacing: 6) {
-        ForEach(options, id: \.0) { value, label in
-          let isOn = filter[keyPath: chosen].contains(value)
-          Button(label) {
-            if isOn { filter[keyPath: chosen].removeAll { $0 == value } } else { filter[keyPath: chosen].append(value) }
+  private func row<Value: Hashable>(_ title: String, _ options: [(Value, String)], _ chosen: WritableKeyPath<TaskFilter, [Value]>,
+                                    any: String = "Any", tint: @escaping (Value) -> Color = { _ in .ink },
+                                    icon: @escaping (Value) -> String) -> some View {
+    let selection = Set(filter[keyPath: chosen])
+    let labels = options.filter { selection.contains($0.0) }.map(\.1)
+    let summary = labels.isEmpty ? any : labels.joined(separator: ", ")
+    return CreationRow(title: title) {
+      Dropdown(width: 254, allowsMultiple: true) {
+        [MenuChoice(any, "minus", selected: selection.isEmpty) { filter[keyPath: chosen] = [] }, .divider] +
+        options.map { value, label in
+          MenuChoice(label, icon(value), tint: tint(value), selected: selection.contains(value)) {
+            if filter[keyPath: chosen].contains(value) { filter[keyPath: chosen].removeAll { $0 == value } }
+            else { filter[keyPath: chosen].append(value) }
           }
-          .buttonStyle(PillStyle(isOn: isOn, isRaised: true)).focusable(false).lineLimit(1)
         }
-      }
-      .accessibilityElement(children: .contain)
-      .accessibilityLabel(title)
-    }
-  }
-  private func line(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
-    HStack(alignment: .top, spacing: 8) {
-      Text(title).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).frame(width: 84, height: 32, alignment: .leading)
-      content()
-      Spacer(minLength: 0)
+      } label: { CreationValue(summary) }
+      .disabled(options.isEmpty).opacity(options.isEmpty ? 0.55 : 1)
+      .accessibilityLabel("\(title), \(summary)")
     }
   }
   private func save() {
     guard canSave else { return }
     filter.name = String(filter.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(TaskFilter.maxName))
     app.save(filter)
+  }
+}
+
+private extension TaskFilter.Status {
+  var title: String {
+    switch self { case .open: "Open"; case .done: "Completed"; case .all: "All" }
+  }
+  var icon: String {
+    switch self { case .open: "circle"; case .done: "circle-check"; case .all: "list-checks" }
   }
 }

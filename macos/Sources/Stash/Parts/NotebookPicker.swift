@@ -8,7 +8,8 @@ struct NotebookOptions {
   struct Row {
     let book: Notebook?
     var id: String? { book?.id }
-    var title: String { book?.name ?? "No notebook" }
+    var emptyTitle = "No notebook"
+    var title: String { book?.name ?? emptyTitle }
     var path = ""
     var depth = 0
     var hasChildren = false
@@ -19,18 +20,16 @@ struct NotebookOptions {
   let current: String?
   let choose: (String?) -> Void
 
-  init(_ library: Library, current: String?, linked: Bool? = nil, choose: @escaping (String?) -> Void) {
+  init(_ library: Library, current: String?, linked: Bool? = nil, emptyTitle: String = "No notebook", choose: @escaping (String?) -> Void) {
     self.current = current
     self.choose = choose
-    let books = library.notebooksInOrder.filter { entry in
-      linked.map { $0 == (entry.notebook.rootID != nil) } ?? true
-    }
-    var result = linked == true ? [] : [Row(book: nil)]
+    let books = library.notebooksInOrder(linked: linked)
+    var result = linked == true ? [] : [Row(book: nil, emptyTitle: emptyTitle)]
     var parents: [String] = []
     var lastChild: [String: Int] = [:]
     for (book, depth) in books {
       if parents.count > depth { parents.removeLast(parents.count - depth) }
-      if let parent = book.parentID { lastChild[parent] = result.count }
+      if depth > 0, let parent = book.parentID { lastChild[parent] = result.count }
       if let i = result.indices.last, result[i].depth < depth { result[i].hasChildren = true }
       result.append(Row(book: book, path: parents.joined(separator: " › "), depth: depth))
       parents.append(book.name)

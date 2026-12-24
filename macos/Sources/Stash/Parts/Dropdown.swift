@@ -58,6 +58,7 @@ struct NativeChoices: View {
 struct Dropdown<Label: View>: View {
   var width: CGFloat = DropdownList.defaultWidth
   var edge: Edge = .bottom
+  var allowsMultiple = false
   let choices: () -> [MenuChoice]
   @ViewBuilder let label: Label
   @State private var open = false
@@ -66,7 +67,7 @@ struct Dropdown<Label: View>: View {
     Button { open.toggle() } label: { label }
       .buttonStyle(.plain)
       .popover(isPresented: $open, arrowEdge: edge) {
-        DropdownList(items: choices(), width: width) { open = false }
+        DropdownList(items: choices(), width: width, allowsMultiple: allowsMultiple) { open = false }
           .presentationBackground(Color.raised)
           .presentationCornerRadius(12)
       }
@@ -101,6 +102,7 @@ struct DropdownList: View {
   static let rowHeight: CGFloat = 32
   let items: [MenuChoice]
   let width: CGFloat
+  var allowsMultiple = false
   let close: () -> Void
   @State private var navigation = DropdownNavigation()
   @State private var notebooks: NotebookOptions?
@@ -119,6 +121,8 @@ struct DropdownList: View {
       highlight = nil
     } else if navigation.navigate(item, at: index) {
       highlight = nil
+    } else if allowsMultiple {
+      item.action()
     } else {
       close()
       DispatchQueue.main.async(execute: item.action)

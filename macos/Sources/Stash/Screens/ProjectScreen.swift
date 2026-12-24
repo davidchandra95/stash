@@ -248,23 +248,21 @@ private struct BoardCard: View {
   }
 }
 
-/// Names a new project or changes one.
+/// Edits an existing project.
 struct ProjectForm: View {
   let app: AppModel
   @State private var project: Project
-  private let isNew: Bool
 
   init(app: AppModel, project: Project) {
     self.app = app
     _project = State(initialValue: project)
-    isNew = app.library.project(project.id) == nil
   }
   private var isBackwards: Bool { if let start = project.start, let end = project.end { end < start } else { false } }
   private var canSave: Bool { !project.name.allSatisfy(\.isWhitespace) && !isBackwards }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text(isNew ? "New project" : "Edit project").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.secondaryInk)
+      Text("Edit project").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.secondaryInk)
       // A SwiftUI field left the cursor in the page behind when the window was on screen.
       InputField(text: $project.name, placeholder: "Project name", size: 24, weight: .bold, takesFocus: true) { key, _ in
         switch key {
@@ -309,7 +307,7 @@ struct ProjectForm: View {
       HStack(spacing: 8) {
         Spacer()
         Button("Cancel") { app.dismissOverlay() }.buttonStyle(BlockButtonStyle(isRaised: true)).keyboardShortcut(.cancelAction)
-        Button(isNew ? "Create project" : "Save", action: save).buttonStyle(BlockButtonStyle(isPrimary: true))
+        Button("Save", action: save).buttonStyle(BlockButtonStyle(isPrimary: true))
           .disabled(!canSave).opacity(canSave ? 1 : 0.4)
       }
       .padding(.top, 18)
@@ -319,7 +317,7 @@ struct ProjectForm: View {
     .floating(radius: 16)
     .onExitCommand { app.dismissOverlay() }
     .accessibilityElement(children: .contain)
-    .accessibilityLabel(isNew ? "New project" : "Edit project")
+    .accessibilityLabel("Edit project")
   }
   private func row(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
     HStack(spacing: 8) {

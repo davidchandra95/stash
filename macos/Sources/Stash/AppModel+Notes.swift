@@ -132,8 +132,10 @@ extension AppModel {
   // MARK: Notebooks
 
   func save(_ notebook: Notebook) {
-    dismissOverlay()
-    library.updateNotebook(notebook.id) { ($0.name, $0.tint) = (notebook.name.trimmingCharacters(in: .whitespacesAndNewlines), notebook.tint) }
+    let name = notebook.name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty, let current = library.notebook(notebook.id), current.rootID == nil else { return }
+    editedNotebook = nil
+    library.updateNotebook(notebook.id) { ($0.name, $0.tint) = (name, notebook.tint) }
   }
   /// Without anything in it, it is deleted right away.
   func askToDeleteNotebook(_ id: String) {

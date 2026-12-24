@@ -14,6 +14,7 @@ struct InputField: NSViewRepresentable {
   /// Words to mark, in UTF-16 positions.
   var marks: [NSRange] = []
   var takesFocus = false
+  var selectsOnOpen = false
   /// Set to move the cursor, or to nowhere (`leave`) to stop typing. It is cleared once done.
   var cursor: Binding<Int?> = .constant(nil)
   static let leave = -1
@@ -128,7 +129,7 @@ final class LineView: NSTextView {
     DispatchQueue.main.async { [weak self] in
       guard let self else { return }
       window?.makeFirstResponder(self)
-      setSelectedRange(NSRange(location: (string as NSString).length, length: 0))
+      if owner.selectsOnOpen { selectAll(nil) } else { setSelectedRange(NSRange(location: (string as NSString).length, length: 0)) }
     }
   }
   override func becomeFirstResponder() -> Bool {

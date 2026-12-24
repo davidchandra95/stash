@@ -1,7 +1,8 @@
 import StashModel
+import StashStorage
 import SwiftUI
 
-/// Finds notes, projects, tasks and habits, and jumps to any part of the app.
+/// Finds notes, projects, tasks, habits and PDFs, and jumps to any part of the app.
 struct SearchPanel: View {
   let app: AppModel
   @State private var text = ""
@@ -29,6 +30,13 @@ struct SearchPanel: View {
       ) { app.open(note.id) }
     }
     guard let found else { return notes }
+    let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+    let pdfs = app.pdfs.library.documents.lazy.filter { pdf in
+      !words.isEmpty && words.allSatisfy { pdf.name.localizedStandardContains($0) }
+    }.prefix(6).map { pdf in
+      Row(id: "pdf-\(pdf.id)", group: "PDFs", title: pdf.name,
+          detail: pdf.unavailable ? "Unavailable" : "", symbol: "file-type") { app.openPDF(pdf) }
+    }
     let tasks = found.tasks.map { task in
       Row(
         id: "task-\(task.id)", group: "Tasks", title: task.title, detail: task.isDone ? "Done" : task.when(app.today),
@@ -54,6 +62,9 @@ struct SearchPanel: View {
         Row(id: "new-habit", group: "Actions", title: "New habit", symbol: "flame") { app.newHabit() },
         Row(id: "new-notebook", group: "Actions", title: "New notebook", symbol: "notebook") { app.newNotebook() },
       ]
+      + (app.storage != nil && !app.pdfs.importing ? [
+        Row(id: "import-pdf", group: "Actions", title: "Import PDF…", detail: "⌘O", symbol: "file-type") { app.choosePDF() }
+      ] : [])
       + Area.allCases.enumerated().map { index, area in
         Row(id: area.id.rawValue, group: "Actions", title: "Go to \(area.title)", detail: "⌘\(index + 1)", symbol: area.symbol) {
           app.show(area)
@@ -67,8 +78,9 @@ struct SearchPanel: View {
       ]
     let matching = actions.filter { query.isEmpty || $0.title.localizedStandardContains(query) }
     // "Go to tasks" is an action, unless a note is called that.
-    let isAction = !query.isEmpty && !found.notes.contains { $0.title.localizedStandardContains(query) }
-    return isAction ? matching + notes + projects + tasks + habits : notes + projects + tasks + habits + matching
+    let isAction = !query.isEmpty && pdfs.isEmpty && !found.notes.contains { $0.title.localizedStandardContains(query) }
+    let results = notes + projects + tasks + habits + Array(pdfs)
+    return isAction ? matching + results : results + matching
   }
 
   var body: some View {
@@ -76,7 +88,7 @@ struct SearchPanel: View {
     VStack(spacing: 0) {
       HStack(spacing: 12) {
         Icon("search", size: 20).foregroundStyle(Color.secondaryInk)
-        InputField(text: $text, placeholder: app.overlay == .bodySearch ? "Search in note bodies" : "Search notes, projects, tasks, habits and actions", size: 18, takesFocus: true) { key, _ in
+        InputField(text: $text, placeholder: app.overlay == .bodySearch ? "Search in note bodies" : "Search notes, projects, tasks, habits, PDFs and actions", size: 18, takesFocus: true) { key, _ in
           switch key {
           case .up where !rows.isEmpty: highlighted = (highlighted + rows.count - 1) % rows.count
           case .down where !rows.isEmpty: highlighted = (highlighted + 1) % rows.count

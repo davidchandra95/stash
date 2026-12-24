@@ -60,8 +60,11 @@ Known unrelated checks: the existing AccountMenu Escape focus-return test fails 
 
 Open **Notes > PDFs > Import PDF** or press ⌘O. Stash keeps a local copy. Reimporting
 identical bytes reuses the existing document ID and can repair a missing or truncated copy.
+Open **Contents** next to Back to browse bookmarks or page numbers. On narrow panes
+the list floats over the PDF and closes after a jump. The filename stays centered
+in the title bar. Use the floating toolbar at the bottom for page numbers and zoom.
 Open the zoom menu for Fit width, Fit height, Fit page or a percentage. Search with ⌘F
-and move between results with ⌘G or ⇧⌘G. The contents menu appears for PDFs with an outline.
+and move between results with ⌘G or ⇧⌘G.
 
 The native reader in `macos/Sources/Stash/PDFReader.swift` uses PDFKit. The Rust bridge
 resolves a registered document ID to its local managed file after checking its type and
@@ -75,7 +78,7 @@ A numeric scale of 1 uses 96 display points per 72 PDF points, matching the web 
 document and flushes them with pending note edits. Reading position survives a restart.
 Open tabs are session-only. The split ratio and pane choices are local Mac preferences.
 
-**Take notes** creates a single ordinary companion note on demand. Use the bookmark button
+**Note beside** opens or hides the companion note, creating it on first use. Use the bookmark button
 to insert a linked page reference, including on a scan. Select text and use the quote button
 to capture it. Click a citation to return to the page. The reader temporarily outlines
 matching text regions when available. A citation copied to another note can find an

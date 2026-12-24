@@ -6,15 +6,19 @@ struct DayPill: View {
   let title: String
   @Binding var day: Day?
   var isRequired = false
+  var inForm = false
   var isRaised = false
   @State private var isOpen = false
   @State private var month = Day.today.firstOfMonth
   var body: some View {
-    Button(day.map { Day.format($0, $0.year == Day.today.year ? "d MMM" : "d MMM yyyy") } ?? "None") {
-      month = (day ?? .today).firstOfMonth
-      isOpen = true
+    let date = day.map { Day.format($0, inForm || $0.year != Day.today.year ? "d MMM yyyy" : "d MMM") } ?? "None"
+    Group {
+      if inForm {
+        Button(action: show) { CreationValue(date, icon: "calendar-days") }.buttonStyle(.plain)
+      } else {
+        Button(date, action: show).buttonStyle(PillStyle(isRaised: isRaised))
+      }
     }
-    .buttonStyle(PillStyle(isRaised: isRaised))
     .accessibilityLabel("\(title) date, \(day.map { Day.format($0, "d MMMM yyyy") } ?? "none")")
     .popover(isPresented: $isOpen, arrowEdge: .bottom) {
       VStack(spacing: 12) {
@@ -35,6 +39,10 @@ struct DayPill: View {
       .padding(16)
       .background(Color.raised)
     }
+  }
+  private func show() {
+    month = (day ?? .today).firstOfMonth
+    isOpen = true
   }
 }
 
@@ -86,11 +94,12 @@ struct WeekdayPicker: View {
 struct FrequencyPicker: View {
   @Binding var frequency: HabitFrequency
   var isRaised = false
+  var inForm = false
   /// The weekdays chosen before, in case they are wanted again.
   @State private var days: Set<Int> = [1, 2, 3, 4, 5]
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Dropdown {
+      let menu = Dropdown {
         [
           MenuChoice("Every day", "repeat", selected: frequency == .daily) { frequency = .daily },
           MenuChoice("On some days", "calendar-days", selected: isOnSomeDays) { frequency = .weekdays(days) },
@@ -99,10 +108,12 @@ struct FrequencyPicker: View {
           MenuChoice(HabitFrequency.weekly(times).label, "calendar-days", selected: frequency == .weekly(times)) { frequency = .weekly(times) }
         }
       } label: {
-        MenuPill(title: isOnSomeDays ? "On some days" : frequency.label, isRaised: isRaised)
+        let label = isOnSomeDays ? "On some days" : frequency.label
+        if inForm { CreationValue(label) }
+        else { MenuPill(title: label, isRaised: isRaised) }
       }
-      .fixedSize()
       .accessibilityLabel("Repeat, \(frequency.label)")
+      if inForm { menu } else { menu.fixedSize() }
       if case .weekdays(let chosen) = frequency {
         WeekdayPicker(days: chosen) {
           days = $0

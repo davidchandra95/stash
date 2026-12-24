@@ -44,6 +44,55 @@ struct PDFTests {
     window.contentView?.layoutSubtreeIfNeeded()
   }
 
+  @Test func searchFindsImportedPDFByName() async throws {
+    defer { finish() }
+    let reader = try await open("text")
+    app.leavePDF()
+    app.present(.search)
+    try await settle()
+    let field = try #require(window.firstResponder as? LineView)
+    field.insertText("TEXT", replacementRange: NSRange(location: NSNotFound, length: 0))
+    try await settle()
+    try snapshot("pdf-search")
+    field.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    try await settle()
+    #expect(app.overlay == nil && app.pdfs.reader?.item.id == reader.item.id)
+  }
+
+  @Test func contentsAndToolsKeepReadingPosition() async throws {
+    defer { finish() }
+    let reader = try await open("text")
+    let view = try #require(window.contentView)
+    let initial = view.convert(reader.view.bounds, from: reader.view)
+    #expect(abs(initial.minY - 56) <= 1, "A single title bar and divider precede the page")
+    reader.go(3)
+    try await settle()
+    reader.showsContents = true
+    try await settle()
+    try snapshot("contents")
+    let withContents = view.convert(reader.view.bounds, from: reader.view)
+    #expect(withContents.width < initial.width && withContents.minX >= 250)
+    #expect(reader.position.page == 3)
+    reader.showsContents = false
+    try await settle()
+    #expect(reader.position.page == 3)
+    #expect(view.convert(reader.view.bounds, from: reader.view).width == initial.width)
+    reader.go(reader.count)
+    try await settle()
+    let scroll = try #require(reader.view.documentView?.enclosingScrollView)
+    let clip = scroll.contentView
+    var end = clip.bounds
+    end.origin.y = clip.isFlipped ? 1e8 : -1e8
+    clip.scroll(to: clip.constrainBoundsRect(end).origin)
+    try await settle()
+    try snapshot("last-page")
+    let last = try #require(reader.view.document?.page(at: reader.count - 1))
+    let bounds = reader.view.convert(last.bounds(for: reader.view.displayBox), from: last)
+    let bottom = view.convert(bounds, from: reader.view).maxY
+    #expect(view.bounds.maxY - bottom >= 66, "Last line must clear the tools")
+    #expect(await app.save())
+  }
+
   @Test func shortcutCyclesBetweenPDFAndNoteTabs() async throws {
     defer { finish() }
     app.newNote(titled: "Keep open")
@@ -167,6 +216,9 @@ struct PDFTests {
   func drawsReader() async throws {
     defer { finish() }
     let reader = try await open("text")
+    window.setContentSize(NSSize(width: 1280, height: 800))
+    try await settle()
+    try snapshot("single")
     let page = try #require(reader.view.document?.page(at: 0))
     reader.view.setCurrentSelection(page.selection(for: NSRange(location: 0, length: 55)), animate: false)
     await app.pdfAction(.quote)
@@ -175,12 +227,24 @@ struct PDFTests {
       window.appearance = NSAppearance(named: appearance)
       window.setContentSize(NSSize(width: width, height: height))
       try await settle()
-      let view = try #require(window.contentView)
-      let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-      view.cacheDisplay(in: view.bounds, to: image)
-      let target = URL(filePath: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"]!).appending(path: "p5-\(name).png")
-      try image.representation(using: .png, properties: [:])!.write(to: target)
+      try snapshot("p5-\(name)")
     }
+    app.pdfs.compactNote = false
+    window.setContentSize(NSSize(width: 728, height: 480))
+    try await settle()
+    try snapshot("small-split")
+    reader.showsContents = true
+    try await settle()
+    try snapshot("floating-contents")
     #expect(await app.save())
+  }
+
+  private func snapshot(_ name: String) throws {
+    guard let folder = ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] else { return }
+    let view = try #require(window.contentView)
+    let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: image)
+    let target = URL(filePath: folder).appending(path: "\(name).png")
+    try image.representation(using: .png, properties: [:])!.write(to: target)
   }
 }

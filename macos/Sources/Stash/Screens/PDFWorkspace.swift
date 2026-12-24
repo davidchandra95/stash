@@ -71,14 +71,16 @@ struct PDFWorkspace: View {
       let compact = width < 728 && app.pdfNote != nil
       let noteOnly = compact && app.pdfs.compactNote
       VStack(spacing: 0) {
-        header(compact)
+        if app.isFocusMode && !compact { FocusBar(app: app).zIndex(1) }
+        else { header(compact, width: width).zIndex(1) }
         if !app.isFocusMode, app.tabs.count + app.pdfs.tabs.count > 1 { TabRow(app: app) }
         Divider().overlay(Color.line)
         if reader.showsFind { findBar }
         HStack(spacing: 0) {
           let split = min(max(360, (width - 8) * app.pdfs.fraction), max(360, width - 368))
-          canvas
-            .frame(width: app.pdfNote == nil || compact ? width : split)
+          let pdfWidth = app.pdfNote == nil || compact ? width : split
+          readingPane(width: pdfWidth)
+            .frame(width: pdfWidth)
             .frame(width: noteOnly ? 0 : nil).clipped().accessibilityHidden(noteOnly)
           if let note = app.pdfNote {
             if !compact { divider(width - 8, split) }
@@ -95,7 +97,7 @@ struct PDFWorkspace: View {
     .onChange(of: reader.showsFind) { if reader.showsFind { app.pdfs.compactNote = false; finding = true } }
   }
 
-  @ViewBuilder private var canvas: some View {
+  @ViewBuilder private func readingPane(width: CGFloat) -> some View {
     if let error = reader.error {
       VStack {
         EmptyMessage(title: "Can’t open this PDF", message: error)
@@ -103,76 +105,135 @@ struct PDFWorkspace: View {
       }
       .frame(maxHeight: .infinity)
     } else {
-      PDFCanvas(reader: reader)
-        .overlay { if reader.count == 0 { ProgressView().controlSize(.small) } }
+      // A narrow split keeps the document wide enough to read. The list floats
+      // over it until a destination is chosen or the user clicks outside.
+      let floating = width < 640
+      let sidebar: CGFloat = reader.showsContents && !floating ? min(280, width - 360) : 0
+      HStack(spacing: 0) {
+        if sidebar > 0 { PDFContents(reader: reader).frame(width: sidebar) }
+        PDFCanvas(reader: reader).clipped()
+          .overlay(alignment: .bottom) {
+            if reader.count > 0 { tools(width: width - sidebar).padding(.bottom, 20) }
+          }
+          .overlay { if reader.count == 0 { ProgressView().controlSize(.small) } }
+      }
+      .overlay(alignment: .leading) {
+        if reader.showsContents && floating {
+          ZStack(alignment: .leading) {
+            Button { reader.showsContents = false } label: { Color.clear.contentShape(.rect) }
+              .buttonStyle(.plain).focusable(false).accessibilityLabel("Close contents")
+            PDFContents(reader: reader, dismissOnJump: true).frame(width: 260)
+          }
+        }
+      }
     }
   }
 
-  private func header(_ compact: Bool) -> some View {
+  private func header(_ compact: Bool, width: CGFloat) -> some View {
     @Bindable var desk = app.pdfs
-    return HStack(spacing: 4) {
-      IconButton(title: "Back to PDFs", symbol: "arrow-left") { app.leavePDF() }
+    let noteOnly = compact && desk.compactNote
+    return HStack(spacing: 6) {
+      Color.clear.frame(width: 70, height: 1)
+      IconButton(title: app.commandHelp("Back to PDFs", .back), symbol: "arrow-left") { app.leavePDF() }
+      IconButton(title: app.commandHelp(reader.showsContents ? "Hide contents" : "Show contents", .sidebar),
+                 symbol: "panel-left", isOn: reader.showsContents && !noteOnly) {
+        if noteOnly { desk.compactNote = false; reader.showsContents = true }
+        else { reader.showsContents.toggle() }
+      }
+      .disabled(reader.count == 0)
+      Spacer(minLength: 0)
       if compact {
         Tabs("Pane", selection: $desk.compactNote, [false: "PDF", true: "Notes"])
-      } else {
-        Text(reader.item.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-          .truncationMode(.middle).help(reader.item.name)
-      }
-      Spacer(minLength: 2)
-      if reader.count > 0 {
-        if !compact || !desk.compactNote {
-          if let outline = reader.view.document?.outlineRoot, outline.numberOfChildren > 0 {
-            Dropdown(width: 280) { outlineChoices(outline) } label: {
-              Icon("list-tree").frame(width: 32, height: 36).contentShape(.rect)
-            }.accessibilityLabel("Contents").help("Contents")
-          }
-          navigation
-          Dropdown(width: 180) { zoomChoices } label: { MenuPill(title: zoomLabel) }.fixedSize()
-          IconButton(title: app.commandHelp("Find in PDF", .find), symbol: "search", isOn: reader.showsFind) {
-            if reader.showsFind { dismissFind() } else { reader.showsFind = true }
-          }
-          IconButton(title: "Add page reference", symbol: "bookmark") { Task { await app.pdfAction(.reference) } }
-            .disabled(busy)
-          IconButton(title: "Add selected quote to note", symbol: "quote", isOn: reader.hasSelection) { Task { await app.pdfAction(.quote) } }
-            .disabled(busy || !reader.hasSelection).opacity(reader.hasSelection ? 1 : 0.4)
-        }
-      }
-      if app.pdfNote != nil {
         IconButton(title: "Hide companion note", symbol: "panel-right", isOn: true) { app.hidePDFNote() }
-      } else if reader.count > 0 || app.pdfs.library.companions[reader.item.id] != nil {
-        Button { Task { await app.pdfAction(.takeNotes) } } label: {
-          Label(companionTitle, icon: "notebook-pen")
+      } else if reader.count > 0 || desk.library.companions[reader.item.id] != nil {
+        let paired = app.pdfNote != nil
+        Button {
+          if paired { app.hidePDFNote() } else { Task { await app.pdfAction(.takeNotes) } }
+        } label: {
+          Label(companionTitle, icon: "columns-2")
         }
-        .buttonStyle(BlockButtonStyle()).fixedSize().disabled(busy)
+        .buttonStyle(BlockButtonStyle(isRaised: !paired)).fixedSize().disabled(!paired && busy)
+        .accessibilityAddTraits(paired ? .isSelected : [])
+        .help(paired ? "Hide companion note" : "Open a note beside this PDF")
       }
-      IconButton(title: app.isFocusMode ? "Leave focus mode" : "Focus mode", symbol: app.isFocusMode ? "minimize-2" : "maximize-2") {
-        app.isFocusMode.toggle()
-      }
+      IconButton(title: app.commandHelp(app.isFocusMode ? "Leave focus mode" : "Focus mode", .focus),
+                 symbol: app.isFocusMode ? "minimize-2" : "maximize-2") { app.isFocusMode.toggle() }
     }
-    .padding(.horizontal, 12).frame(height: 48)
+    .padding(.horizontal, 14).frame(height: 56)
+    .overlay {
+      Text(reader.item.name).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+        .frame(maxWidth: max(60, width - (compact ? 488 : 424))).help(reader.item.name)
+    }
+    .background { WindowHandle().background(Color.paper) }
   }
 
   private var busy: Bool { app.pdfs.busy || app.storage?.sync.isRunning == true }
   private var companionTitle: String {
-    guard let id = app.pdfs.library.companions[reader.item.id], let note = app.library.note(id) else { return "Take notes" }
-    return note.isTrashed ? "Note in Trash" : "Show notes"
+    if let id = app.pdfs.library.companions[reader.item.id], app.library.note(id)?.isTrashed == true { return "Note in Trash" }
+    return "Note beside"
   }
 
-  private var navigation: some View {
-    HStack(spacing: 0) {
-      IconButton(title: "Previous page", symbol: "chevron-left") { reader.go(reader.position.page - 1) }
-        .disabled(reader.position.page <= 1)
+  private func tools(width: CGFloat) -> some View {
+    let wide = width >= 550
+    return HStack(spacing: 2) {
+      tool("Previous page", "chevron-left", enabled: reader.position.page > 1) { reader.go(reader.position.page - 1) }
       TextField("Page", text: $page).textFieldStyle(.plain).multilineTextAlignment(.center)
-        .frame(width: 42, height: 28).background(Color.fill, in: .rect(cornerRadius: 7)).focused($editingPage)
-        .onSubmit {
+        .frame(width: 40, height: 28).background(.white.opacity(0.13), in: .rect(cornerRadius: 7)).focused($editingPage)
+        .accessibilityLabel("Page").onSubmit {
           if let number = Int(page) { reader.go(number) }
           editingPage = false
           page = "\(reader.position.page)"
         }
-      Text(" / \(reader.count)").foregroundStyle(Color.secondaryInk).fixedSize()
-      IconButton(title: "Next page", symbol: "chevron-right") { reader.go(reader.position.page + 1) }
-        .disabled(reader.position.page >= reader.count)
-    }.font(.system(size: 14)).monospacedDigit()
+      Text(" / \(reader.count)").foregroundStyle(.white.opacity(0.8)).fixedSize()
+      tool("Next page", "chevron-right", enabled: reader.position.page < reader.count) { reader.go(reader.position.page + 1) }
+      separator
+      if wide { tool("Zoom out", "minus") { changeZoom(0.8) } }
+      Dropdown(width: 180, edge: .top) { zoomChoices } label: {
+        Text(wide ? zoomLabel : "\(Int((reader.scale * 100).rounded()))%")
+          .foregroundStyle(.white).padding(.horizontal, 6).frame(height: 34).contentShape(.rect)
+      }
+      .fixedSize().help("Zoom and fit").accessibilityLabel("Zoom, \(zoomLabel)")
+      if wide { tool("Zoom in", "plus") { changeZoom(1.25) } }
+      separator
+      tool(app.commandHelp("Find in PDF", .find), "search", selected: reader.showsFind) {
+        if reader.showsFind { dismissFind() } else { reader.showsFind = true }
+      }
+      tool("Add page reference", "bookmark", enabled: !busy) { Task { await app.pdfAction(.reference) } }
+      tool("Add selected quote to note", "quote", label: wide ? "Add to note" : nil,
+           enabled: !busy && reader.hasSelection) { Task { await app.pdfAction(.quote) } }
+    }
+    .font(.system(size: 14, weight: .medium)).monospacedDigit().foregroundStyle(.white)
+    .padding(6)
+    .background {
+      Capsule().fill(Color(nsColor: .adaptive(0x0c0c0d, 0x2d2d31)))
+        .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+    }
+    .accessibilityElement(children: .contain).accessibilityLabel("PDF tools")
+  }
+
+  private var separator: some View {
+    Rectangle().fill(.white.opacity(0.2)).frame(width: 1, height: 20).padding(.horizontal, 3)
+  }
+
+  private func tool(_ title: String, _ icon: String, label: String? = nil,
+                    selected: Bool = false, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Hoverable { hovered in
+        HStack(spacing: 6) {
+          Icon(icon, size: 16)
+          if let label { Text(label).fontWeight(.semibold) }
+        }
+        .foregroundStyle(.white.opacity(enabled ? 1 : 0.45))
+        .padding(.horizontal, label == nil ? 0 : 10).frame(minWidth: 31, minHeight: 34)
+        .background(.white.opacity(selected || hovered && enabled ? 0.16 : 0), in: .capsule)
+        .contentShape(.rect)
+      }
+    }
+    .buttonStyle(.plain).focusable(false).fixedSize().disabled(!enabled).help(title).accessibilityLabel(title)
+  }
+
+  private func changeZoom(_ factor: Double) {
+    reader.zoom(.scale(min(5, max(0.25, reader.scale * factor))))
   }
 
   private var zoomLabel: String {
@@ -186,27 +247,12 @@ struct PDFWorkspace: View {
   private var zoomChoices: [MenuChoice] {
     let options: [(String, PDFZoom)] = [("Fit width", .width), ("Fit page", .page), ("Fit height", .height)]
     return [
-      MenuChoice("Zoom in", "plus") { reader.zoom(.scale(min(5, max(0.25, reader.scale * 1.25)))) },
-      MenuChoice("Zoom out", "minus") { reader.zoom(.scale(min(5, max(0.25, reader.scale / 1.25)))) },
+      MenuChoice("Zoom in", "plus") { changeZoom(1.25) },
+      MenuChoice("Zoom out", "minus") { changeZoom(0.8) },
     ] + (options + [50, 75, 100, 125, 150, 200].map { ("\($0)%", .scale(Double($0) / 100)) }).map { title, zoom in
       MenuChoice(title, "maximize-2", selected: reader.position.zoom == zoom) { reader.zoom(zoom) }
     }
   }
-  private func outlineChoices(_ parent: PDFOutline) -> [MenuChoice] {
-    (0..<parent.numberOfChildren).compactMap { index in
-      guard let child = parent.child(at: index) else { return nil }
-      let name = child.label ?? "Section \(index + 1)"
-      let destination = child.destination ?? (child.action as? PDFActionGoTo)?.destination
-      let jump = MenuChoice(name, "bookmark", enabled: destination != nil) {
-        if let destination { reader.view.go(to: destination) }
-      }
-      if child.numberOfChildren > 0 {
-        return .group(name, "list-tree") { (destination == nil ? [] : [jump]) + outlineChoices(child) }
-      }
-      return jump
-    }
-  }
-
   private var findBar: some View {
     @Bindable var reader = reader
     return HStack(spacing: 8) {

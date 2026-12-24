@@ -107,19 +107,32 @@ public final class Library {
   public func notebook(_ id: String?) -> Notebook? { notebooks.first { $0.id == id } }
   public func notebook(of note: Note) -> Notebook? { note.notebookIDs.first.flatMap { notebook($0) } }
   public func children(of id: String?) -> [Notebook] { notebooks.filter { $0.parentID == id } }
-  /// Every notebook, each followed by the ones inside it.
-  public var notebooksInOrder: [(notebook: Notebook, depth: Int)] {
-    func list(_ parent: String?, _ depth: Int) -> [(Notebook, Int)] {
-      children(of: parent).flatMap { [($0, depth)] + list($0.id, depth + 1) }
+  /// Keep library order among siblings. A linked folder can start inside a
+  /// regular notebook, so promote it when only linked destinations are allowed.
+  public func notebooksInOrder(linked: Bool? = nil) -> [(notebook: Notebook, depth: Int)] {
+    let allowed = notebooks.filter { book in linked.map { $0 == (book.rootID != nil) } ?? true }
+    let ids = Set(allowed.map(\.id))
+    let children = Dictionary(grouping: allowed) { $0.parentID.flatMap { ids.contains($0) ? $0 : nil } }
+    var stack = (children[nil] ?? []).reversed().map { ($0, 0) }
+    var result: [(Notebook, Int)] = []
+    while let (book, depth) = stack.popLast() {
+      result.append((book, depth))
+      for child in (children[book.id] ?? []).reversed() { stack.append((child, depth + 1)) }
     }
-    return list(nil, 0)
+    return result
   }
-  /// The top notebook that this one is in.
-  public func root(of id: String) -> String {
-    var id = id, seen: Set<String> = []
-    while seen.insert(id).inserted, let parent = notebook(id)?.parentID { id = parent }
-    return id
+
+  /// Ordered from the top notebook through the selection.
+  public func notebookPath(to id: String) -> [Notebook] {
+    var path: [Notebook] = [], seen: Set<String> = []
+    var next = notebook(id)
+    while let book = next, seen.insert(book.id).inserted {
+      path.append(book)
+      next = notebook(book.parentID)
+    }
+    return path.reversed()
   }
+  public func root(of id: String) -> String { notebookPath(to: id).first?.id ?? id }
   /// The notebook and everything inside it.
   private func family(of id: String) -> Set<String> {
     var found: Set<String> = [id], queue = [id]

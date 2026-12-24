@@ -22,10 +22,11 @@ struct ProjectsScreen: View {
           PageTitle("Projects")
           Spacer()
           Tabs("Layout", selection: $app.projectLayout, ProjectLayout.allCases.map { .init(value: $0, title: $0.rawValue.capitalized) })
-          Button { app.newProject() } label: { Label("New project", icon: "plus") }.buttonStyle(BlockButtonStyle()).focusable(false)
+          Button { app.newProject(from: .page) } label: { Label("New project", icon: "plus") }.buttonStyle(BlockButtonStyle()).focusable(false)
+            .creationAnchor(.page)
         }
         if all.isEmpty {
-          EmptyMessage(title: "No projects yet", message: "Start one to gather tasks, dates and a notebook.")
+          EmptyMessage(title: "No projects yet", message: "Start one to gather tasks, dates and a notebook.", action: ("New project", { app.newProject(from: .empty) }))
         } else {
           ViewThatFits(in: .horizontal) {
             HStack { stats(all); Spacer(); scope }
@@ -33,7 +34,8 @@ struct ProjectsScreen: View {
           }
           .padding(.top, 12).padding(.bottom, 24)
           if rows.isEmpty {
-            EmptyMessage(title: "No active or planned projects", message: "Choose All to see your other projects.")
+            EmptyMessage(title: "No active or planned projects", message: "Completed or paused projects are hidden.",
+                         action: ("Show all projects", { app.showsAllProjects = true }))
           } else {
             layouts(rows)
           }
@@ -42,7 +44,7 @@ struct ProjectsScreen: View {
       .padding(.horizontal, 32)
       .padding(.top, 28)
       .padding(.bottom, 60)
-      .frame(maxWidth: 1364)
+      .frame(maxWidth: app.projectLayout == .cards ? 1120 : 1364)
       .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
       .frame(maxWidth: .infinity)
     }

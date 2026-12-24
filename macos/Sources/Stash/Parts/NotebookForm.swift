@@ -2,18 +2,19 @@ import StashModel
 import SwiftUI
 
 extension View {
-  func newNotebookPopover(_ app: AppModel, draft: Binding<Notebook?>) -> some View {
+  func notebookPopover(_ app: AppModel, draft: Binding<Notebook?>, editing: Bool = false) -> some View {
     popover(item: draft, arrowEdge: .bottom) { notebook in
-      NewNotebookForm(app: app, draft: notebook) { draft.wrappedValue = nil }
+      NotebookForm(app: app, draft: notebook, editing: editing) { draft.wrappedValue = nil }
         .presentationBackground(Color.raised)
         .presentationCornerRadius(14)
     }
   }
 }
 
-struct NewNotebookForm: View {
+struct NotebookForm: View {
   let app: AppModel
   @State var draft: Notebook
+  var editing = false
   let close: () -> Void
   @State private var focused = false
   private var parent: Notebook? { app.library.notebook(draft.parentID) }
@@ -22,9 +23,9 @@ struct NewNotebookForm: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text(isFolder ? "New subfolder" : "New notebook")
+      Text(editing ? "Edit notebook" : isFolder ? "New subfolder" : "New notebook")
         .font(.system(size: 19, weight: .bold)).accessibilityAddTraits(.isHeader)
-      InputField(text: $draft.name, placeholder: "Name", takesFocus: true, onFocus: { focused = $0 }, onKey: { key, _ in
+      InputField(text: $draft.name, placeholder: "Name", takesFocus: true, selectsOnOpen: editing, onFocus: { focused = $0 }, onKey: { key, _ in
         switch key {
         case .submit: save()
         case .escape: close()
@@ -38,32 +39,20 @@ struct NewNotebookForm: View {
       .padding(.top, 14)
 
       if !isFolder { TintPicker(tint: $draft.tint, large: true).padding(.top, 8) }
-      HStack(spacing: 8) {
-        Text("Inside").font(.system(size: 14)).foregroundStyle(Color.secondaryInk).frame(width: 76, alignment: .leading)
-        if isFolder {
-          Text(parent?.name ?? "").lineLimit(1).truncationMode(.middle)
-        } else {
-          NotebookDropdown {
-            NotebookOptions(app.library, current: draft.parentID, linked: false) { draft.parentID = $0 }
-          } label: {
-            HStack(spacing: 8) {
-              Text(parent?.name ?? "Nothing").lineLimit(1).truncationMode(.middle)
-              Spacer(minLength: 0)
-              Icon("chevron-down", size: 14)
-            }
-            .padding(.leading, 14).padding(.trailing, 9).frame(height: 38)
-            .background(Color.raisedFill, in: .rect(cornerRadius: 9)).contentShape(.rect)
-          }
-          .accessibilityLabel("Inside, \(parent?.name ?? "Nothing")")
-        }
-      }
-      .font(.system(size: 15)).padding(.top, 10)
+      if !editing { inside }
 
       Button(action: save) {
-        Text(isFolder ? "Create subfolder" : "Create notebook").frame(maxWidth: .infinity)
+        Text(editing ? "Save" : isFolder ? "Create subfolder" : "Create notebook").frame(maxWidth: .infinity)
       }
       .buttonStyle(BlockButtonStyle(isPrimary: true)).disabled(!canSave).padding(.top, 14)
-      if !isFolder {
+      if editing {
+        Button("Delete notebook…") {
+          close()
+          DispatchQueue.main.async { app.askToDeleteNotebook(draft.id) }
+        }
+        .buttonStyle(.plain).font(.system(size: 14, weight: .medium)).foregroundStyle(Color.late)
+        .frame(maxWidth: .infinity, minHeight: 34).padding(.top, 5)
+      } else if !isFolder {
         Divider().overlay(Color.line).padding(.top, 16)
         Button {
           close()
@@ -86,9 +75,32 @@ struct NewNotebookForm: View {
     .onExitCommand(perform: close)
   }
 
+  private var inside: some View {
+    HStack(spacing: 8) {
+      Text("Inside").font(.system(size: 14)).foregroundStyle(Color.secondaryInk).frame(width: 76, alignment: .leading)
+      if isFolder {
+        Text(parent?.name ?? "").lineLimit(1).truncationMode(.middle)
+      } else {
+        NotebookDropdown {
+          NotebookOptions(app.library, current: draft.parentID, linked: false) { draft.parentID = $0 }
+        } label: {
+          HStack(spacing: 8) {
+            Text(parent?.name ?? "Nothing").lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 0)
+            Icon("chevron-down", size: 14)
+          }
+          .padding(.leading, 14).padding(.trailing, 9).frame(height: 38)
+          .background(Color.raisedFill, in: .rect(cornerRadius: 9)).contentShape(.rect)
+        }
+        .accessibilityLabel("Inside, \(parent?.name ?? "Nothing")")
+      }
+    }
+    .font(.system(size: 15)).padding(.top, 10)
+  }
+
   private func save() {
     guard canSave else { return }
     close()
-    app.addNotebook(draft)
+    if editing { app.save(draft) } else { app.addNotebook(draft) }
   }
 }
