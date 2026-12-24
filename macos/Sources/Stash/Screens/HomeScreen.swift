@@ -56,7 +56,7 @@ struct HomeScreen: View {
     }
   }
   private var today: some View {
-    let sections = app.library.sections(.today, today: app.today)
+    let sections = app.library.sections(.today, today: app.calendar.today, dates: app.taskDates)
     let overdue = sections.first { $0.title == "Overdue" }?.tasks.count ?? 0
     let tasks = sections.filter { $0.title != "Overdue" }.flatMap(\.tasks)
     return VStack(alignment: .leading, spacing: 0) {

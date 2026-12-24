@@ -50,10 +50,9 @@ public struct TimeBlock: Identifiable, Equatable, Sendable {
   public let start: Int, end: Int
   /// The exact end of the segment, before adding room for text. Nil for a point.
   public let until: Int?
+  public let span: CalendarSpan
   public var startsHere: Bool { !isContinued && until != nil }
-  public var endsHere: Bool {
-    task.work.map { $0.last == day } ?? (isContinued || start + (task.length ?? 0) <= 1440)
-  }
+  public var endsHere: Bool { span.last == day }
   public var timeLabel: String {
     let from = Clock(minutes: start)!.label
     guard let until else { return from }
@@ -63,7 +62,7 @@ public struct TimeBlock: Identifiable, Equatable, Sendable {
   public fileprivate(set) var lane = 0, lanes = 1
   public var id: String { "\(task.id) \(day.text)" }
   /// Whether the task began the day before.
-  public var isContinued: Bool { day != (task.work?.first ?? task.due) }
+  public var isContinued: Bool { day != span.first }
   public func isPast(_ today: Day, minute: Int) -> Bool { day < today || day == today && (until ?? end) <= minute }
 }
 
@@ -78,16 +77,18 @@ public enum CalendarLayout {
     public var id: String { "\(task.id) \(column)" }
   }
 
-  public static func allDayBars(_ entries: [Day: [TaskItem]], days: [Day]) -> [AllDayBar] {
+  public static func allDayBars(_ entries: [Day: [TaskItem]], days: [Day], in clock: CalendarClock = .local) -> [AllDayBar] {
     var bars: [AllDayBar] = []
     // The first column available in each row. Once a bar occupies a row,
     // none of the following tasks starting in this column can use it.
     var free: [Int] = []
     for (column, day) in days.enumerated() {
       var row = 0
-      for task in entries[day] ?? [] where task.calendarTime(on: day) == nil {
+      for task in entries[day] ?? [] {
+        let spanInView = clock.span(of: task)
+        guard spanInView?.time(on: day) == nil else { continue }
         var span = 1
-        if let work = task.work, work.covers(day) {
+        if let work = spanInView, work.covers(day) {
           guard column == 0 || work.first == day else { continue }
           span = min(days.count - column, day.days(until: work.last) + 1)
         }
@@ -102,59 +103,48 @@ public enum CalendarLayout {
   }
 
   /// Index only the visible slice of each period, including overnight continuations.
-  public static func entries(_ tasks: [TaskItem], days: [Day], showsDone: Bool) -> [Day: [TaskItem]] {
+  public static func entries(_ tasks: [TaskItem], days: [Day], showsDone: Bool, in clock: CalendarClock = .local) -> [Day: [TaskItem]] {
     guard let first = days.first, let last = days.last else { return [:] }
     var result: [Day: [TaskItem]] = [:]
-    for task in tasks where showsDone || !task.isDone {
-      if let work = task.work {
-        let from = max(first, work.first), to = min(last, work.last)
+    for task in tasks where task.isOpen || (showsDone && task.isDone) {
+      if let span = clock.span(of: task) {
+        let from = max(first, span.first), to = min(last, span.last)
         if from <= to {
           for day in from.following(from.days(until: to) + 1) { result[day, default: []].append(task) }
         }
-        if work.linked || task.due.map(work.covers) == true { continue }
+        if task.work?.linked != false || task.due.map(span.covers) == true { continue }
       }
-      guard let due = task.due else { continue }
-      if (first...last).contains(due) { result[due, default: []].append(task) }
-      if task.work == nil, let time = task.time, time.minutes + (task.length ?? 0) > 1440,
-        let next = due.adding(days: 1), (first...last).contains(next) {
-        result[next, default: []].append(task)
-      }
+      if let due = task.due, (first...last).contains(due) { result[due, default: []].append(task) }
     }
     return result
   }
 
-  public static func blocks(_ tasks: [TaskItem], on day: Day, minimumMinutes: Int = 15) -> [TimeBlock] {
-    let yesterday = day.adding(days: -1)
+  public static func blocks(_ tasks: [TaskItem], on day: Day, minimumMinutes: Int = 15,
+                            in clock: CalendarClock = .local, during hours: CalendarHours = .full) -> [TimeBlock] {
     var blocks = tasks.compactMap { task -> TimeBlock? in
-      if let work = task.work {
-        guard work.covers(day), case .timed(let from, let to, _) = work.period else { return nil }
-        let start = day == work.first ? Clock(from)!.minutes : 0
-        let end = to.map { Day($0) == day ? Clock($0)!.minutes : 1440 } ?? (start + 30)
-        return TimeBlock(task: task, day: day, start: start, end: min(1440, max(start + minimumMinutes, end)), until: to == nil ? nil : end)
-      }
-      guard let due = task.due, let time = task.time, due == day || due == yesterday else { return nil }
-      let start = due == day ? time.minutes : 0
-      let end = time.minutes + (task.length ?? 1) - (due == day ? 0 : 1440)
-      guard end > 0 else { return nil }
-      // Without an end a task fills half an hour.
-      let shown = task.length == nil && due == day ? start + 30 : end
-      return TimeBlock(task: task, day: day, start: start, end: min(1440, max(start + minimumMinutes, shown)),
-                       until: task.length == nil ? nil : min(1440, end))
+      guard let span = clock.span(of: task), let start = span.time(on: day)?.minutes else { return nil }
+      let until = span.until.map { span.endDay == day ? $0.minutes : 1440 }
+      let end = min(1440, max(start + minimumMinutes, until ?? (start + 30)))
+      return TimeBlock(task: task, day: day, start: start, end: end, until: until, span: span)
     }
     blocks.sort { a, b in
       a.start != b.start ? a.start < b.start : a.end != b.end ? a.end > b.end : a.task.id < b.task.id
     }
     // Tasks that touch each other, directly or through others, share the width.
     var first = 0, ends: [Int] = []
-    func finish(_ last: Int) { for index in first..<last { blocks[index].lanes = ends.count } }
+    func finish(_ last: Int) {
+      for index in first..<last where hours.isVisible(blocks[index]) { blocks[index].lanes = ends.count }
+    }
     for index in blocks.indices {
-      if blocks[index].start >= ends.max() ?? -1 {
+      let range = hours.bounds(blocks[index], minimumMinutes: minimumMinutes)
+      guard !range.isEmpty else { continue }
+      if range.lowerBound >= ends.max() ?? -1 {
         finish(index)
         (first, ends) = (index, [])
       }
-      let lane = ends.firstIndex { $0 <= blocks[index].start } ?? ends.count
+      let lane = ends.firstIndex { $0 <= range.lowerBound } ?? ends.count
       if lane == ends.count { ends.append(0) }
-      ends[lane] = blocks[index].end
+      ends[lane] = range.upperBound
       blocks[index].lane = lane
     }
     finish(blocks.count)
@@ -172,8 +162,8 @@ public enum CalendarLayout {
 
   /// The start of a task whose block moves to another place, also when it is held by its part after midnight.
   public static func start(of block: TimeBlock, movedTo day: Day, top: Int) -> (day: Day, minute: Int) {
-    let start = block.task.workStart.flatMap(Clock.init) ?? block.task.time!
-    let first = block.task.work?.first ?? block.task.due!
+    let start = block.span.from!
+    let first = block.span.first
     let from = start.minutes + top - block.start + block.day.days(until: first) * 1440
     let shift = Int((Double(from) / 1440).rounded(.down))
     return (day.adding(days: shift) ?? day, from - shift * 1440)

@@ -34,9 +34,10 @@ final class LeafAttachment: NSTextAttachment {
 public struct TaskAppearance: Equatable {
   let done: Bool
   let doing: Bool
+  let cancelled: Bool
   let detail: String
-  public init(done: Bool, doing: Bool, detail: String) {
-    (self.done, self.doing, self.detail) = (done, doing, detail)
+  public init(done: Bool, doing: Bool, cancelled: Bool = false, detail: String) {
+    (self.done, self.doing, self.cancelled, self.detail) = (done, doing, cancelled, detail)
   }
 }
 
@@ -82,10 +83,11 @@ final class InlineAttachment: NSTextAttachment {
     let line = NSMutableParagraphStyle()
     line.lineBreakMode = .byTruncatingTail
     if node.type.name == "taskReference" {
+      let closed = task?.done == true || task?.cancelled == true
       let result = NSMutableAttributedString(string: title, attributes: [
         .font: NSFont.systemFont(ofSize: font.pointSize * 0.88, weight: .medium),
-        .foregroundColor: task == nil || task?.done == true ? Theme.secondary : Theme.ink,
-        .strikethroughStyle: task?.done == true ? NSUnderlineStyle.single.rawValue : 0, .paragraphStyle: line,
+        .foregroundColor: task == nil || closed ? Theme.secondary : Theme.ink,
+        .strikethroughStyle: closed ? NSUnderlineStyle.single.rawValue : 0, .paragraphStyle: line,
       ])
       if let task, !task.detail.isEmpty {
         result.append(NSAttributedString(string: "  " + task.detail, attributes: [
@@ -118,7 +120,7 @@ final class InlineAttachment: NSTextAttachment {
         outline.stroke()
         let side = font.pointSize
         drawCheckbox(NSRect(x: 5, y: bounds.midY - side / 2, width: side, height: side),
-          done: task?.done == true, doing: task?.doing == true)
+          done: task?.done == true, doing: task?.doing == true, cancelled: task?.cancelled == true)
         let text = NSRect(x: side + 10, y: bounds.midY - label.size().height / 2,
           width: max(0, bounds.width - side - 17), height: label.size().height + 1)
         label.draw(with: text, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
@@ -146,7 +148,7 @@ final class InlineAttachment: NSTextAttachment {
   }
 }
 /// Draws a round checkbox. Expects a flipped context.
-func drawCheckbox(_ rect: NSRect, done: Bool, doing: Bool) {
+func drawCheckbox(_ rect: NSRect, done: Bool, doing: Bool, cancelled: Bool = false) {
   let circle = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
   if done {
     Theme.done.setFill()
@@ -168,7 +170,16 @@ func drawCheckbox(_ rect: NSRect, done: Bool, doing: Bool) {
   circle.lineWidth = 2
   (doing ? Theme.done : Theme.secondary).setStroke()
   circle.stroke()
-  if doing {
+  if cancelled {
+    let cross = NSBezierPath(), d = rect.width * 0.15
+    cross.move(to: .init(x: rect.midX - d, y: rect.midY - d))
+    cross.line(to: .init(x: rect.midX + d, y: rect.midY + d))
+    cross.move(to: .init(x: rect.midX + d, y: rect.midY - d))
+    cross.line(to: .init(x: rect.midX - d, y: rect.midY + d))
+    cross.lineCapStyle = .round
+    cross.lineWidth = 1.5
+    cross.stroke()
+  } else if doing {
     Theme.done.setFill()
     let center = NSPoint(x: rect.midX, y: rect.midY)
     let half = NSBezierPath()

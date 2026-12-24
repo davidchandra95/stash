@@ -56,6 +56,20 @@ public struct Preferences: Equatable, Sendable {
     public var view = CalendarView.week
     public var dayCount = 5
     public var weekCount = 2
+    /// Nil follows this Mac, including when travelling.
+    public var displayZone: String?
+    public var hours = CalendarHours.full
+    public var clock: CalendarClock { CalendarClock(CalendarClock.named(displayZone) ?? .current) }
+
+    public struct Split: Equatable, Sendable {
+      public var isOpen = false
+      public var width = 460
+      public var view = CalendarView.day
+      public var dayCount = 3
+      public var weekCount = 2
+      public init() {}
+    }
+    public var split = Split()
     public init() {}
   }
   public var calendar = Calendar()

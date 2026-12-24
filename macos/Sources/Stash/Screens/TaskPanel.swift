@@ -23,8 +23,10 @@ struct TaskPanel: View {
     StashScrollView {
       VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 6) {
-          Button { app.toggle(task) } label: {
-            Label(task.isDone ? "Reopen" : "Mark done", icon: task.isDone ? "undo-2" : "check")
+          Button {
+            if task.isCancelled { app.move(task, to: .toDo) } else { app.toggle(task) }
+          } label: {
+            Label(task.isOpen ? "Mark done" : "Reopen", icon: task.isOpen ? "check" : "undo-2")
           }
           .buttonStyle(BlockButtonStyle())
           Spacer(minLength: 0)
@@ -68,41 +70,56 @@ struct TaskPanel: View {
 
   @ViewBuilder private var properties: some View {
     let project = app.library.project(task.projectID)
+    let clock = app.calendar.clock, today = app.calendar.today
+    let schedule = clock.schedule(of: task)
+    let late = task.isOpen && (clock.due(of: task) ?? today) < today
     Dropdown(width: 248) { MenuChoice.projects(app.library, task.projectID) { app.setProject($0, of: task.id) } } label: {
       PropertyLine(title: "Project", symbol: "target", value: project?.name ?? "Inbox") {
         if let project { RoundedRectangle(cornerRadius: 3).fill(project.tint.waves[0]).frame(width: 10, height: 10) } else { Icon("inbox", size: 16) }
       }
     }
     .accessibilityLabel("Project, \(project?.name ?? "Inbox")")
-    line(task.work?.linked == false ? "Deadline" : "Date", "calendar-days", task.due == nil ? nil : task.when(app.today), color: task.isOverdue(app.today) ? .late : .ink, .date) {
-      SchedulePicker(task.schedule, choose: setSchedule)
+    line(task.work?.linked == false ? "Deadline" : "Date", "calendar-days", schedule.label(today), color: late ? .late : .ink, .date) {
+      SchedulePicker(schedule, today: today, choose: setSchedule)
     }
-    if let work = task.work {
+    .help(schedule.time == nil ? "Change date" : "Change date and time in \(clock.zone.identifier)")
+    if let work = task.work, !work.linked || schedule.time == nil {
+      let span = clock.span(work)
       Dropdown(width: 210) {
-        [MenuChoice("Show on calendar", "calendar-days") {
-          app.show(.calendar)
-          app.calendar.openDay(work.first)
-        }, MenuChoice("Remove work time", "x") {
+        let show = MenuChoice("Show on calendar", "calendar-days") {
+          if app.showsCalendarSplit {
+            app.selectedTaskID = nil
+            app.splitCalendar.openDay(span.first)
+          } else {
+            app.show(.calendar)
+            app.calendar.openDay(span.first)
+          }
+        }
+        let remove = MenuChoice("Remove work time", "x") {
           var after = task
-          after.work = nil
+          after.unschedule(in: clock)
           app.reschedule(task, after)
-        }]
+        }
+        return task.isCancelled ? [remove] : [show, remove]
       } label: {
-        PropertyLine(title: "Work", symbol: "clock", value: work.label(app.today)) { EmptyView() }
+        PropertyLine(title: "Work", symbol: "clock", value: span.label(today)) { EmptyView() }
       }
-      .accessibilityLabel("Work, \(work.label(app.today))")
+      .accessibilityLabel("Work, \(span.label(today))")
+      .help(span.label(today) + (span.from == nil ? "" : " · \(clock.zone.identifier)"))
     }
-    line("Repeat", "repeat", task.repeats?.label, .repeats) { SchedulePicker(task.schedule, page: .repeats, choose: setSchedule) }
+    line("Repeat", "repeat", task.repeats?.label, .repeats) { SchedulePicker(schedule, page: .repeats, today: today, choose: setSchedule) }
     let minutes = task.moment == nil ? [] : task.reminderMinutes(app.preferences.reminders)
-    line("Reminder", "bell", minutes.isEmpty ? nil : Reminders.summary(minutes, isTimed: task.isTimed), .reminders) {
+    let paused = task.isCancelled && !minutes.isEmpty
+    let reminder = minutes.isEmpty ? nil : Reminders.summary(minutes, isTimed: task.isTimed)
+    line("Reminder", "bell", paused ? "Paused" : reminder, .reminders) {
       // Reminders count back from a date, so without one that comes first.
       if task.moment == nil {
-        SchedulePicker(task.schedule, choose: setSchedule)
+        SchedulePicker(schedule, today: today, choose: setSchedule)
       } else {
         ReminderPicker(task: task) { reminders in app.library.updateTask(task.id) { $0.reminders = reminders } }
       }
     }
-    .help(task.moment == nil ? "Needs a date first" : "")
+    .help(paused ? "Reminders resume when you reopen this task." : task.moment == nil ? "Needs a date first" : "")
     Dropdown { MenuChoice.priorities(task.priority) { app.setPriority($0, of: task.id) } } label: {
       PropertyLine(title: "Priority", symbol: "flag", value: task.priority == .none ? nil : task.priority.label, color: task.priority.color) {
         if task.priority != .none { Icon("flag.fill", size: 16) }
@@ -115,8 +132,7 @@ struct TaskPanel: View {
     }
   }
   private func setSchedule(_ schedule: Schedule) {
-    if task.work != nil { app.setSchedule(schedule, of: task) }
-    else { app.library.updateTask(task.id) { $0.schedule = schedule } }
+    app.setSchedule(schedule, of: task)
   }
 
   /// A line whose value is chosen in a popover.
@@ -197,6 +213,7 @@ struct TaskPanel: View {
 extension TaskStage {
   var next: TaskStage? {
     switch self {
+    case .cancelled: .toDo
     case .toDo: .doing
     case .doing: .done
     case .done: nil
@@ -224,7 +241,7 @@ private struct TaskStatusRow: View {
   private var title: String { task.stage.label }
   private var color: Color {
     switch task.stage {
-    case .toDo: Color(nsColor: .adaptive(0x636870, 0x52565f))
+    case .toDo, .cancelled: Color(nsColor: .adaptive(0x636870, 0x52565f))
     case .doing: Color(hex: 0x0877dc)
     case .done: Self.green
     }

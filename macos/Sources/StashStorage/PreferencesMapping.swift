@@ -54,6 +54,13 @@ extension Preferences {
     if let days = own?["calendarDays"]?.int, (2...14).contains(days) { calendar.dayCount = days }
     if let weeks = own?["calendarWeeks"]?.int, (2...8).contains(weeks) { calendar.weekCount = weeks }
     calendar.showsDone = own?["showsDoneInCalendar"]?.bool ?? calendar.showsDone
+    if let name = own?["calendarZone"]?.string, CalendarClock.named(name) != nil { calendar.displayZone = name }
+    calendar.hours = CalendarHours(first: own?["firstHour"]?.int ?? 0, last: own?["lastHour"]?.int ?? 24)
+    calendar.split.isOpen = own?["calendarSplit"]?.bool ?? false
+    if let width = own?["calendarSplitWidth"]?.int, (320...840).contains(width) { calendar.split.width = width }
+    calendar.split.view = own?["calendarSplitView"]?.string.flatMap(CalendarView.init(rawValue:)) ?? .day
+    if let days = own?["calendarSplitDays"]?.int, (2...14).contains(days) { calendar.split.dayCount = days }
+    if let weeks = own?["calendarSplitWeeks"]?.int, (2...8).contains(weeks) { calendar.split.weekCount = weeks }
   }
   private static func accent(_ name: String) -> Accent? {
     switch name {
@@ -114,6 +121,14 @@ extension Preferences {
     set("calendarDays", \.calendar.dayCount, in: &own) { .int($0) }
     set("calendarWeeks", \.calendar.weekCount, in: &own) { .int($0) }
     set("showsDoneInCalendar", \.calendar.showsDone, in: &own) { .bool($0) }
+    set("calendarZone", \.calendar.displayZone, in: &own) { $0.map { .string($0) } ?? .null }
+    set("firstHour", \.calendar.hours.first, in: &own) { .int($0) }
+    set("lastHour", \.calendar.hours.last, in: &own) { .int($0) }
+    set("calendarSplit", \.calendar.split.isOpen, in: &own) { .bool($0) }
+    set("calendarSplitWidth", \.calendar.split.width, in: &own) { .int($0) }
+    set("calendarSplitView", \.calendar.split.view, in: &own) { .string($0.rawValue) }
+    set("calendarSplitDays", \.calendar.split.dayCount, in: &own) { .int($0) }
+    set("calendarSplitWeeks", \.calendar.split.weekCount, in: &own) { .int($0) }
     if !own.isEmpty { all[Self.own] = .object(own) }
     return .object(all)
   }

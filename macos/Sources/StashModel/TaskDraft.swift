@@ -113,11 +113,15 @@ public struct TaskDraft: Equatable {
     apply(to: &task)
     return task
   }
-  public func apply(to task: inout TaskItem) {
+  public func apply(to task: inout TaskItem, in clock: CalendarClock? = nil) {
     task.title = title
     task.details = details.trimmingCharacters(in: .whitespacesAndNewlines)
     task.projectID = projectID
-    task.schedule = schedule
+    if let clock {
+      if let changed = clock.setting(schedule, on: task) { task = changed }
+    } else {
+      task.schedule = schedule
+    }
     (task.priority, task.tags, task.reminders) = (priority, tags, reminders)
   }
 

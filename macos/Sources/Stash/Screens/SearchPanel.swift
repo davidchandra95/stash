@@ -39,8 +39,8 @@ struct SearchPanel: View {
     }
     let tasks = found.tasks.map { task in
       Row(
-        id: "task-\(task.id)", group: "Tasks", title: task.title, detail: task.isDone ? "Done" : task.when(app.today),
-        symbol: task.isDone ? "circle-check" : "circle",
+        id: "task-\(task.id)", group: "Tasks", title: task.title, detail: task.isOpen ? task.when(app.today) : task.stage.label,
+        symbol: task.stage.menuIcon,
         badge: app.library.project(task.projectID).map { ($0.name, $0.tint) }
       ) { app.reveal(task) }
     }

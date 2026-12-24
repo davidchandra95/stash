@@ -99,6 +99,7 @@ final class AppModel {
   var projectBeingDeleted: Project?
 
   let calendar = CalendarModel()
+  let splitCalendar = CalendarModel(isSplit: true)
 
   /// The habit whose details are open.
   private(set) var habitID: String?
@@ -120,6 +121,7 @@ final class AppModel {
   private(set) var toast: Toast?
   /// Changes at midnight, so lists move on while the app stays open.
   private(set) var today = Day.today
+  var taskDates: TaskDates { TaskDates(library.tasks, in: calendar.clock) }
 
   @ObservationIgnored weak var window: NSWindow?
   /// Whether the main window was closed while the app goes on.
@@ -156,9 +158,23 @@ final class AppModel {
   /// Without a notifier, reminders are listed but don't notify.
   init(library: Library, notifier: Notifier? = nil) {
     (self.library, self.notifier) = (library, notifier)
-    dayChanges = NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)
-      .sink { [weak self] _ in MainActor.assumeIsolated { self?.today = .today } }
+    // The selected zone can roll over at a different time from this Mac.
+    dayChanges = NotificationCenter.default.publisher(for: .NSCalendarDayChanged)
+      .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))
+      .map { _ in Date() }
+      .merge(with: Timer.publish(every: 60, on: .main, in: .common).autoconnect())
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] now in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          let day = Day(now)
+          if self.today != day { self.today = day }
+          self.calendar.refreshClock(now: now)
+          self.splitCalendar.refreshClock(now: now)
+        }
+      }
     calendar.onOptions = { [weak self] in self?.preferences.calendar = $0 }
+    splitCalendar.onOptions = calendar.onOptions
     followTaskReferences()
   }
 
@@ -173,6 +189,8 @@ final class AppModel {
   private func apply(_ new: Preferences, since old: Preferences) {
     if new.mode != old.mode { NSApp?.appearance = new.mode.appearance }
     if calendar.options != new.calendar { calendar.options = new.calendar }
+    if splitCalendar.options != new.calendar { splitCalendar.options = new.calendar }
+    if new.calendar.displayZone != old.calendar.displayZone { quickComposer.follow(calendar.clock) }
     if new.newTasks != old.newTasks { quickComposer.refresh() }
     if new.showsMenuBarIcon != old.showsMenuBarIcon { menuBar?.update() }
     guard !new.looks(like: old) else { return }
@@ -192,7 +210,9 @@ final class AppModel {
   }
   /// A new task being typed, with what Settings says about new tasks.
   func composer(_ defaults: Composer.Defaults = .init()) -> Composer {
-    Composer(library, defaults) { [weak self] in self?.preferences.newTasks ?? .init() }
+    var defaults = defaults
+    if defaults.calendarClock == nil { defaults.calendarClock = calendar.clock }
+    return Composer(library, defaults) { [weak self] in self?.preferences.newTasks ?? .init() }
   }
 
   // MARK: Storage
@@ -733,7 +753,8 @@ final class AppModel {
   func add(_ task: TaskItem) {
     library.add(task)
     let place = library.project(task.projectID).map { "to \($0.name)" }
-    let when = task.due.map { due in
+    let today = calendar.today
+    let when = calendar.clock.due(of: task).map { due in
       let day = due.name(today: today)
       return "for " + (abs(today.days(until: due)) <= 1 ? day.lowercased() : day)
     }
@@ -746,8 +767,14 @@ final class AppModel {
   }
   /// Shows a task in the list it is in.
   func reveal(_ task: TaskItem) {
+    if task.isCancelled, let owner = library.project(task.projectID) {
+      openProject(owner.id)
+      selectedTaskID = task.id
+      return
+    }
     let lists: [TaskList] = task.isDone ? [.completed] : [.today, .next7, .inbox, .high]
-    let list = lists.first { library.sections($0, today: today).contains { $0.tasks.contains { $0.id == task.id } } }
+    let dates = taskDates
+    let list = lists.first { library.sections($0, today: calendar.today, dates: dates).contains { $0.tasks.contains { $0.id == task.id } } }
     if let list { taskList = list }
     show(.tasks)
     selectedTaskID = task.id
@@ -763,7 +790,7 @@ final class AppModel {
   func editTask(_ id: String) {
     finishEdit()
     guard let task = library.task(id) else { return }
-    taskEdit = TaskEdit(id: id, composer: Composer(library, editing: task))
+    taskEdit = TaskEdit(id: id, composer: Composer(library, editing: task, clock: calendar.clock))
   }
   /// Changes the task under the pointer, or else the one whose details are open.
   func editTaskAtPointer() {
@@ -775,7 +802,9 @@ final class AppModel {
   func finishEdit(saving: Bool = true) {
     guard let edit = taskEdit else { return }
     taskEdit = nil
-    if saving, !edit.composer.draft.isEmpty { change(edit.id, { _ in "Task updated" }) { edit.composer.draft.apply(to: &$0) } }
+    if saving, !edit.composer.draft.isEmpty {
+      change(edit.id, { _ in "Task updated" }) { edit.composer.apply(to: &$0) }
+    }
   }
   /// Changes a task and offers to undo it, since it may leave the list.
   func change(_ id: String, _ message: (TaskItem) -> String?, _ change: (inout TaskItem) -> Void) {
@@ -785,7 +814,14 @@ final class AppModel {
     say(message) { [library] in library.restore(before) }
   }
   func setSchedule(_ schedule: Schedule, of task: TaskItem) {
-    change(task.id, { $0.due == task.due && $0.work == task.work ? nil : "“\($0.title)”: \($0.when(self.today))" }) { $0.schedule = schedule }
+    guard let current = library.task(task.id) else { return }
+    guard let next = calendar.clock.setting(schedule, on: current) else {
+      return say("That time does not exist in this time zone. Choose another time.")
+    }
+    change(task.id, { _ in
+      guard next.due != current.due || next.work != current.work else { return nil }
+      return "“\(next.title)”: \(schedule.label(self.calendar.today) ?? "No date")"
+    }) { $0 = next }
   }
   func setPriority(_ priority: Priority, of id: String) {
     change(id, { "“\($0.title)”: \(priority == .none ? "no" : priority.label.lowercased()) priority" }) { $0.priority = priority }
@@ -801,18 +837,28 @@ final class AppModel {
     }
   }
   func move(_ task: TaskItem, to stage: TaskStage) {
-    guard task.stage != stage else { return }
-    if stage == .done { complete(task) } else { library.updateTask(task.id) { $0.stage = stage } }
+    guard let before = library.task(task.id), before.stage != stage else { return }
+    if stage == .done { return complete(before) }
+    library.updateTask(task.id) { $0.stage = stage }
+    if stage == .cancelled || before.isCancelled {
+      say("“\(before.title)”: \(stage.label)") { [library] in
+        library.updateTask(before.id) { current in
+          guard current.stage == stage else { return }
+          current.restoreStatus(from: before)
+        }
+      }
+    }
   }
   func toggle(_ task: TaskItem) {
+    guard let task = library.task(task.id) else { return }
     if task.isDone { library.updateTask(task.id) { $0.completed = nil } } else { complete(task) }
   }
   private func complete(_ task: TaskItem) {
     guard let before = library.task(task.id) else { return }
-    guard let copy = library.complete(task.id, today: today) else {
+    guard let copy = library.complete(task.id) else {
       return say("Task completed") { [library] in library.updateTask(task.id) { $0.stage = before.stage } }
     }
-    let next = library.task(task.id)?.due?.name(today: today) ?? ""
+    let next = library.task(task.id).flatMap { calendar.clock.due(of: $0)?.name(today: calendar.today) } ?? ""
     say("“\(task.title)” done. Next: \(next)") { [library] in
       library.deleteTask(copy.id)
       library.restore(before)

@@ -63,17 +63,18 @@ extension ProjectRecord {
 }
 
 extension TaskItem {
-  /// Nil for tasks that won't be done, which this app has no place for yet.
+  /// Leave unknown statuses untouched if a newer client adds one.
   init?(_ record: TaskRecord) {
-    guard record.status != "cancelled" else { return nil }
+    guard let status = TaskStage(rawValue: record.status) else { return nil }
     self.init(id: record.id, title: record.title, created: Date(milliseconds: record.created))
     (details, projectID) = (record.description, record.projectId)
     (priority, sort) = (Priority(rawValue: record.priority) ?? .none, record.sort)
     (tags, steps) = (record.tags ?? [], (record.checklist ?? []).map { Step(id: $0.id, title: $0.title, isDone: $0.done) })
-    isStarted = record.status == "doing"
-    completed = record.status == "done" ? Date(milliseconds: record.completedAt ?? record.created) : nil
+    if status == .done { completed = Date(milliseconds: record.completedAt ?? record.created) }
+    else { stage = status }
     schedule = record.shown.schedule
     (reminders, work) = (record.reminders, record.work)
+    if record.schedule == nil, time != nil { floatingTime = true }
   }
 }
 extension TaskRecord {
@@ -85,7 +86,7 @@ extension TaskRecord {
     if task.tags != stored?.tags ?? [] { tags = task.tags }
     let steps = task.steps.map { Step(id: $0.id, title: $0.title, done: $0.isDone) }
     if steps != stored?.checklist ?? [] { checklist = steps }
-    status = task.isDone ? "done" : task.isStarted ? "doing" : "todo"
+    status = task.stage.rawValue
     sort = task.sort ?? sort
     reminders = task.reminders
     deletedAt = nil
@@ -123,9 +124,13 @@ extension TaskRecord {
     case .allDay(let start, let end):
       let last = Day(end)?.adding(days: -1)
       return (StashModel.Schedule(last, repeats: rule), Day(start) == last)
-    case .point(let start, _):
-      let start = Date(milliseconds: start)
-      return (StashModel.Schedule(Day(start), Clock(start), repeats: rule), true)
+    case .point(let start, let zone):
+      let point = CalendarWork(.timed(Date(milliseconds: start), nil, zone: zone), linked: true)
+      if var compact = point.compactSchedule {
+        compact.setRepeat(rule)
+        return (compact, true)
+      }
+      return (StashModel.Schedule(point.last, repeats: rule), false)
     case .range(let start, let end, let zone):
       let range = CalendarWork(.timed(Date(milliseconds: start), Date(milliseconds: end), zone: zone), linked: true)
       if var compact = range.compactSchedule {

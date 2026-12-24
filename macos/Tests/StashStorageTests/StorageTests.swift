@@ -349,6 +349,39 @@ final class StorageTests {
     }
   }
 
+  @Test func reopensZonedCalendarTimesAndPreferences() async throws {
+    let name = TimeZone.current.identifier == "Asia/Tokyo" ? "Asia/Jakarta" : "Asia/Tokyo"
+    let clock = CalendarClock(try #require(TimeZone(identifier: name)))
+    let times = [nil, 90].map { minutes in
+      var task = TaskItem(title: "Appointment")
+      task.place(.time(day, minute: 1410), fromTray: true, in: clock, defaultLength: minutes)
+      return task
+    }
+    try await reopened { library, storage in
+      times.forEach(library.add)
+      storage.preferences.calendar.displayZone = name
+      storage.preferences.calendar.hours = CalendarHours(first: 6, last: 21)
+      storage.preferences.calendar.split.isOpen = true
+      storage.preferences.calendar.split.view = .days
+    }
+    try await reopened { library, storage in
+      let options = storage.preferences.calendar
+      #expect(options.displayZone == name && options.hours.first == 6 && options.hours.last == 21)
+      #expect(options.split.isOpen && options.split.view == .days && options.view == .week)
+      storage.preferences.calendar.displayZone = nil
+      for time in times {
+        let item = try #require(library.task(time.id))
+        #expect(item.calendarWork == time.calendarWork && item.moment == time.moment)
+        #expect(clock.span(of: item)?.from == Clock("23:30"))
+        library.updateTask(time.id) { $0.title = "Updated" }
+      }
+    }
+    try await reopened { library, storage in
+      #expect(storage.preferences.calendar.displayZone == nil)
+      for time in times { #expect(library.task(time.id)?.calendarWork == time.calendarWork) }
+    }
+  }
+
   @Test func reopensCalendarSelectionsAndResizedWork() async throws {
     let days = day.following(5)
     var timed = TaskItem(title: "Trip"), allDay = TaskItem(title: "Holiday")
@@ -408,6 +441,59 @@ final class StorageTests {
     }
   }
 
+  @Test func boardPositionsSurviveReopeningTheProject() async throws {
+    let project = Project(name: "Launch", tint: .blue)
+    try await reopened { library, _ in
+      library.add(project)
+      for (index, stage) in [TaskStage.done, .cancelled, .doing, .doing, .toDo].enumerated() {
+        var task = TaskItem(id: String(index), title: "Item \(index)")
+        task.projectID = project.id
+        task.sort = Double(index)
+        task.stage = stage
+        library.add(task)
+      }
+    }
+    try await reopened { library, _ in
+      _ = library.moveCard("1", to: .done, in: project.id, at: 0)
+      _ = library.moveCard("4", to: .doing, in: project.id, at: 1)
+    }
+    try await reopened { library, _ in
+      let cards = library.tasks(in: project.id)
+      #expect(cards.map(\.id) == ["2", "4", "3", "1", "0"])
+      #expect(cards.map(\.stage) == [.doing, .doing, .doing, .cancelled, .done])
+      #expect(library.summaries().first?.total == 4)
+    }
+  }
+
+  @Test func savesAndReopensCancelledTasks() async throws {
+    var task = TaskItem(title: "Study the route")
+    task.schedule = Schedule(day, Clock("09:30"), repeats: .init(.week))
+    task.tags = ["travel"]
+    task.reminders = [15]
+    task.steps = [.init(title: "Get tickets", isDone: true)]
+    task.stage = .done
+    try await reopened { library, _ in library.add(task) }
+    try await reopened { library, _ in
+      #expect(library.task(task.id)?.isDone == true)
+      library.updateTask(task.id) { $0.stage = .cancelled }
+    }
+    try await reopened { library, _ in
+      let closed = try #require(library.task(task.id))
+      #expect(closed.stage == .cancelled && closed.completed == nil)
+      #expect(closed.schedule == task.schedule && closed.steps == task.steps && closed.reminders == [15])
+      library.updateTask(task.id) { $0.title = "Check the route" }
+    }
+    try await reopened { library, _ in
+      #expect(library.task(task.id)?.stage == .cancelled)
+      library.updateTask(task.id) { $0.stage = .doing }
+    }
+    try await reopened { library, _ in
+      let open = try #require(library.task(task.id))
+      #expect(open.stage == .doing && open.title == "Check the route" && open.tags == task.tags)
+      #expect(open.schedule == task.schedule && open.reminders == task.reminders)
+    }
+  }
+
   /// The current app stores more than this one shows. Editing here must not lose it.
   @Test func leavesAloneWhatItDoesNotShow() async throws {
     let noon: Int64 = 1_798_023_600_000
@@ -429,7 +515,8 @@ final class StorageTests {
       ]))
     let before = try await records()
     try await reopened { library, _ in
-      #expect(Set(library.tasks.map(\.id)) == ["trip", "planned"])
+      #expect(Set(library.tasks.map(\.id)) == ["trip", "planned", "dropped"])
+      #expect(library.task("dropped")?.stage == .cancelled)
       #expect(library.task("trip")?.due == day && library.task("planned")?.due == Day("2026-12-30") && library.task("planned")?.time == nil)
       #expect(library.task("planned")?.moment == Date(milliseconds: noon) && library.task("trip")?.workStart == nil, "Reminders count from the work time")
       for id in ["trip", "planned"] { library.updateTask(id) { $0.title += "!" } }

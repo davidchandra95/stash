@@ -21,12 +21,13 @@ extension AppModel {
     open.view.taskAppearance = { [weak self] id in
       guard let task = self?.library.task(id) else { return nil }
       var detail: [String] = []
+      if task.isCancelled { detail.append(task.stage.label) }
       if task.due != nil { detail.append(task.when()) }
       if task.repeats != nil { detail.append("Repeats") }
       if !task.steps.isEmpty { detail.append("\(task.steps.filter(\.isDone).count)/\(task.steps.count)") }
       if task.priority != .none { detail.append(task.priority.label) }
       detail += task.tags.map { "#" + $0 }
-      return TaskAppearance(done: task.isDone, doing: task.isStarted, detail: detail.joined(separator: " · "))
+      return TaskAppearance(done: task.isDone, doing: task.isStarted, cancelled: task.isCancelled, detail: detail.joined(separator: " · "))
     }
     open.view.toggleTask = { [weak self] id in
       if let task = self?.library.task(id) { self?.toggle(task) }

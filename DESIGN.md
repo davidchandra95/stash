@@ -1032,8 +1032,16 @@ behavior, document formats and storage rules. Keep intentional improvements in t
   The header has Mark done on the left and Copy task link, Delete and Close on the right.
   Close with X or Escape. Return adds a line to the description. The Status label and value
   open the status menu. The arrow advances one stage and stops at Done. The adjacent check
-  turns green on hover and completes the task or reopens it when done. Below Subtasks,
+  turns green on hover and completes the task or reopens it when done. **Won't do**
+  uses a muted circle with an X and a struck-through title in lists and cards.
+  Reopen or the status arrow returns it to To do. Below Subtasks,
   keep Mentioned in visible even when empty. Each note uses a 24 pt thumbnail and its title.
+- **Project boards** keep three columns, To do, Doing and Done. Show cancelled cards
+  with a Won't do label in Done and leave them out of progress. While dragging, leave
+  a placeholder and mark the exact gap with a 2 pt accent line and an 8 pt circle.
+  Use the same gap for a task dragged in from the calendar. Scroll near the edges,
+  keep the selected column visible when details open, and let Escape cancel the move.
+  Option + Up or Down moves a focused card within its column.
 - **PDFs** open from Notes or filename matches in Search in a separate reader tab.
   Offer Import PDF in New and Search alongside ⌘O. Keep paper colors unchanged.
   Use one draggable 56 pt header with Back and Contents on the left, a centered
@@ -1057,6 +1065,20 @@ behavior, document formats and storage rules. Keep intentional improvements in t
   show the time range when it fits, and keep the full title and schedule available
   on hover. Dragging empty space previews a range. Dragging either end of a range
   resizes it. Month shows up to three tasks and a link to the rest.
+- **Calendar beside tasks** opens in Day view from an open task list or project.
+  Remember its own view, range length and width. Start at 460 pt and allow 320 to
+  840 pt, leaving at least 320 pt for tasks and 8 pt for the divider. Below 1320 pt
+  the task sidebar floats over the calendar. Switch narrow task tabs to a list
+  picker and keep the add-filter button available. Keep the date, add button and
+  options above the range and navigation controls. In wide date ranges scroll
+  the columns horizontally with hour labels fixed at the left. Keep the list draft
+  when the calendar opens, closes or resizes. Show the unschedule target only
+  while dragging a scheduled task from the calendar.
+- **Calendar options** share one display clock and visible hour range across both
+  calendars and Settings. Show the city when the selected zone differs from this
+  Mac. Keep tasks outside the range accessible from a count above the grid with a
+  Show all hours action. Leave all-day dates, separate deadlines and existing
+  reminders unchanged when the display clock changes.
 - **Date pickers** follow the Calendar week start, including weekday buttons in
   repeat rules. Changing the display order leaves the saved weekdays unchanged.
   In a standalone picker, arrows move the highlight, Return chooses the date and

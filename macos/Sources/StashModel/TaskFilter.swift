@@ -34,13 +34,14 @@ public struct TaskFilter: Identifiable, Hashable, Sendable {
 
   public init(id: String = newID(), name: String = "") { (self.id, self.name) = (id, name) }
 
-  public func matches(_ task: TaskItem, today: Day = .today) -> Bool {
+  public func matches(_ task: TaskItem, today: Day = .today, taskDates: TaskDates = .init()) -> Bool {
+    guard !task.isCancelled else { return false }
     if status != .all, task.isDone != (status == .done) { return false }
     if !projects.isEmpty, !projects.contains(task.projectID ?? Self.inbox) { return false }
     if !tags.isEmpty, !task.tags.contains(where: tags.contains) { return false }
     if !priorities.isEmpty, !priorities.contains(task.priority) { return false }
     guard !dates.isEmpty else { return true }
-    guard let due = task.due else { return dates.contains(.none) }
+    guard let due = taskDates.due(task) else { return dates.contains(.none) }
     let days = today.days(until: due)
     // Today and tomorrow are part of the next seven days.
     return dates.contains(days < 0 ? .overdue : days == 0 ? .today : days == 1 ? .tomorrow : days < 7 ? .next7 : .later)
@@ -50,17 +51,17 @@ public struct TaskFilter: Identifiable, Hashable, Sendable {
 
 extension Library {
   /// The tasks a filter finds, the soonest first.
-  public func sections(_ filter: TaskFilter, today: Day = .today) -> [TaskSection] {
-    let found = tasks.filter { filter.matches($0, today: today) }
-    let open = found.filter { !$0.isDone }.sorted(by: Self.byTime)
+  public func sections(_ filter: TaskFilter, today: Day = .today, dates: TaskDates = .init()) -> [TaskSection] {
+    let found = tasks.filter { filter.matches($0, today: today, taskDates: dates) }
+    let open = found.filter(\.isOpen).sorted(by: dates.byTime)
     return [
-      TaskSection(title: "Overdue", tasks: open.filter { $0.isOverdue(today) }),
-      TaskSection(title: "To do", tasks: open.filter { !$0.isOverdue(today) }),
+      TaskSection(title: "Overdue", tasks: open.filter { dates.isOverdue($0, today: today) }),
+      TaskSection(title: "To do", tasks: open.filter { !dates.isOverdue($0, today: today) }),
       TaskSection(title: "Completed", tasks: found.filter(\.isDone).sorted { $0.completed! > $1.completed! }),
     ].filter { !$0.tasks.isEmpty }
   }
   /// How many open tasks a filter finds.
-  public func count(_ filter: TaskFilter, today: Day = .today) -> Int { tasks.count { !$0.isDone && filter.matches($0, today: today) } }
+  public func count(_ filter: TaskFilter, today: Day = .today, dates: TaskDates = .init()) -> Int { tasks.count { $0.isOpen && filter.matches($0, today: today, taskDates: dates) } }
 
   /// The conditions in one line.
   public func summary(of filter: TaskFilter) -> String {

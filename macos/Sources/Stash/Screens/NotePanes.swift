@@ -45,8 +45,9 @@ struct InfoPane: View {
         section("Tasks") {
           ForEach(tasks) { task in
             PaneRow(action: { app.reveal(task) }) {
-              Icon(task.isDone ? "circle-check" : "circle").foregroundStyle(Color.secondaryInk)
-              Text(task.title).font(.system(size: 15)).lineLimit(1)
+              Icon(task.stage.menuIcon).foregroundStyle(Color.secondaryInk)
+              Text(task.title).font(.system(size: 15)).strikethrough(task.isCancelled).lineLimit(1)
+                .accessibilityLabel("\(task.title), \(task.stage.label)")
             }
           }
         }

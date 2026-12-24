@@ -135,15 +135,18 @@ public enum Priority: Int, CaseIterable, Identifiable, Codable, Sendable {
   public var word: String { "p\(4 - rawValue)" }
 }
 
-/// The columns of a project's board.
+/// Stored task statuses. The board groups both ways of closing a task together.
 public enum TaskStage: String, CaseIterable, Identifiable, Sendable {
-  case toDo, doing, done
+  case toDo = "todo", doing, done, cancelled
+  public static let columns: [Self] = [.toDo, .doing, .done]
+  public var column: Self { self == .cancelled ? .done : self }
   public var id: Self { self }
   public var label: String {
     switch self {
     case .toDo: "To do"
     case .doing: "Doing"
     case .done: "Done"
+    case .cancelled: "Won't do"
     }
   }
 }
@@ -171,8 +174,11 @@ public struct TaskItem: Identifiable, Equatable, Codable, Sendable {
   public var repeats: TaskRepeat?
   public var tags: [String] = []
   public var steps: [Step] = []
-  public var isStarted = false
-  public var completed: Date?
+  /// Can be true on a completed task so undoing the check restores Doing.
+  public var isStarted = false { didSet { if isStarted { cancelled = nil } } }
+  public var completed: Date? { didSet { if completed != nil { cancelled = nil } } }
+  /// Absent on older encoded tasks. Cancellation never creates a completion date.
+  private var cancelled: Bool?
   public var created: Date
   /// Its place in the Inbox or project, lowest first. Nil until it is in a library.
   public var sort: Double?
@@ -181,16 +187,29 @@ public struct TaskItem: Identifiable, Equatable, Codable, Sendable {
   /// Minutes before the task. Nil is the usual ones from Settings, none at all is off.
   public var reminders: [Int]?
   public var work: CalendarWork?
+  /// Legacy records can have a due time without an absolute schedule.
+  public var floatingTime: Bool?
 
   public init(id: String = newID(), title: String, created: Date = Date()) {
     (self.id, self.title, self.created) = (id, title, created)
   }
   public var isDone: Bool { completed != nil }
+  public var isCancelled: Bool { cancelled == true }
+  public var isOpen: Bool { !isDone && !isCancelled }
   public var stage: TaskStage {
-    get { isDone ? .done : isStarted ? .doing : .toDo }
+    get { isCancelled ? .cancelled : isDone ? .done : isStarted ? .doing : .toDo }
     set {
-      if newValue == .done { completed = completed ?? Date() } else { (completed, isStarted) = (nil, newValue == .doing) }
+      if newValue == .done { completed = completed ?? Date(); return }
+      completed = nil
+      isStarted = newValue == .doing
+      cancelled = newValue == .cancelled ? true : nil
     }
+  }
+  /// Keep a later title or date edit when undoing a status change.
+  public mutating func restoreStatus(from previous: TaskItem) {
+    stage = previous.stage
+    isStarted = previous.isStarted
+    completed = previous.completed
   }
   /// The end only stays with the time it belongs to.
   public mutating func setSchedule(_ day: Day?, _ time: Clock?) {
@@ -205,7 +224,7 @@ public struct TaskItem: Identifiable, Equatable, Codable, Sendable {
     copy.id = newID()
     return copy
   }
-  public func isOverdue(_ today: Day = .today) -> Bool { !isDone && due.map { $0 < today } ?? false }
+  public func isOverdue(_ today: Day = .today) -> Bool { isOpen && due.map { $0 < today } ?? false }
   /// "Today, 9:30 to 10:00", "Fri 25 Dec" or "No date".
   public func when(_ today: Day = .today) -> String { Self.when(due, time, endTime, today: today) ?? "No date" }
   static func when(_ due: Day?, _ time: Clock?, _ end: Clock?, today: Day) -> String? {

@@ -62,12 +62,13 @@ extension Library {
   func taskOptions(for text: String) -> [LinkPicker.Option] {
     let search = text.trimmingCharacters(in: .whitespaces).lowercased()
     func rank(_ task: TaskItem) -> Int {
-      (task.isDone ? 2 : 0) + (search.isEmpty || task.title.lowercased().hasPrefix(search) ? 0 : 1)
+      (task.isOpen ? 0 : 2) + (search.isEmpty || task.title.lowercased().hasPrefix(search) ? 0 : 1)
     }
     return tasks.filter { search.isEmpty || $0.title.lowercased().contains(search) }
       .sorted { rank($0) == rank($1) ? $0.created > $1.created : rank($0) < rank($1) }
       .prefix(8).map { task in
-        LinkPicker.Option(noteID: nil, title: task.title, place: project(task.projectID)?.name ?? "Inbox", taskID: task.id)
+        let place = project(task.projectID)?.name ?? "Inbox"
+        return LinkPicker.Option(noteID: nil, title: task.title, place: task.isCancelled ? "\(task.stage.label) · \(place)" : place, taskID: task.id)
       }
   }
   /// The tags with these letters, the closest ones first, and last the tag that could be made.

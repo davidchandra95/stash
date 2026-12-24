@@ -17,6 +17,11 @@ public struct CalendarWork: Codable, Equatable, Sendable {
     if case .timed(let start, _, _) = period { return start }
     return nil
   }
+  /// Repeat rules and moves by whole days follow the original wall clock.
+  var sourceClock: CalendarClock {
+    guard case .timed(_, _, let zone) = period else { return .local }
+    return CalendarClock(TimeZone(identifier: zone) ?? .current)
+  }
   public var first: Day {
     switch period {
     case .allDay(let day, _): day
@@ -30,17 +35,7 @@ public struct CalendarWork: Codable, Equatable, Sendable {
     }
   }
   public func covers(_ day: Day) -> Bool { first <= day && day <= last }
-  public func label(_ today: Day) -> String {
-    let from = first.name(today: today)
-    switch period {
-    case .allDay: return first == last ? from : "\(from) to \(last.name(today: today))"
-    case .timed(let start, let end, _):
-      let begin = "\(from), \(Clock(start)!.label)"
-      guard let end else { return begin }
-      let until = Day(end) == first ? "" : "\(Day(end).name(today: today)), "
-      return "\(begin) to \(until)\(Clock(end)!.label)"
-    }
-  }
+  public func label(_ today: Day) -> String { CalendarClock.local.span(self).label(today) }
   public func shifted(days: Int) -> CalendarWork {
     switch period {
     case .allDay(let first, let last):
@@ -48,8 +43,7 @@ public struct CalendarWork: Codable, Equatable, Sendable {
             last.adding(days: 1) != nil else { return self }
       return CalendarWork(.allDay(first, last), linked: linked)
     case .timed(let start, let end, let zone):
-      var calendar = Calendar(identifier: .gregorian)
-      calendar.timeZone = TimeZone(identifier: zone) ?? .current
+      let calendar = sourceClock.calendar
       func move(_ date: Date) -> Date { calendar.date(byAdding: .day, value: days, to: date) ?? date }
       return CalendarWork(.timed(move(start), end.map(move), zone: zone), linked: linked)
     }
@@ -58,20 +52,28 @@ public struct CalendarWork: Codable, Equatable, Sendable {
   /// The ordinary task fields can hold a linked time lasting less than one day.
   /// Longer spans and independent deadlines use the library's separate work record.
   public var compactSchedule: Schedule? {
+    // Keep the original zone and the second occurrence of a repeated hour.
+    guard case .timed(_, _, let zone) = period, zone == TimeZone.current.identifier else { return nil }
+    return schedule(in: .local)
+  }
+
+  /// Used by the calendar draft in the chosen zone, even on another local date.
+  public func schedule(in clock: CalendarClock) -> Schedule? {
     guard linked, case .timed(let start, let end, _) = period else { return nil }
-    let day = Day(start)
-    guard let from = Clock(start) else { return nil }
+    let day = clock.day(start), from = clock.time(start)
+    guard clock.instant(day, minute: from.minutes) == start else { return nil }
     guard let end else { return Schedule(day, from) }
     // A local day can be only 23 hours. The two clock values alone must still
     // reconstruct which day the work ends on, or the span needs its own record.
-    guard end > start, end.timeIntervalSince(start) < 86_400,
-          let until = Clock(end), until != from,
-          Day(end) == (until < from ? day.adding(days: 1) : day) else { return nil }
+    let until = clock.time(end)
+    guard end > start, end.timeIntervalSince(start) < 86_400, until != from,
+          clock.day(end) == (until < from ? day.adding(days: 1) : day),
+          clock.instant(clock.day(end), minute: until.minutes) == end else { return nil }
     return Schedule(day, from, to: until)
   }
 
   /// A drag covers both endpoint cells, even when dragging up or to the left.
-  public static func selection(from day: Day, minute: Int?, through other: Day, minute otherMinute: Int?) -> CalendarWork? {
+  public static func selection(from day: Day, minute: Int?, through other: Day, minute otherMinute: Int?, in clock: CalendarClock = .local) -> CalendarWork? {
     if minute == nil && otherMinute == nil {
       guard max(day, other).adding(days: 1) != nil else { return nil }
       return CalendarWork(.allDay(min(day, other), max(day, other)), linked: true)
@@ -79,22 +81,22 @@ public struct CalendarWork: Codable, Equatable, Sendable {
     guard let minute, let otherMinute else { return nil }
     let forward = (day, minute) <= (other, otherMinute)
     let (first, last) = forward ? ((day, minute), (other, otherMinute)) : ((other, otherMinute), (day, minute))
-    guard let start = Date(first.0, minute: first.1),
-          let end = Date(last.0, minute: last.1 + CalendarLayout.snap), end > start else { return nil }
-    return CalendarWork(.timed(start, end, zone: TimeZone.current.identifier), linked: true)
+    guard let start = clock.instant(first.0, minute: first.1),
+          let end = clock.instant(last.0, minute: last.1 + CalendarLayout.snap), end > start else { return nil }
+    return CalendarWork(.timed(start, end, zone: clock.zone.identifier), linked: true)
   }
 
   public enum Edge { case start, end }
 
   /// Keep the opposite edge fixed. A point has only a bottom grip.
-  public func resized(_ edge: Edge, to day: Day, minute: Int? = nil) -> CalendarWork? {
+  public func resized(_ edge: Edge, to day: Day, minute: Int? = nil, in clock: CalendarClock = .local) -> CalendarWork? {
     let next: Period
     switch period {
     case .allDay(let first, let last):
       if edge == .end, day.adding(days: 1) == nil { return nil }
       next = edge == .start ? .allDay(min(day, last), last) : .allDay(first, max(first, day))
     case .timed(let start, let end, let zone):
-      guard let minute, let boundary = Date(day, minute: minute) else { return nil }
+      guard let minute, let boundary = clock.instant(day, minute: minute) else { return nil }
       let gap = TimeInterval(CalendarLayout.snap * 60)
       if edge == .start {
         guard let end else { return nil }
@@ -123,6 +125,7 @@ extension TaskItem {
   }
 
   public mutating func setCalendarWork(_ next: CalendarWork) {
+    floatingTime = nil
     if let compact = next.compactSchedule {
       work = nil
       (due, time, endTime) = (compact.day, compact.time, compact.endTime)
@@ -140,6 +143,7 @@ extension TaskItem {
 
   /// A change through the date picker or a repeating task, outside the calendar.
   mutating func reconcileWork(from old: TaskItem) {
+    if old.time != time || old.due != due, old.floatingTime == true { floatingTime = nil }
     guard let work, old.work == work, old.time != time || old.due != due else { return }
     if time != nil { self.work = nil }
     else if work.linked {
@@ -148,65 +152,92 @@ extension TaskItem {
     }
   }
 
-  /// A tray drag sets aside work time. Dragging a separate deadline moves just that deadline.
-  public mutating func place(_ drop: CalendarDrop, from source: Day? = nil, fromTray: Bool = false) {
-    // The backend needs the day after an all-day period for the exclusive end.
-    if case .allDay(let day) = drop, day.adding(days: 1) == nil { return }
-    if case .day(let day) = drop, fromTray, day.adding(days: 1) == nil { return }
-    if work == nil, fromTray || (source != nil && time == nil) {
-      switch drop {
-      case .day(let day), .allDay(let day):
-        if fromTray {
-          work = CalendarWork(.allDay(day, day), linked: due == nil)
-          if due == nil { due = day }
-        } else { due = day }
-      case .time(let day, let minute):
-        if due == nil { apply(drop) }
-        else if let clock = Clock(minutes: minute), let start = Date(day, clock) {
-          work = CalendarWork(.timed(start, nil, zone: TimeZone.current.identifier), linked: false)
-        }
-      case .length: break
-      }
+  /// A tray or list drag plans work. A separate deadline remains independent.
+  public mutating func place(_ drop: CalendarDrop, from source: Day? = nil, fromTray: Bool = false,
+                             in clock: CalendarClock = .local, defaultLength: Int? = nil) {
+    let current = calendarWork
+    let span = clock.span(of: self)
+    let linked = current?.linked ?? (due == nil)
+    let marker = source.map { span?.covers($0) != true } ?? false
+    if marker && (current != nil || !drop.isTimed) {
+      if let day = drop.day { due = day }
       return
     }
-    guard let work else {
-      if case .allDay(let day) = drop, time != nil {
-        self.work = CalendarWork(.allDay(day, day), linked: true)
-      }
-      apply(drop)
-      return
+
+    func moved(to day: Day, minute: Int, duration: TimeInterval?) -> CalendarWork? {
+      guard let start = clock.instant(day, minute: minute) else { return nil }
+      let end = duration.map { start.addingTimeInterval($0) }
+      return CalendarWork(.timed(start, end, zone: clock.zone.identifier), linked: linked)
     }
-    if let source, !work.covers(source) {
-      switch drop {
-      case .day(let day), .allDay(let day), .time(let day, _): due = day
-      case .length: break
-      }
-      return
+    func allDay(_ day: Day, length: Int) -> CalendarWork? {
+      guard let last = day.adding(days: length), last.adding(days: 1) != nil else { return nil }
+      return CalendarWork(.allDay(day, last), linked: linked)
     }
-    let next: CalendarWork.Period
+
+    let next: CalendarWork?
     switch drop {
-    case .day(let day): next = work.shifted(days: (source ?? work.first).days(until: day)).period
+    case .day(let day):
+      // Keep the time on the day the user grabbed, including continuations.
+      if let span, let from = span.from, case .timed(let start, let end, _) = current?.period {
+        guard let first = day.adding(days: (source ?? span.first).days(until: span.first)) else { return }
+        if span.first == first { return }
+        next = moved(to: first, minute: from.minutes, duration: end?.timeIntervalSince(start))
+      } else if let current {
+        next = current.shifted(days: (source ?? current.first).days(until: day))
+      } else if fromTray {
+        next = allDay(day, length: 0)
+      } else { due = day; return }
     case .allDay(let day):
-      let moved = work.shifted(days: (source ?? work.first).days(until: day))
-      next = .allDay(moved.first, moved.last)
+      if let current, current.start == nil {
+        next = current.shifted(days: (source ?? current.first).days(until: day))
+      } else {
+        next = allDay(day, length: 0)
+      }
     case .time(let day, let minute):
-      guard let clock = Clock(minutes: minute), let start = Date(day, clock) else { return }
-      switch work.period {
-      case .timed(let old, let end, let zone):
-        next = .timed(start, end.map { start.addingTimeInterval($0.timeIntervalSince(old)) }, zone: zone)
-      case .allDay(let first, let last):
-        if first != last { next = work.shifted(days: (source ?? first).days(until: day)).period }
-        else if work.linked {
-          self.work = nil
-          apply(drop)
-          return
-        } else { next = .timed(start, nil, zone: TimeZone.current.identifier) }
+      if let current, current.start == nil, current.first != current.last {
+        next = current.shifted(days: (source ?? current.first).days(until: day))
+      } else {
+        var duration = defaultLength.map { TimeInterval(max(CalendarLayout.snap, $0) * 60) }
+        if case .timed(let start, let end, _) = current?.period {
+          if span?.first == day && span?.from?.minutes == minute { return }
+          duration = end?.timeIntervalSince(start) ?? duration
+        }
+        next = moved(to: day, minute: minute, duration: duration)
       }
     case .length(let minutes):
-      guard case .timed(let start, _, let zone) = work.period else { return }
-      next = .timed(start, start.addingTimeInterval(Double(minutes) * 60), zone: zone)
+      guard let current, case .timed(let start, _, let zone) = current.period else { return }
+      next = CalendarWork(.timed(start, start.addingTimeInterval(Double(max(15, minutes)) * 60), zone: zone), linked: linked)
     }
-    setCalendarWork(CalendarWork(next, linked: work.linked))
+    if let next { setCalendarWork(next) }
+  }
+
+  /// The task stays in its list. As in the desktop app, a linked date becomes a deadline.
+  public mutating func unschedule(in clock: CalendarClock) {
+    guard let current = calendarWork else { return }
+    if current.linked { (due, time, endTime) = (clock.span(current).last, nil, nil) }
+    work = nil
+    floatingTime = nil
+  }
+
+  /// Moving a task between day lists anchors the last occupied day. Work
+  /// with its own deadline stays put when only the deadline changes.
+  public mutating func moveDue(to day: Day, in clock: CalendarClock) {
+    guard clock.due(of: self) != day else { return }
+    if floatingTime != true, let existing = calendarWork, existing.linked {
+      setCalendarWork(existing.shifted(days: clock.span(existing).last.days(until: day)))
+    } else {
+      due = day
+    }
+  }
+}
+
+private extension CalendarDrop {
+  var isTimed: Bool { if case .time = self { return true }; return false }
+  var day: Day? {
+    switch self {
+    case .day(let day), .allDay(let day), .time(let day, _): return day
+    case .length: return nil
+    }
   }
 }
 
@@ -217,17 +248,9 @@ extension Clock {
   }
 }
 extension Date {
-  /// The bottom of a day is midnight on the next date, even on a clock-change day.
-  fileprivate init?(_ day: Day, minute: Int) {
-    guard (0...1440).contains(minute), let date = day.adding(days: minute / 1440),
-          let clock = Clock(minutes: minute % 1440) else { return nil }
-    self.init(date, clock)
-  }
-
   /// Nil for a time that the clocks skip on that day.
   public init?(_ day: Day, _ time: Clock) {
-    let parts = DateComponents(year: day.year, month: day.month, day: day.day, hour: time.minutes / 60, minute: time.minutes % 60)
-    guard let date = Calendar.current.date(from: parts), Day(date) == day, Clock(date) == time else { return nil }
+    guard let date = CalendarClock.local.instant(day, minute: time.minutes) else { return nil }
     self = date
   }
 }

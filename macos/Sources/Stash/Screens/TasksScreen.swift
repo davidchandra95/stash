@@ -5,31 +5,34 @@ import SwiftUI
 struct TasksScreen: View {
   let app: AppModel
   @State private var drag = TaskDrag()
-  @State private var isNarrow = false
+  @State private var rowWidth: CGFloat = 600
 
   var body: some View {
     let list = app.taskList
     let filter = app.filter(app.filterID)
-    let sections = filter.map { app.library.sections($0, today: app.today) } ?? app.library.sections(list, today: app.today)
-    HStack(spacing: 0) {
+    let dates = app.taskDates, today = app.calendar.today
+    let sections = filter.map { app.library.sections($0, today: today, dates: dates) }
+      ?? app.library.sections(list, today: today, dates: dates)
+    TaskCalendarWorkspace(app: app, drag: drag) {
       StashScrollView {
         VStack(alignment: .leading, spacing: 0) {
           HStack(spacing: 8) {
             PageTitle("Tasks")
             Spacer(minLength: 0)
             if let filter { FilterButtons(app: app, filter: filter) }
+            CalendarSplitToggle(app: app)
           }
           .frame(height: 39)
-          TaskTabs(app: app).padding(.vertical, 18)
+          TaskTabs(app: app, dates: dates, compact: rowWidth < 440).padding(.vertical, 18)
           if let filter {
             Text(app.library.summary(of: filter)).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).padding(.bottom, 14)
             if filter.status != .done {
               // A changed filter starts new tasks differently.
-              AddTaskField(app, "Add a task to “\(filter.name)”", .init(filter, app)).id(filter).zIndex(1)
+              AddTaskField(app, rowWidth < 440 ? "Add a task" : "Add a task to “\(filter.name)”", .init(filter, app)).id(filter).zIndex(1)
             }
           } else if list != .completed {
             AddTaskField(
-              app, "Add a task, like “call the plumber 3pm”",
+              app, rowWidth < 310 ? "Add a task" : "Add a task, like “call the plumber 3pm”",
               .init(isToday: list == .today, priority: list == .high ? .high : .none)
             )
             .id(list)
@@ -39,13 +42,13 @@ struct TasksScreen: View {
             ForEach(sections) { section in
               SectionHeading(title: section.title, count: section.tasks.count).padding(.top, 28).padding(.bottom, 6)
               ForEach(section.tasks) { task in
-                TaskRow(app: app, task: task, showsDate: filter != nil || showsDate(list, section), isCompact: isNarrow, drag: section.order == .fixed ? nil : drag)
+                TaskRow(app: app, task: task, showsDate: filter != nil || showsDate(list, section), isCompact: rowWidth < 480, isTight: rowWidth < 340, drag: section.order == .fixed && !(app.showsCalendarSplit && task.isOpen) ? nil : drag)
                 Divider().overlay(Color.line)
               }
             }
           }
           .taskRows(drag, sections)
-          .onGeometryChange(for: Bool.self) { $0.size.width < 480 } action: { isNarrow = $0 }
+          .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
           if let filter {
             if sections.isEmpty { EmptyMessage(title: "No tasks match", message: "“\(filter.name)” updates by itself as tasks change.") }
           } else if !sections.contains(where: { $0.title != "Done" }) {
@@ -57,11 +60,6 @@ struct TasksScreen: View {
         .padding(.bottom, 60)
         .frame(maxWidth: 994)
         .frame(maxWidth: .infinity)
-      }
-      .dragsTasks(drag)
-      if let task = app.library.task(app.selectedTaskID) {
-        Divider().overlay(Color.line)
-        TaskPanel(app: app, task: task).id(task.id).frame(width: TaskPanel.width)
       }
     }
   }
@@ -83,12 +81,14 @@ struct TasksScreen: View {
 /// The lists, and then the filters.
 private struct TaskTabs: View {
   let app: AppModel
+  let dates: TaskDates
+  let compact: Bool
   @State private var rowWidth: CGFloat?
   @State private var position = ScrollPosition()
 
   var body: some View {
     HStack(spacing: 8) {
-      tabs.frame(maxWidth: rowWidth)
+      if compact { switcher } else { tabs.frame(maxWidth: rowWidth) }
       Button { app.newFilter() } label: { PillLabel("Filter", "plus") }
         .buttonStyle(PillStyle()).focusable(false).fixedSize()
         .creationAnchor(.newFilter).help("New filter").accessibilityLabel("New filter")
@@ -96,18 +96,49 @@ private struct TaskTabs: View {
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
+  private var switcher: some View {
+    let filter = app.filter(open)
+    let title = filter?.name ?? app.taskList.label
+    let count = filter.map { app.library.count($0, today: app.calendar.today, dates: dates) }
+      ?? app.library.count(app.taskList, today: app.calendar.today, dates: dates)
+    return Dropdown(width: 260) {
+      let lists = TaskList.allCases.map { list in
+        MenuChoice(list.label, icon(list), selected: filter == nil && app.taskList == list) {
+          app.taskList = list
+          app.selectedTaskID = nil
+        }
+      }
+      let filters = app.preferences.filters.map { item in
+        MenuChoice(item.name, "funnel", selected: item.id == open) { app.openFilter(item.id) }
+      }
+      return filters.isEmpty ? lists : lists + [.divider] + filters
+    } label: {
+      MenuPill(title: app.preferences.showsCounts && count > 0 ? "\(title)  \(count)" : title, isOn: true)
+        .truncationMode(.middle)
+    }
+    .help(title).accessibilityLabel("Task list, \(title)")
+  }
+  private func icon(_ list: TaskList) -> String {
+    switch list {
+    case .today: "sun"
+    case .next7: "calendar-days"
+    case .inbox: "inbox"
+    case .high: "flag"
+    case .completed: "circle-check"
+    }
+  }
   private var tabs: some View {
     ScrollView(.horizontal) {
       HStack(spacing: 8) {
         ForEach(TaskList.allCases) { list in
-          pill(list.label, app.library.count(list, today: app.today), isOn: open == nil && app.taskList == list) {
+          pill(list.label, app.library.count(list, today: app.calendar.today, dates: dates), isOn: open == nil && app.taskList == list) {
             app.taskList = list
             app.selectedTaskID = nil
           }
         }
         Rectangle().fill(Color.line).frame(width: 1, height: 24).padding(.horizontal, 4)
         ForEach(app.preferences.filters) { filter in
-          pill(filter.name, app.library.count(filter, today: app.today), symbol: "funnel", isOn: open == filter.id) { app.openFilter(filter.id) }
+          pill(filter.name, app.library.count(filter, today: app.calendar.today, dates: dates), symbol: "funnel", isOn: open == filter.id) { app.openFilter(filter.id) }
             .contextMenu { FilterItems(app: app, filter: filter) }
             .creationAnchor(.filterTab(filter.id)).id(filter.id)
         }
@@ -146,6 +177,7 @@ struct TaskItems: View {
   let app: AppModel
   let task: TaskItem
   var body: some View {
+    if task.isCancelled { Button("Reopen") { app.move(task, to: .toDo) } }
     Button(task.isDone ? "Mark Not Done" : "Mark Done") { app.toggle(task) }
     Menu("Status") { NativeChoices(items: MenuChoice.stages(task.stage) { app.move(task, to: $0) }) }
     Menu("Priority") { NativeChoices(items: MenuChoice.priorities(task.priority) { priority in app.library.updateTask(task.id) { $0.priority = priority } }) }
@@ -161,17 +193,22 @@ struct TaskItems: View {
 
 struct Checkbox: View {
   let isDone: Bool
+  var isCancelled = false
   /// Colors the ring.
   var priority = Priority.none
   var body: some View {
     Hoverable { isHovered in
-      let color = priority == .none ? Color.secondaryInk : priority.color
+      let color = priority == .none || isCancelled ? Color.secondaryInk : priority.color
       ZStack {
-        Circle().fill(isDone ? Color(nsColor: Theme.done) : priority == .none ? .clear : color.opacity(0.13))
+        Circle().fill(isDone ? Color(nsColor: Theme.done) : priority == .none || isCancelled ? .clear : color.opacity(0.13))
         Circle().strokeBorder(isDone ? Color.clear : isHovered && priority == .none ? .ink : color, lineWidth: 2)
-        Icon("check", size: 13, stroke: 3)
-          .foregroundStyle(isDone ? Color.white : priority == .none ? .ink : color)
-          .opacity(isDone || isHovered ? 1 : 0)
+        if isCancelled && !isHovered {
+          Icon("x", size: 12, stroke: 3).foregroundStyle(color)
+        } else {
+          Icon("check", size: 13, stroke: 3)
+            .foregroundStyle(isDone ? Color.white : priority == .none ? .ink : color)
+            .opacity(isDone || isHovered ? 1 : 0)
+        }
       }
       .frame(width: 20, height: 20)
       .frame(width: 36, height: 40)

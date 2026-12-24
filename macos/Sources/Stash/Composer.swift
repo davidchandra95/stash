@@ -19,6 +19,7 @@ final class Composer {
     var schedule: (day: Day, time: Clock?)?
     /// A dragged selection takes precedence over the usual length for a new task.
     var calendarRange: CalendarWork?
+    var calendarClock: CalendarClock?
     var tags: [String] = []
   }
 
@@ -32,7 +33,7 @@ final class Composer {
   private(set) var highlighted = 0
 
   @ObservationIgnored private let library: Library
-  @ObservationIgnored private let defaults: Defaults
+  @ObservationIgnored private var defaults: Defaults
   @ObservationIgnored private let newTasks: () -> Preferences.NewTasks
   @ObservationIgnored private let isEditing: Bool
   /// The draft before anything was typed or chosen.
@@ -47,16 +48,29 @@ final class Composer {
     draft = blank
   }
   /// To change a task.
-  init(_ library: Library, editing task: TaskItem) {
-    (self.library, defaults, newTasks, isEditing) = (library, .init(), { .init() }, true)
-    blank = TaskDraft(editing: task)
+  init(_ library: Library, editing task: TaskItem, clock: CalendarClock = .local) {
+    (self.library, defaults, newTasks, isEditing) = (library, .init(calendarClock: clock), { .init() }, true)
+    blank = TaskDraft(editing: task, today: clock.day(Date()))
+    blank.setSchedule(clock.schedule(of: task))
     draft = blank
     showsDetails = !task.details.isEmpty
   }
+  func apply(to task: inout TaskItem) {
+    draft.apply(to: &task, in: defaults.calendarClock)
+  }
+  func follow(_ clock: CalendarClock) {
+    guard !isEditing, defaults.calendarRange == nil, defaults.calendarClock != clock else { return }
+    defaults.calendarClock = clock
+    refresh()
+  }
   private static func fresh(_ defaults: Defaults, _ usual: Preferences.NewTasks) -> TaskDraft {
     let priority = defaults.priority == .none ? usual.priority : defaults.priority
-    var draft = TaskDraft(due: defaults.isToday ? .today : nil, priority: priority, length: usual.length, projectID: defaults.projectID)
-    if let range = defaults.calendarRange { draft.setSchedule(range.compactSchedule ?? Schedule(range.last)) }
+    let today = defaults.calendarClock?.day(Date()) ?? .today
+    var draft = TaskDraft(due: defaults.isToday ? today : nil, priority: priority, length: usual.length, projectID: defaults.projectID, today: today)
+    if let range = defaults.calendarRange {
+      let clock = defaults.calendarClock ?? .local
+      draft.setSchedule(range.schedule(in: clock) ?? Schedule(clock.span(range).last))
+    }
     else if let (day, time) = defaults.schedule { draft.setSchedule(Schedule(day, time, to: time?.adding(minutes: usual.length))) }
     for tag in defaults.tags { draft.setTag(tag, true) }
     return draft
@@ -76,7 +90,7 @@ final class Composer {
     get { draft.text }
     set {
       // The field may have been open since yesterday.
-      if !isEditing, draft.isEmpty, draft.today != .today {
+      if !isEditing, draft.isEmpty, draft.today != (defaults.calendarClock?.day(Date()) ?? .today) {
         let project = draft.projectID, details = draft.details
         startOver()
         (draft.projectID, draft.details) = (project, details)
@@ -122,18 +136,25 @@ final class Composer {
   /// Moving the date shifts the whole span. Choosing an explicit time replaces it,
   /// just as in the task inspector. A cleared date leaves the task unscheduled.
   var work: CalendarWork? {
-    guard let range = defaults.calendarRange, range.compactSchedule == nil,
+    let clock = defaults.calendarClock ?? .local
+    guard let range = defaults.calendarRange, range.schedule(in: clock) == nil,
           let day = draft.due, draft.time == nil else { return nil }
-    return day == range.last ? range : range.shifted(days: range.last.days(until: day))
+    let last = clock.span(range).last
+    return day == last ? range : range.shifted(days: last.days(until: day))
+  }
+  var workLabel: String? { work.map { (defaults.calendarClock ?? .local).span($0).label(draft.today) } }
+  var invalidCalendarTime: Bool {
+    guard let clock = defaults.calendarClock, draft.time != nil else { return false }
+    return clock.work(draft.schedule) == nil
   }
   func leave() { cursor = InputField.leave }
   func focusEnd() { cursor = (draft.text as NSString).length }
 
   /// Returns the finished task and starts a new one. Nil when nothing was typed.
   func submit() -> TaskItem? {
-    guard !draft.isEmpty else { return nil }
+    guard !draft.isEmpty, !invalidCalendarTime else { return nil }
     var task = draft.task()
-    if let work { task.setCalendarWork(work) }
+    if let work = work ?? defaults.calendarClock?.work(task.schedule) { task.setCalendarWork(work) }
     reset()
     return task
   }
@@ -336,13 +357,13 @@ struct ComposerChips: View {
           page = .calendar
           showsDate = true
         } label: {
-          Chip(title: composer.work?.label(draft.today) ?? draft.when ?? "Date",
+          Chip(title: composer.workLabel ?? draft.when ?? "Date",
                symbol: draft.repeats == nil ? "calendar-days" : "repeat", isSet: draft.due != nil, isClearable: draft.due != nil)
         }
         .buttonStyle(.plain)
-        .help(composer.work?.label(draft.today) ?? draft.repeats?.label ?? draft.when ?? "Set date")
+        .help(composer.workLabel ?? draft.repeats?.label ?? draft.when ?? "Set date")
       }
-      .popover(isPresented: $showsDate, arrowEdge: .bottom) { SchedulePicker(draft.schedule, page: page, choose: composer.setSchedule) }
+      .popover(isPresented: $showsDate, arrowEdge: .bottom) { SchedulePicker(draft.schedule, page: page, today: draft.today, choose: composer.setSchedule) }
       .onChange(of: showsDate) { if !showsDate { composer.focusEnd() } }
 
       if draft.priority != .none {
@@ -436,6 +457,9 @@ struct ComposerBox: View {
     VStack(alignment: .leading, spacing: 0) {
       ComposerField(composer: composer, placeholder: placeholder, size: size, takesFocus: takesFocus, submit: submit, escape: cancel, onFocus: onFocus)
       if isOpen {
+        if composer.invalidCalendarTime {
+          Text("The clocks skip this time. Choose another time.").font(.system(size: 13)).foregroundStyle(Color.late).padding(.top, 6)
+        }
         if composer.showsDetails { DetailsField(composer: composer, submit: submit).padding(.top, 4) }
         if !floatsLists, !composer.suggestions.isEmpty { ComposerSuggestions(composer: composer).padding(.top, 8).padding(.horizontal, -6) }
         ViewThatFits(in: .horizontal) {
@@ -453,7 +477,7 @@ struct ComposerBox: View {
   }
   private var chips: some View { ComposerChips(composer: composer, library: library) }
   @ViewBuilder private var buttons: some View {
-    let isEmpty = composer.draft.isEmpty
+    let isEmpty = composer.draft.isEmpty || composer.invalidCalendarTime
     IconButton(title: "Cancel (Escape)", symbol: "x", action: cancel)
     Button(action: submit) {
       Icon(action.symbol).foregroundStyle(isEmpty ? Color.secondaryInk : .paper)
@@ -612,6 +636,7 @@ struct AddTaskField: View {
     .background { ComposerFrame(isOpen: isOpen, isRaised: isRaised, outlined: outlined) }
     .zIndex(1)
     .onChange(of: app.preferences.newTasks) { composer.refresh() }
+    .onChange(of: app.calendar.clock) { composer.follow(app.calendar.clock) }
   }
   /// Stays open for the next task.
   private func submit() {

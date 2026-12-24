@@ -139,6 +139,31 @@ struct ShellTests {
     #expect(app.library.task(task.id)?.stage == .doing)
   }
 
+  @Test func cancelsAndReopensFromTheTaskMenu() throws {
+    var task = TaskItem(title: "Post the letter")
+    task.stage = .doing
+    task.projectID = "shop"
+    app.library.add(task)
+    let menu = MenuChoice.stages(task.stage) { app.move(task, to: $0) }
+    try #require(menu.last?.title == "Won't do")
+    menu.last?.action()
+    let closed = try #require(app.library.task(task.id))
+    #expect(closed.isCancelled && closed.stage.next == .toDo)
+    app.library.updateTask(task.id) { $0.title = "Buy stamps first" }
+    app.undoToast()
+    #expect(app.library.task(task.id)?.stage == .doing && app.library.task(task.id)?.title == "Buy stamps first")
+    app.move(task, to: .cancelled)
+    app.reveal(closed)
+    #expect(app.projectID == "shop" && app.selectedTaskID == task.id)
+    app.library.updateTask(task.id) { $0.projectID = nil }
+    app.reveal(try #require(app.library.task(task.id)))
+    #expect(app.taskList == .inbox && app.selectedTaskID == task.id)
+    app.move(closed, to: .toDo)
+    #expect(app.library.task(task.id)?.isOpen == true)
+    app.undoToast()
+    #expect(app.library.task(task.id)?.stage == .cancelled)
+  }
+
   @Test func submenuBackKeepsTheParentOpen() {
     var navigation = DropdownNavigation()
     let root = [MenuChoice.group("Status", "circle") { MenuChoice.stages(.doing) { _ in } }]
@@ -163,8 +188,8 @@ struct ShellTests {
     #expect(priority == .none)
     var stage = TaskStage.toDo
     let stages = MenuChoice.stages(stage) { stage = $0 }
-    #expect(stages.map(\.title) == ["To do", "Doing", "Done"])
-    #expect(stages.map(\.icon) == ["circle", "circle-play", "circle-check"])
+    #expect(stages.map(\.title) == ["To do", "Doing", "Done", "Won't do"])
+    #expect(stages.map(\.icon) == ["circle", "circle-play", "circle-check", "circle-x"])
     #expect(stages.filter(\.selected).map(\.title) == ["To do"])
     stages[1].action()
     #expect(stage == .doing)
@@ -791,21 +816,329 @@ struct ShellTests {
     #expect(app.library.task(task.id)?.projectID == project.id)
   }
 
+  @Test func boardUsesMeasuredCardGapsAndIgnoresTheOriginalPosition() throws {
+    var board = BoardLayout()
+    board.viewport = CGRect(x: 0, y: 0, width: 1100, height: 300)
+    board.columns = [
+      .toDo: CGRect(x: 0, y: 0, width: 356, height: 300),
+      .doing: CGRect(x: 372, y: 0, width: 356, height: 300),
+      .done: CGRect(x: 744, y: 0, width: 356, height: 300)
+    ]
+    board.headers[.done] = 40
+    board.order = [.toDo: ["a", "b"], .doing: ["offscreen", "c"]]
+    board.cards[.toDo] = ["a": CGRect(x: 14, y: 48, width: 328, height: 56), "b": CGRect(x: 14, y: 112, width: 328, height: 90)]
+    board.cards[.doing] = ["c": CGRect(x: 14, y: 104, width: 328, height: 48)]
+    let first = CGPoint(x: 100, y: 68)
+    #expect(board.card(at: first)?.id == "a")
+    #expect(board.drop(at: first, excluding: "a") == nil)
+    #expect(board.drop(at: .init(x: 100, y: 190), excluding: "a") == .init(column: .toDo, index: 1, y: 206))
+    #expect(board.drop(at: .init(x: 550, y: 100), excluding: "a") == .init(column: .doing, index: 1, y: 100))
+    #expect(board.drop(at: .init(x: 900, y: 90), excluding: "b") == .init(column: .done, index: 0, y: 44))
+    #expect(board.drop(at: .init(x: 1000, y: 500), excluding: "b") == nil)
+    #expect(board.drop(at: .init(x: 360, y: 60), excluding: "a") == nil)
+  }
+
+  private func showProjectBoard() async throws -> TaskDrag {
+    try await showCalendarForGestures()
+    let project = Project(id: "launch", name: "Website launch", tint: .teal)
+    app.library.add(project)
+    let cards: [(String, TaskStage)] = [
+      ("Review the final copy for the new pricing page and the help center", .toDo),
+      ("Check the signup form", .toDo),
+      ("Publish the release notes", .toDo),
+      ("Collect design feedback", .doing),
+      ("Test checkout on mobile", .doing),
+      ("Record a video walkthrough", .cancelled),
+      ("Update the screenshots", .done)
+    ]
+    for (n, entry) in cards.enumerated() {
+      var task = TaskItem(id: "card-\(n)", title: entry.0)
+      task.projectID = project.id
+      task.stage = entry.1
+      task.sort = Double(n)
+      if n == 1 { task.priority = .high }
+      if n == 3 { task.due = app.today }
+      if n == 5 {
+        task.schedule = Schedule(app.today.adding(days: 1), Clock("10:00"))
+        task.reminders = [30]
+      }
+      app.library.add(task)
+    }
+    app.openProject(project.id)
+    app.showsBoard = true
+    try await settle(0.35)
+    return try #require(Self.drag)
+  }
+
+  private func boardCard(_ index: Int, _ drag: TaskDrag) throws -> CGRect {
+    let id = "card-\(index)"
+    let stage = try #require(app.library.task(id)?.stage.column)
+    let rect = try #require(drag.board.cards[stage]?[id])
+    let bounds = try #require(drag.board.columns[stage])
+    return rect.offsetBy(dx: bounds.minX, dy: bounds.minY)
+  }
+
+  private func liftCard(_ index: Int, _ drag: TaskDrag) async throws {
+    let rect = try boardCard(index, drag)
+    try await windowMouse(.leftMouseDown, CGPoint(x: rect.midX, y: rect.midY))
+    try await windowMouse(.leftMouseDragged, CGPoint(x: rect.midX + 8, y: rect.midY))
+    try #require(drag.task?.id == "card-\(index)")
+  }
+
   @Test func movesCardsOnTheBoard() async throws {
-    let task = try #require(app.library.tasks(in: "shop").first { $0.stage == .toDo })
-    let drag = BoardDrag()
-    drag.size = CGSize(width: 1100, height: 300)
-    drag.move(task, to: CGPoint(x: 550, y: 100), by: CGSize(width: 400, height: 10))
-    #expect(drag.id == task.id && drag.target == .doing)
-    #expect(drag.finish() == .doing && drag.id == nil)
-    drag.move(task, to: CGPoint(x: 100, y: 100), by: .zero)
-    #expect(drag.target == nil, "Its own column is not a move")
-    drag.move(task, to: CGPoint(x: 1000, y: 500), by: .zero)
-    #expect(drag.finish() == nil, "Neither is letting go below the board")
-    drag.move(task, to: CGPoint(x: 1000, y: 100), by: .zero)
-    drag.cancel()
-    drag.move(task, to: CGPoint(x: 1000, y: 100), by: .zero)
-    #expect(drag.finish() == nil, "Escape stops it")
+    defer { window.orderOut(nil) }
+    let drag = try await showProjectBoard()
+    let project = "launch"
+    let before = app.library.tasks(in: project)
+    func ids(_ stage: TaskStage) -> [String] {
+      app.library.tasks(in: project).filter { $0.stage.column == stage }.map(\.id)
+    }
+    let last = try boardCard(2, drag)
+    let bottom = CGPoint(x: last.midX, y: last.maxY - 2)
+    try await liftCard(0, drag)
+    try await windowMouse(.leftMouseDragged, bottom)
+    #expect(drag.boardDrop?.index == 2 && drag.boardDrop?.column == .toDo)
+    try await windowMouse(.leftMouseUp, bottom)
+    try await settle()
+    #expect(drag.task == nil && app.selectedTaskID == nil)
+    #expect(ids(.toDo) == ["card-1", "card-2", "card-0"])
+    app.undoToast()
+    try await settle()
+    #expect(app.library.tasks(in: project) == before)
+    let firstDoing = try boardCard(3, drag)
+    let middle = CGPoint(x: firstDoing.midX, y: firstDoing.maxY + 3)
+    try await liftCard(1, drag)
+    try await windowMouse(.leftMouseDragged, middle)
+    #expect(drag.boardDrop?.index == 1 && drag.boardDrop?.column == .doing)
+    try await windowMouse(.leftMouseUp, middle)
+    try await settle()
+    #expect(ids(.doing) == ["card-3", "card-1", "card-4"])
+    #expect(app.library.task("card-1")?.stage == .doing)
+    app.undoToast()
+    try await settle()
+    try await liftCard(5, drag)
+    try await windowMouse(.leftMouseDragged, middle)
+    try await press(window, "\u{1b}", 53)
+    try await windowMouse(.leftMouseDragged, bottom)
+    try await windowMouse(.leftMouseUp, bottom)
+    #expect(app.library.tasks(in: project) == before && drag.task == nil && drag.boardDrop == nil)
+    try await liftCard(2, drag)
+    let outside = CGPoint(x: middle.x, y: drag.board.viewport.minY - 20)
+    try await windowMouse(.leftMouseDragged, outside)
+    try await windowMouse(.leftMouseUp, outside)
+    #expect(app.library.tasks(in: project) == before)
+    let closed = try boardCard(5, drag)
+    try await windowMouse(.leftMouseDown, CGPoint(x: closed.midX, y: closed.midY))
+    try await windowMouse(.leftMouseUp, CGPoint(x: closed.midX, y: closed.midY))
+    #expect(app.selectedTaskID == "card-5", "A click without a drag still opens details")
+  }
+
+  @Test func boardUsesTheKeyboardAndKeepsCheckboxClicksSeparate() async throws {
+    defer { window.orderOut(nil) }
+    let drag = try await showProjectBoard()
+    let card = try boardCard(1, drag)
+    let center = CGPoint(x: card.midX, y: card.midY)
+    try await windowMouse(.leftMouseDown, center)
+    try await windowMouse(.leftMouseUp, center)
+    try await settle()
+    try #require(app.selectedTaskID == "card-1")
+    func move(_ key: String, code: UInt16) async throws {
+      let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.option, .function, .numericPad],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+        characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+      NSApp.sendEvent(event)
+      try await settle()
+    }
+    try await move("\u{f700}", code: 126)
+    #expect(app.library.tasks(in: "launch").first?.id == "card-1")
+    try await move("\u{f701}", code: 125)
+    #expect(app.library.tasks(in: "launch").prefix(2).map(\.id) == ["card-0", "card-1"])
+    app.selectedTaskID = nil
+    try await settle()
+    let check = try boardCard(1, drag)
+    let point = CGPoint(x: check.minX + 22, y: check.minY + 22)
+    try await windowMouse(.leftMouseDown, point)
+    try await windowMouse(.leftMouseUp, point)
+    try await settle()
+    #expect(app.library.task("card-1")?.isDone == true && app.selectedTaskID == nil)
+  }
+
+  @Test func inspectorCancelsFromTheMenuAndReopensWithTheArrow() async throws {
+    defer { window.orderOut(nil) }
+    _ = try await showProjectBoard()
+    app.selectedTaskID = "card-1"
+    try await settle(0.2)
+    func tap(_ x: CGFloat, _ y: CGFloat) async throws {
+      let point = CGPoint(x: window.contentView!.bounds.width - TaskPanel.width + x, y: y)
+      try await windowMouse(.leftMouseDown, point)
+      try await windowMouse(.leftMouseUp, point)
+      try await settle(0.2)
+    }
+    // This sample has a single-line title and no separate work period.
+    try await tap(64, 438)
+    let menu = try #require(window.childWindows?.first { $0.isVisible })
+    defer { menu.orderOut(nil) }
+    menu.alphaValue = 0
+    try await press(menu, "\u{f700}", 126)
+    try await press(menu, "\r", 36)
+    try await settle()
+    #expect(app.library.task("card-1")?.stage == .cancelled)
+    #expect(app.selectedTaskID == "card-1")
+    try await tap(234, 438)
+    #expect(app.library.task("card-1")?.stage == .toDo)
+    app.undoToast()
+    try await settle()
+    #expect(app.library.task("card-1")?.stage == .cancelled)
+    try await tap(64, 90)
+    #expect(app.library.task("card-1")?.stage == .toDo)
+  }
+
+  @Test func boardKeepsTrackingWhileScrollingBothWays() async throws {
+    defer { window.orderOut(nil) }
+    window.setContentSize(NSSize(width: 970, height: 800))
+    let drag = try await showProjectBoard()
+    app.splitCalendar.options.split.isOpen = true
+    try await settle(0.25)
+    let view = drag.board.viewport
+    try #require(view.width < 666)
+    let right = CGPoint(x: view.maxX - 5, y: view.minY + 24)
+    try await liftCard(0, drag)
+    try await windowMouse(.leftMouseDragged, right)
+    for _ in 0..<30 where drag.boardDrop?.column != .done { try await settle(0.05) }
+    try #require(drag.boardDrop?.column == .done)
+    try await windowMouse(.leftMouseUp, right)
+    try await settle()
+    #expect(app.library.tasks(in: "launch").first { $0.stage.column == .done }?.id == "card-0")
+    app.undoToast()
+    app.splitCalendar.options.split.isOpen = false
+    for index in 7...45 {
+      var item = TaskItem(id: "card-\(index)", title: "Extra task \(index)")
+      item.projectID = "launch"
+      item.sort = Double(index)
+      app.library.add(item)
+    }
+    try await settle(0.35)
+    let frame = try boardCard(0, drag)
+    let bottom = CGPoint(x: frame.midX, y: drag.viewport.maxY - 8)
+    let initialTop = drag.board.viewport.minY
+    try await liftCard(0, drag)
+    try await windowMouse(.leftMouseDragged, bottom)
+    // Continue past the entire original card, even when many short rows fit.
+    for _ in 0..<50 where drag.board.viewport.minY >= initialTop - frame.maxY || (drag.boardDrop?.index ?? 0) < 12 {
+      try await settle(0.05)
+    }
+    try #require((drag.boardDrop?.index ?? 0) >= 12)
+    #expect(drag.board.viewport.minY < initialTop - frame.maxY)
+    let stop = CGPoint(x: bottom.x, y: bottom.y - 80)
+    try await windowMouse(.leftMouseDragged, stop)
+    try await settle(0.12)
+    let slot = try #require(drag.boardDrop?.index)
+    try await windowMouse(.leftMouseUp, stop)
+    #expect(app.library.tasks(in: "launch").filter { $0.stage == .toDo }[slot].id == "card-0")
+    app.undoToast()
+    #expect(app.library.tasks(in: "launch").first?.id == "card-0")
+  }
+
+  @Test func dragsBoardCardsToTheCalendarAndBackToAnExactPosition() async throws {
+    defer { window.orderOut(nil) }
+    window.setContentSize(NSSize(width: 1280, height: 800))
+    let list = try await showProjectBoard()
+    let side = app.splitCalendar, calendar = side.drag
+    side.options.split.isOpen = true
+    side.options.hours = CalendarHours(first: 8, last: 18)
+    side.date = app.today.adding(days: 35)!
+    app.preferences.newTasks.length = 60
+    try await settle(0.4)
+    let original = try #require(app.library.task("card-1"))
+    let slot = CGPoint(x: calendar.frame.minX + calendar.hoursArea.midX,
+                       y: calendar.frame.minY + calendar.hoursArea.minY + 2 * calendar.hourHeight)
+    let cancelled = try #require(app.library.task("card-5"))
+    try await liftCard(5, list)
+    try await windowMouse(.leftMouseDragged, slot)
+    #expect(!calendar.fromList && !list.overCalendar)
+    try await windowMouse(.leftMouseUp, slot)
+    #expect(app.library.task("card-5") == cancelled)
+    try await liftCard(1, list)
+    try await windowMouse(.leftMouseDragged, slot)
+    #expect(calendar.fromList && list.overCalendar && list.boardDrop == nil)
+    try await windowMouse(.leftMouseUp, slot)
+    try await settle(0.25)
+    let scheduled = try #require(app.library.task("card-1"))
+    #expect(scheduled.calendarWork == side.clock.work(Schedule(side.date, Clock("10:00"), to: Clock("11:00"))))
+    #expect(scheduled.sort == original.sort && scheduled.stage == original.stage)
+    let first = try boardCard(3, list)
+    let target = CGPoint(x: first.midX, y: first.maxY + 4)
+    let block = CGPoint(x: slot.x, y: slot.y + calendar.hourHeight / 2)
+    try await windowMouse(.leftMouseDown, block)
+    try await windowMouse(.leftMouseDragged, CGPoint(x: block.x - 12, y: block.y))
+    try await windowMouse(.leftMouseDragged, target)
+    #expect(list.boardDrop?.column == .doing && list.boardDrop?.index == 1)
+    try await windowMouse(.leftMouseUp, target)
+    try await settle()
+    let cards = app.library.tasks(in: "launch").filter { $0.stage == .doing }
+    #expect(cards.map(\.id) == ["card-3", "card-1", "card-4"])
+    #expect(app.library.task("card-1")?.calendarWork == scheduled.calendarWork)
+    app.undoToast()
+    #expect(app.library.task("card-1") == scheduled)
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
+  func drawsBoardAndCancelledTasks() async throws {
+    defer { window.orderOut(nil) }
+    let folder = URL(filePath: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"]!)
+    let drag = try await showProjectBoard()
+    for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+      window.appearance = NSAppearance(named: appearance)
+      app.preferences.accent = mode == "light" ? .blue : .teal
+      for (width, height) in [(1280, 800), (900, 650)] {
+        window.setContentSize(NSSize(width: width, height: height))
+        func capture(_ name: String) async throws {
+          try await settle(0.22)
+          let view = try #require(window.contentView)
+          view.layoutSubtreeIfNeeded()
+          let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+          view.cacheDisplay(in: view.bounds, to: bitmap)
+          let png = try #require(bitmap.representation(using: .png, properties: [:]))
+          try png.write(to: folder.appending(path: "\(name)-\(width)-\(mode).png"))
+        }
+        app.openProject("launch")
+        app.showsBoard = true
+        try await capture("board")
+        let rect = try boardCard(3, drag)
+        try await liftCard(1, drag)
+        let point = CGPoint(x: rect.midX, y: rect.maxY + 4)
+        try await windowMouse(.leftMouseDragged, point)
+        try #require(drag.boardDrop?.column == .doing)
+        try await capture("move")
+        try await press(window, "\u{1b}", 53)
+        try await windowMouse(.leftMouseUp, point)
+        app.selectedTaskID = "card-5"
+        try await capture("cancelled")
+        let done = try #require(drag.board.columns[.done])
+        #expect(done.minX >= drag.board.viewport.minX - 1 && done.maxX <= drag.board.viewport.maxX + 1)
+        app.showsBoard = false
+        try await capture("list")
+        app.selectedTaskID = nil
+      }
+    }
+    var skipped = TaskItem(title: "Book a meeting room")
+    skipped.stage = .cancelled
+    skipped.due = app.today.adding(days: -1)
+    app.library.add(skipped)
+    app.show(.tasks)
+    app.taskList = .inbox
+    for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+      window.setContentSize(NSSize(width: 960, height: 780))
+      window.appearance = NSAppearance(named: appearance)
+      app.selectedTaskID = mode == "dark" ? skipped.id : nil
+      try await settle(0.3)
+      let view = try #require(window.contentView)
+      view.layoutSubtreeIfNeeded()
+      let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      view.cacheDisplay(in: view.bounds, to: bitmap)
+      let png = try #require(bitmap.representation(using: .png, properties: [:]))
+      try png.write(to: folder.appending(path: "inbox-cancelled-\(mode).png"))
+    }
   }
 
   // MARK: Calendar
@@ -940,6 +1273,465 @@ struct ShellTests {
     }
   }
 
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
+  func drawsSplitCalendars() async throws {
+    let folder = URL(filePath: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"]!)
+    let calendar = app.splitCalendar
+    calendar.options.displayZone = "Asia/Tokyo"
+    calendar.options.hours = CalendarHours(first: 8, last: 19)
+    calendar.options.split.isOpen = true
+    let day = calendar.today.adding(days: 7)!
+    calendar.date = day
+    app.calendar.date = day
+    var tasks: [TaskItem] = []
+    let work = [("Set up the display", 450, 510), ("Review the winter catalogue", 555, 645),
+                ("Call the print shop", 600, 630), ("Lunch with the team", 720, 780),
+                ("Prepare the inventory list", 870, 945), ("Check the lights", 1170, 1215)]
+    for (index, event) in work.enumerated() {
+      var task = TaskItem(title: event.0)
+      task.projectID = index == 3 ? nil : "shop"
+      task.isStarted = index == 1
+      let date = Schedule(day, Clock(minutes: event.1), to: Clock(minutes: event.2))
+      task.setCalendarWork(try #require(calendar.clock.work(date)))
+      app.library.add(task)
+      tasks.append(task)
+    }
+    let filter = TaskFilter(name: "Quarterly planning with partners and suppliers")
+    app.preferences.filters.append(filter)
+    for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+      window.appearance = NSAppearance(named: appearance)
+      app.preferences.accent = mode == "light" ? .blue : .teal
+      for (width, height) in [(1280, 800), (900, 650), (720, 480)] {
+        window.setContentSize(NSSize(width: width, height: height))
+        func capture(_ name: String) async throws {
+          try await settle(0.32)
+          let view = try #require(window.contentView)
+          view.layoutSubtreeIfNeeded()
+          let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+          view.cacheDisplay(in: view.bounds, to: bitmap)
+          let png = try #require(bitmap.representation(using: .png, properties: [:]))
+          try png.write(to: folder.appending(path: "\(name)-\(width)-\(mode).png"))
+        }
+        app.show(.tasks)
+        app.taskList = .today
+        calendar.view = .day
+        try await capture("split-tasks")
+        app.openProject("shop")
+        app.showsBoard = false
+        try await capture("split-project")
+        app.showsBoard = true
+        calendar.view = .days
+        try await capture("split-board")
+        app.openFilter(filter.id)
+        calendar.view = .week
+        try await capture("split-filter")
+        calendar.view = .day
+        app.selectTask(tasks[1].id)
+        try await capture("split-inspector")
+        app.show(.calendar)
+        app.calendar.view = .week
+        try await capture("hours")
+      }
+    }
+  }
+
+  @Test func splitCalendarMovesTasksAcrossTheDivider() async throws {
+    defer { window.orderOut(nil) }
+    try await showCalendarForGestures()
+    let calendar = app.splitCalendar, drag = calendar.drag
+    calendar.date = app.today.adding(days: 35)!
+    calendar.options.split.isOpen = true
+    calendar.options.displayZone = "Asia/Tokyo"
+    calendar.options.hours = CalendarHours(first: 8, last: 18)
+    app.preferences.newTasks.length = 60
+    app.show(.tasks)
+    app.taskList = .inbox
+    var item = TaskItem(title: "Prepare for the review")
+    item.isStarted = true
+    item.due = calendar.date.adding(days: 1)
+    app.library.add(item)
+    try await settle(0.45)
+    let original = try #require(app.library.task(item.id))
+    let list = try #require(Self.drag)
+    #expect(drag.list === list && calendar.view == .day && app.calendar.view == .week)
+    let row = try #require(list.frames[item.id]).offsetBy(dx: list.list.minX, dy: list.list.minY)
+    let handle = CGPoint(x: row.minX - 20, y: row.midY - 56)
+    let landing = CGPoint(x: drag.frame.minX + drag.hoursArea.midX,
+                          y: drag.frame.minY - 56 + drag.hoursArea.minY + 2 * drag.hourHeight)
+    try await calendarMouse(.leftMouseDown, handle)
+    try await calendarMouse(.leftMouseDragged, CGPoint(x: handle.x + 60, y: handle.y + 4))
+    try await calendarMouse(.leftMouseDragged, landing)
+    #expect(drag.fromList && list.overCalendar)
+    #expect(app.library.task(item.id) == original)
+    #expect(drag.drop == .time(calendar.date, minute: 600))
+    try await calendarMouse(.leftMouseUp, landing)
+    try await settle(0.25)
+    let moved = try #require(app.library.task(item.id))
+    #expect(moved.stage == .doing && moved.due == original.due)
+    #expect(moved.work == calendar.clock.work(Schedule(calendar.date, Clock(minutes: 600), to: Clock(minutes: 660)), linked: false))
+    #expect(!list.overCalendar && !drag.isActive)
+    let block = CGPoint(x: landing.x, y: landing.y + 22)
+    try await calendarMouse(.leftMouseDown, block)
+    try await calendarMouse(.leftMouseDragged, CGPoint(x: landing.x - 20, y: block.y + 10))
+    try await settle()
+    try #require(list.canUnschedule && !list.unscheduleArea.isNull)
+    let remove = CGPoint(x: list.unscheduleArea.midX, y: list.unscheduleArea.midY - 56)
+    try await calendarMouse(.leftMouseDragged, remove)
+    #expect(list.overUnschedule && list.incoming?.id == item.id)
+    try await calendarMouse(.leftMouseUp, remove)
+    try await settle()
+    #expect(app.library.task(item.id) == original)
+    #expect(!list.overUnschedule && list.incoming == nil)
+    app.undoToast()
+    #expect(app.library.task(item.id) == moved)
+  }
+
+  @Test func splitCalendarOptionsAndDraftStayInSync() async throws {
+    app.show(.tasks)
+    app.taskList = .inbox
+    try await settle(0.25)
+    let input = try field("Add a task")
+    window.makeFirstResponder(input)
+    try await type("Plan a review")
+    app.preferences.calendar.split.isOpen = true
+    try await settle(0.3)
+    let side = app.splitCalendar
+    side.view = .days
+    side.dayCount = 4
+    side.options.hours = CalendarHours(first: 9, last: 17)
+    app.calendar.options.displayZone = "America/Los_Angeles"
+    try await settle(0.3)
+    #expect(side.clock == app.calendar.clock && side.today == app.calendar.today)
+    #expect(app.calendar.options.hours == side.options.hours && app.calendar.view == .week)
+    #expect(side.days.count == 4 && app.calendar.days.count == 7)
+    #expect(abs(side.drag.hoursArea.height - 432) < 0.5)
+    #expect(app.preferences.calendar.split.dayCount == 4)
+    app.preferences.calendar.split.isOpen = false
+    try await settle()
+    #expect(try field("Add a task").string == "Plan a review")
+    #expect(!app.showsCalendarSplit && side.drag.list == nil)
+    app.preferences.calendar.split.isOpen = true
+    app.taskList = .completed
+    try await settle()
+    #expect(!app.supportsCalendarSplit && !app.showsCalendarSplit)
+    app.openProject("shop")
+    try await settle()
+    #expect(app.showsCalendarSplit && side.view == .days && side.dayCount == 4)
+  }
+
+  @Test func searchCalendarZonesByCityAndKeyboard() async throws {
+    #expect(CalendarZoneList.matches("new york").contains("America/New_York"))
+    #expect(CalendarZoneList.matches("Jakarta") == ["Asia/Jakarta"])
+    var result: String? = "UTC"
+    let host = NSHostingView(rootView: CalendarZoneList(selected: result) { result = $0 })
+    window.contentView = host
+    try await settle(0.2)
+    let input = try field("Find a city or time zone")
+    window.makeFirstResponder(input)
+    try await type("no such zone")
+    try await returnKey()
+    #expect(result == "UTC")
+    try await escape()
+    #expect(input.string.isEmpty)
+    try await type("tokyo")
+    try await returnKey()
+    #expect(result == "Asia/Tokyo")
+    try await escape()
+    try await type("This Mac")
+    try await returnKey()
+    #expect(result == nil)
+  }
+
+  @Test func resizeSplitAndScrollWideCalendarsWhileDragging() async throws {
+    defer { window.orderOut(nil) }
+    try await showCalendarForGestures()
+    app.show(.tasks)
+    let side = app.splitCalendar, drag = side.drag
+    side.options.split.isOpen = true
+    side.options.hours = CalendarHours(first: 8, last: 17)
+    side.date = app.today.startOfWeek(side.options.firstWeekday).adding(days: 14)!
+    try await settle(0.3)
+    let divider = CGPoint(x: drag.frame.minX - 4, y: 350)
+    let next = CGPoint(x: divider.x + 90, y: divider.y)
+    try await calendarMouse(.leftMouseDown, divider)
+    try await calendarMouse(.leftMouseDragged, next)
+    try await calendarMouse(.leftMouseUp, next)
+    try await settle(0.25)
+    #expect(side.options.split.width == 370 && abs(drag.frame.width - 370) < 1)
+    side.view = .week
+    try await settle(0.35)
+    let left = drag.hoursArea.minX
+    let task = TaskItem(title: "Across the week")
+    let edge = CGPoint(x: drag.frame.maxX - 3, y: drag.frame.minY + drag.hoursInSight.minY + 120)
+    #expect(drag.previewFromList(task, at: edge))
+    try await settle(0.45)
+    #expect(drag.hoursArea.minX < left - 50)
+    #expect(abs(drag.hoursArea.minX - drag.allDayArea.minX) < 1)
+    #expect(drag.previewFromList(task, at: CGPoint(x: drag.frame.minX + 20, y: edge.y)))
+    #expect(drag.drop == nil, "The pinned hour labels cannot receive a task")
+    _ = drag.finish()
+    side.reveal(side.days.last!)
+    try await settle(0.25)
+    #expect(drag.hoursArea.maxX <= drag.frame.width + 1)
+    side.view = .month
+    try await settle(0.35)
+    #expect(drag.monthArea.width > drag.frame.width && drag.hoursArea.isNull)
+    #expect(drag.monthInSight.maxY <= drag.frame.height + 1 && !drag.columnsInSight.isNull)
+    let monthEdge = CGPoint(x: drag.frame.minX + 5, y: drag.frame.minY + drag.monthInSight.minY + 35)
+    #expect(drag.previewFromList(task, at: monthEdge))
+    for _ in 0..<30 where drag.monthArea.minX < -1 { try await settle(0.05) }
+    #expect(drag.monthArea.minX >= -1)
+    _ = drag.finish()
+    side.view = .agenda
+    try await settle()
+    #expect(!drag.previewFromList(task, at: edge) && !drag.isActive)
+  }
+
+  @Test func splitProjectAddsATaskAtTheDisplayedTime() async throws {
+    defer { window.orderOut(nil) }
+    try await showCalendarForGestures()
+    app.openProject("shop")
+    let side = app.splitCalendar, drag = side.drag
+    side.options.split.isOpen = true
+    side.options.hours = CalendarHours(first: 9, last: 19)
+    side.options.displayZone = "America/New_York"
+    side.date = Day("2027-01-29")!
+    try await settle(0.4)
+    let point = CGPoint(x: drag.frame.minX + drag.hoursArea.midX,
+                        y: drag.frame.minY + drag.hoursArea.minY + drag.hourHeight * 1.55)
+    try await click(window, point)
+    #expect(side.slot == .init(day: side.date, minute: 630))
+    let popup = try #require(window.childWindows?.first(where: { $0.isVisible }))
+    popup.alphaValue = 0
+    defer { popup.orderOut(nil) }
+    let input = try #require(fields(popup.contentView).first { $0.owner.placeholder == "What’s the plan?" })
+    input.insertText("Confirm the workshop venue", replacementRange: input.selectedRange())
+    _ = input.owner.onKey(.submit, input.selectedRange())
+    try await settle(0.35)
+    let added = try #require(app.library.tasks.first { $0.title == "Confirm the workshop venue" })
+    #expect(added.projectID == "shop" && side.clock.schedule(of: added).time == Clock("10:30"))
+    #expect(added.moment == side.clock.instant(side.date, minute: 630))
+    let moment = added.moment
+    side.options.displayZone = "Asia/Tokyo"
+    #expect(side.clock.schedule(of: added).time == Clock("00:30"))
+    #expect(side.clock.schedule(of: added).day == side.date.adding(days: 1))
+    app.editTask(added.id)
+    let edit = try #require(app.taskEdit?.composer)
+    #expect(edit.draft.time == Clock("00:30"))
+    edit.text = "Updated workshop"
+    app.finishEdit()
+    let updated = try #require(app.library.task(added.id))
+    #expect(updated.title == "Updated workshop" && updated.moment == moment)
+    #expect(updated.work == added.work && updated.schedule == added.schedule)
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
+  func drawsCalendarPreferences() async throws {
+    let folder = URL(filePath: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"]!)
+    app.preferences.calendar.displayZone = "America/Los_Angeles"
+    app.preferences.calendar.hours = CalendarHours(first: 8, last: 18)
+    app.preferences.calendar.split.isOpen = true
+    for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+      let pages = [
+        ("calendar-options", AnyView(CalendarOptions(calendar: app.splitCalendar))),
+        ("calendar-zones", AnyView(CalendarZoneList(selected: app.calendar.options.displayZone) { _ in })),
+      ]
+      for (name, page) in pages {
+        let view = NSHostingView(rootView: page)
+        view.frame.size = view.fittingSize
+        let panel = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        panel.appearance = NSAppearance(named: appearance)
+        panel.contentView = view
+        try await settle(0.35)
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let png = try #require(bitmap.representation(using: .png, properties: [:]))
+        try png.write(to: folder.appending(path: "\(name)-\(mode).png"))
+      }
+    }
+  }
+
+  @Test func calendarBoardDropCompletesRepeatsAndUndoesTheMove() async throws {
+    defer { window.orderOut(nil) }
+    try await showCalendarForGestures()
+    window.setContentSize(NSSize(width: 970, height: 840))
+    let side = app.splitCalendar, drag = side.drag
+    side.options.split.isOpen = true
+    side.options.hours = CalendarHours(first: 8, last: 19)
+    side.date = side.today.adding(days: 21)!
+    var item = TaskItem(title: "Recurring status review")
+    item.schedule = Schedule(side.date, Clock("10:00"), to: Clock("11:00"), repeats: .init(.week))
+    app.library.add(item)
+    let before = try #require(app.library.task(item.id))
+    let count = app.library.tasks.count
+    app.openProject("shop")
+    app.showsBoard = true
+    try await settle(0.4)
+    let list = try #require(drag.list)
+    let board = list.board.viewport
+    try #require(!board.isNull && board.width < 666)
+    let block = CGPoint(x: drag.frame.minX + drag.hoursArea.midX, y: drag.hoursArea.minY + drag.hourHeight * 2.5)
+    let edge = CGPoint(x: board.maxX - 6, y: board.minY + 10)
+    try await calendarMouse(.leftMouseDown, block)
+    try await calendarMouse(.leftMouseDragged, CGPoint(x: block.x - 15, y: block.y + 1))
+    try await calendarMouse(.leftMouseDragged, edge)
+    for _ in 0..<30 where list.boardDrop?.column != .done { try await settle(0.05) }
+    try #require(list.boardDrop?.column == .done)
+    let done = try #require(list.board.columns[.done])
+    let target = CGPoint(x: min(done.midX, board.maxX - 6), y: edge.y)
+    try await calendarMouse(.leftMouseUp, target)
+    try await settle()
+    #expect(app.library.tasks.count == count + 1)
+    let next = try #require(app.library.task(item.id))
+    #expect(next.projectID == "shop" && !next.isDone && next.due == side.date.adding(days: 7))
+    #expect(app.library.tasks.contains { $0.title == item.title && $0.isDone && $0.projectID == "shop" })
+    app.undoToast()
+    #expect(app.library.tasks.count == count && app.library.task(item.id) == before)
+    try await settle(0.2)
+    try await calendarMouse(.leftMouseDown, block)
+    try await calendarMouse(.leftMouseDragged, CGPoint(x: block.x - 15, y: block.y + 1))
+    try await calendarMouse(.leftMouseDragged, target)
+    try #require(drag.isActive)
+    try await press(window, "\u{1b}", 53)
+    try await calendarMouse(.leftMouseUp, target)
+    #expect(!drag.isActive && list.incoming == nil)
+    #expect(app.library.tasks.count == count && app.library.task(item.id) == before)
+  }
+
+  @Test func calendarSplitDoesNotLeakBetweenLists() async throws {
+    app.show(.tasks)
+    app.preferences.calendar.split.isOpen = true
+    try await settle(0.3)
+    let side = app.splitCalendar, drag = side.drag
+    try #require(!drag.frame.isNull && !drag.hoursArea.isNull)
+    let first = drag.list
+    app.openProject("shop")
+    try await settle(0.3)
+    #expect(drag.list != nil && first !== drag.list)
+    #expect(!drag.frame.isNull && !drag.hoursArea.isNull && !drag.columnsInSight.isNull)
+    app.show(.tasks)
+    app.taskList = .next7
+    try await settle(0.3)
+    #expect(drag.list != nil && !drag.frame.isNull && !drag.hoursArea.isNull)
+    #expect(drag.list?.sections.map(\.title).contains("Tomorrow") == true)
+    app.show(.calendar)
+    try await settle(0.3)
+    #expect(drag.list == nil && drag.frame.isNull && drag.hoursArea.isNull)
+    #expect(!app.calendar.drag.hoursArea.isNull)
+  }
+
+  @Test func calendarOptionsPickHoursAndZoneInPlace() async throws {
+    defer { window.orderOut(nil) }
+    try await showCalendarForGestures()
+    app.show(.tasks)
+    let side = app.splitCalendar
+    side.options.split.isOpen = true
+    side.options.hours = CalendarHours(first: 8, last: 19)
+    try await settle(0.4)
+    let frame = side.drag.frame
+    try await click(window, CGPoint(x: frame.maxX - 32, y: frame.minY + 30))
+    func child(of parent: NSWindow) throws -> NSWindow {
+      let popup = try #require(parent.childWindows?.first { $0.isVisible })
+      popup.alphaValue = 0
+      return popup
+    }
+    let options = try child(of: window)
+    defer { options.orderOut(nil) }
+    let view = try #require(options.contentView)
+    func choose(x: CGFloat, row: CGFloat) async throws {
+      let y = view.bounds.midY + (row - 2.5) * 44 - 3
+      try await click(options, CGPoint(x: view.bounds.midX + x, y: view.isFlipped ? y : view.bounds.height - y))
+    }
+    try await choose(x: 10, row: 2)
+    let first = try child(of: options)
+    defer { first.orderOut(nil) }
+    try await press(first, "\u{f701}", 125)
+    try await press(first, "\r", 36)
+    try await settle(0.3)
+    #expect(side.options.hours.first == 9 && options.isVisible)
+    try await choose(x: 115, row: 2)
+    let last = try child(of: options)
+    defer { last.orderOut(nil) }
+    try await press(last, "\u{f700}", 126)
+    try await press(last, "\r", 36)
+    try await settle(0.3)
+    #expect(side.options.hours.last == 18 && options.isVisible)
+    try await choose(x: 104, row: 3)
+    let zones = try child(of: options)
+    defer { zones.orderOut(nil) }
+    let input = try #require(fields(zones.contentView).first { $0.owner.placeholder == "Find a city or time zone" })
+    input.insertText("Jakarta", replacementRange: input.selectedRange())
+    try await settle()
+    _ = input.owner.onKey(.submit, input.selectedRange())
+    try await settle(0.3)
+    #expect(side.options.displayZone == "Asia/Jakarta" && !zones.isVisible && options.isVisible)
+    #expect(app.preferences.calendar == app.calendar.options)
+    #expect(app.calendar.options.hours == CalendarHours(first: 9, last: 18))
+    try await choose(x: 0, row: 5.2)
+    #expect(!app.showsCalendarSplit && !options.isVisible)
+  }
+
+  @Test func calendarCanReachTasksOutsideVisibleHours() async throws {
+    defer { window.orderOut(nil) }
+    try await showCalendarForGestures()
+    app.show(.tasks)
+    let side = app.splitCalendar
+    side.options.split.isOpen = true
+    side.options.hours = CalendarHours(first: 8, last: 18)
+    side.date = side.today.adding(days: 21)!
+    var task = TaskItem(title: "Morning preparations")
+    task.schedule = Schedule(side.date, Clock("06:30"), to: Clock("07:00"))
+    app.library.add(task)
+    try await settle(0.35)
+    let before = app.library.task(task.id)
+    func dropdown() async throws -> NSWindow {
+      let frame = side.drag.frame
+      try await click(window, CGPoint(x: frame.maxX - 84, y: frame.minY + 113))
+      let popup = try #require(window.childWindows?.first { $0.isVisible })
+      popup.alphaValue = 0
+      return popup
+    }
+    let first = try await dropdown()
+    defer { first.orderOut(nil) }
+    try await press(first, "\u{f701}", 125)
+    try await press(first, "\r", 36)
+    try await settle(0.25)
+    #expect(app.selectedTaskID == task.id && side.options.hours.first == 8)
+    app.selectedTaskID = nil
+    try await settle(0.25)
+    let last = try await dropdown()
+    defer { last.orderOut(nil) }
+    try await press(last, "\u{f700}", 126)
+    try await press(last, "\r", 36)
+    try await settle(0.25)
+    #expect(side.options.hours == .full && app.calendar.options.hours == .full)
+    #expect(app.library.task(task.id) == before)
+  }
+
+  @Test func splitCalendarUndoRestoresManualOrderAndKeepsLaterTyping() throws {
+    app.show(.tasks)
+    app.taskList = .next7
+    app.preferences.calendar.split.isOpen = true
+    let today = app.calendar.today, tomorrow = today.adding(days: 1)!
+    let rows = app.library.sections(.next7, today: today, dates: app.taskDates)
+    let current = try #require(rows.first { $0.order == .onDay(today) })
+    let destination = try #require(rows.first { $0.order == .onDay(tomorrow) })
+    app.library.arrange(current.tasks.map(\.id).reversed(), on: today)
+    let before = app.library.tasks
+    let original = try #require(app.library.task(current.tasks[0].id))
+    app.dropOnList(original, at: .init(section: destination, index: 0, y: 0))
+    #expect(app.library.task(original.id)?.due == tomorrow)
+    app.undoToast()
+    #expect(app.library.tasks == before)
+    app.schedule(original, .time(tomorrow, minute: 570))
+    app.library.updateTask(original.id) { $0.title = "Keep this newer title" }
+    app.undoToast()
+    var expected = original
+    expected.title = "Keep this newer title"
+    #expect(app.library.task(original.id) == expected)
+  }
+
   @Test func calendarKeysRespectTypingAndOverlays() async throws {
     app.show(.calendar)
     try await settle(0.25)
@@ -1064,9 +1856,12 @@ struct ShellTests {
   }
 
   private func calendarMouse(_ kind: NSEvent.EventType, _ point: CGPoint) async throws {
+    try await windowMouse(kind, CGPoint(x: point.x, y: point.y + 56))
+  }
+
+  private func windowMouse(_ kind: NSEvent.EventType, _ point: CGPoint) async throws {
     let content = try #require(window.contentView)
-    let hit = CGPoint(x: point.x, y: point.y + 56)
-    let event = try #require(NSEvent.mouseEvent(with: kind, location: content.convert(hit, to: nil),
+    let event = try #require(NSEvent.mouseEvent(with: kind, location: content.convert(point, to: nil),
       modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
       context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
     NSApp.sendEvent(event)

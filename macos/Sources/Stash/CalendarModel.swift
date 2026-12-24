@@ -14,9 +14,32 @@ final class CalendarModel {
     var fromHeader = false
     var range: CalendarWork?
   }
+  let isSplit: Bool
+  init(isSplit: Bool = false) { self.isSplit = isSplit }
+
   var view: CalendarView {
-    get { options.view }
-    set { options.view = newValue }
+    get { isSplit ? options.split.view : options.view }
+    set { if isSplit { options.split.view = newValue } else { options.view = newValue } }
+  }
+  var dayCount: Int {
+    get { isSplit ? options.split.dayCount : options.dayCount }
+    set { if isSplit { options.split.dayCount = newValue } else { options.dayCount = newValue } }
+  }
+  var weekCount: Int {
+    get { isSplit ? options.split.weekCount : options.weekCount }
+    set { if isSplit { options.split.weekCount = newValue } else { options.weekCount = newValue } }
+  }
+  private(set) var clock = CalendarClock.local
+  private(set) var today = Day.today
+  func refreshClock(now: Date = Date()) {
+    let next = options.clock
+    let day = next.day(now)
+    if date == today, day != today { reveal(day) }
+    if next != clock {
+      clock = next
+      drag.clock = next
+    }
+    if today != day { today = day }
   }
   var date = Day.today
   /// A second press on Today should still bring a scrolled-off date or hour into view.
@@ -25,20 +48,28 @@ final class CalendarModel {
     date = day
     revealRequest += 1
   }
-  var options = Preferences.Calendar() { didSet { if options != oldValue { onOptions(options) } } }
+  var options = Preferences.Calendar() {
+    didSet {
+      guard options != oldValue else { return }
+      if options.displayZone != oldValue.displayZone { refreshClock() }
+      if options.hours != oldValue.hours { drag.hours = options.hours }
+      onOptions(options)
+    }
+  }
   /// Keeps the options, wherever they were changed.
   @ObservationIgnored var onOptions: (Preferences.Calendar) -> Void = { _ in }
   var slot: Slot?
+  var hasKeyboardFocus = false
   let drag = CalendarDrag()
 
-  var days: [Day] { view.days(around: date, firstWeekday: firstWeekday, dayCount: options.dayCount, weekCount: options.weekCount) }
+  var days: [Day] { view.days(around: date, firstWeekday: firstWeekday, dayCount: dayCount, weekCount: weekCount) }
   private var firstWeekday: Int { options.firstWeekday }
-  func move(by amount: Int) { date = view.shifted(date, by: amount, firstWeekday: firstWeekday, dayCount: options.dayCount, weekCount: options.weekCount) }
+  func move(by amount: Int) { date = view.shifted(date, by: amount, firstWeekday: firstWeekday, dayCount: dayCount, weekCount: weekCount) }
   func openDay(_ day: Day) { (date, view) = (day, .day) }
   var title: String {
     let days = days, first = days[0], last = days.last!
     switch view {
-    case .day: return Day.format(date, date.year == Day.today.year ? "EEEE d MMMM" : "EEEE d MMMM yyyy")
+    case .day: return Day.format(date, date.year == today.year ? "EEEE d MMMM" : "EEEE d MMMM yyyy")
     case .year: return String(date.year)
     case .agenda, .days, .weeks:
       return Day.format(first, first.year == last.year ? "d MMM" : "d MMM yyyy") + " to " + Day.format(last, "d MMM yyyy")
@@ -73,7 +104,7 @@ final class CalendarDrag {
     case block(TimeBlock, grab: Double)
     case resize(CalendarWork.Edge)
     /// Anything without a place on the hours.
-    case task, tray, chip(Day)
+    case task, tray, list, chip(Day)
   }
 
   private(set) var task: TaskItem?
@@ -93,6 +124,11 @@ final class CalendarDrag {
   // Where things are, set by the views.
   @ObservationIgnored var days: [Day] = []
   @ObservationIgnored var hourHeight: CGFloat = 54
+  @ObservationIgnored var hours = CalendarHours.full
+  @ObservationIgnored var clock = CalendarClock.local
+  @ObservationIgnored var frame = CGRect.null
+  @ObservationIgnored weak var list: TaskDrag?
+  @ObservationIgnored var defaultLength: Int?
   /// The day columns of the all-day row, and of the hours: all of them, and the part in sight.
   @ObservationIgnored var allDayArea = CGRect.null
   @ObservationIgnored var hoursArea = CGRect.null { didSet { if hoursArea != oldValue, isActive { update() } } }
@@ -101,6 +137,25 @@ final class CalendarDrag {
   @ObservationIgnored var monthInSight = CGRect.null
   @ObservationIgnored var weekHeights: [CGFloat] = []
   @ObservationIgnored var scrollTo: (CGFloat) -> Void = { _ in }
+  @ObservationIgnored var columnsInSight = CGRect.null
+  @ObservationIgnored var pinnedWidth: CGFloat = 0
+  @ObservationIgnored var scrollAcross: (CGFloat) -> Void = { _ in }
+
+  /// A new grid can lay out before the old one disappears. Only clear the
+  /// measurements that the next view will not use.
+  func keepGeometry(for view: CalendarView?) {
+    let timed = view == .day || view == .days || view == .week
+    let month = view == .month || view == .weeks
+    if !timed { (allDayArea, hoursArea, hoursInSight) = (.null, .null, .null) }
+    if !month { (monthArea, monthInSight, weekHeights) = (.null, .null, []) }
+    if !timed && !month {
+      scrollTo = { _ in }
+      scrollAcross = { _ in }
+      columnsInSight = .null
+      pinnedWidth = 0
+    }
+    if view == nil { frame = .null }
+  }
 
   func scrollBy(_ step: CGFloat) {
     let (area, viewport) = monthArea.isNull ? (hoursArea, hoursInSight) : (monthArea, monthInSight)
@@ -110,6 +165,26 @@ final class CalendarDrag {
   }
 
   var isActive: Bool { task != nil || anchor != nil }
+  var fromList: Bool { if case .list = grip { true } else { false } }
+  var windowPoint: CGPoint { CGPoint(x: frame.minX + pointer.x, y: frame.minY + pointer.y) }
+
+  /// A list or board owns the mouse and Escape until it releases the task.
+  @discardableResult func previewFromList(_ task: TaskItem, at point: CGPoint) -> Bool {
+    guard !task.isCancelled, frame.contains(point), !hoursArea.isNull || !monthArea.isNull else {
+      if fromList { _ = finish() }
+      return false
+    }
+    move(task, .list, to: CGPoint(x: point.x - frame.minX, y: point.y - frame.minY))
+    return true
+  }
+  func commit(in app: AppModel) {
+    if let task, !isResizing, !fromList, let list, list.viewport.contains(windowPoint) {
+      list.receive(task, at: windowPoint)
+      _ = finish()
+    } else if let moved = finish() {
+      app.reschedule(moved.before, moved.after)
+    }
+  }
   var isResizing: Bool { if case .resize = grip { true } else { false } }
   /// A deadline can move while the work on the same task stays put.
   /// Only draw a landing preview for the part being moved.
@@ -122,7 +197,7 @@ final class CalendarDrag {
     return isResizing && originalWork?.start != nil ? preview : nil
   }
 
-  func minute(at y: CGFloat) -> Double { Double((y - hoursArea.minY) / hourHeight * 60) }
+  func minute(at y: CGFloat) -> Double { Double(hours.start) + Double((y - hoursArea.minY) / hourHeight * 60) }
 
   /// Call for every move of a drag. The first one picks the task up.
   func move(_ task: TaskItem, _ grip: @autoclosure () -> Grip, to point: CGPoint) {
@@ -148,7 +223,7 @@ final class CalendarDrag {
   }
 
   private func begin() {
-    escape = EscapeKey { [weak self] in self?.cancel() }
+    if !fromList { escape = EscapeKey { [weak self] in self?.cancel() } }
     scrolling = Task { [weak self] in
       while !Task.isCancelled {
         self?.scrollNearEdge()
@@ -158,8 +233,7 @@ final class CalendarDrag {
   }
 
   private func cell(at y: CGFloat) -> Int {
-    let step = CalendarLayout.snap
-    return max(0, min(1440 - step, Int(minute(at: y)) / step * step))
+    hours.cell(Int(minute(at: y)))
   }
 
   private func update() {
@@ -168,7 +242,7 @@ final class CalendarDrag {
       guard let day = rangeDay(timed: timed) else { selection = nil; return }
       let minute = timed ? cell(at: pointer.y) : nil
       guard day != selection?.day || minute != selection?.minute else { return }
-      let range = CalendarWork.selection(from: anchor.day, minute: anchor.minute, through: day, minute: minute)
+      let range = CalendarWork.selection(from: anchor.day, minute: anchor.minute, through: day, minute: minute, in: clock)
       selection = range.map { .init(day: day, minute: minute, range: $0) }
       return
     }
@@ -176,8 +250,8 @@ final class CalendarDrag {
     if case .resize(let edge) = grip, let work = originalWork {
       let timed = work.start != nil
       guard let day = rangeDay(timed: timed) else { preview = nil; return }
-      let minute = timed ? max(0, min(1440, CalendarLayout.snapped(minute(at: pointer.y)))) : nil
-      let resized = work.resized(edge, to: day, minute: minute)
+      let minute = timed ? max(hours.start, min(hours.end, CalendarLayout.snapped(minute(at: pointer.y)))) : nil
+      let resized = work.resized(edge, to: day, minute: minute, in: clock)
       let next = resized.map { period in
         var task = task
         task.setCalendarWork(period)
@@ -186,20 +260,22 @@ final class CalendarDrag {
       if preview != next { preview = next }
       return
     }
-    let drop = target()
+    if !fromList { list?.preview(task, at: windowPoint) }
+    let drop = frame.isNull || frame.contains(windowPoint) ? target() : nil
     guard drop != self.drop else { return }
     self.drop = drop
     preview = drop.map { drop in
       var task = task
       switch grip {
-      case .tray: task.place(drop, fromTray: true)
-      case .chip(let day): task.place(drop, from: day)
-      default: task.place(drop)
+      case .tray, .list: task.place(drop, fromTray: true, in: clock, defaultLength: defaultLength)
+      case .chip(let day): task.place(drop, from: day, in: clock)
+      default: task.place(drop, in: clock)
       }
       return task
     }
   }
   private func day(in area: CGRect, horizontalOnly: Bool = false) -> Day? {
+    if !columnsInSight.isNull && (pointer.x < columnsInSight.minX + pinnedWidth || pointer.x >= columnsInSight.maxX) { return nil }
     guard !area.isNull, area.width > 0, pointer.x >= area.minX, pointer.x < area.maxX,
           horizontalOnly || area.contains(pointer) else { return nil }
     return column(at: pointer.x, in: area)
@@ -212,6 +288,7 @@ final class CalendarDrag {
   }
 
   private func monthDay() -> Day? {
+    if !columnsInSight.isNull && !columnsInSight.contains(pointer) { return nil }
     guard monthArea.contains(pointer), monthInSight.contains(pointer) else { return nil }
     var bottom = monthArea.minY
     for (row, height) in weekHeights.enumerated() {
@@ -234,18 +311,29 @@ final class CalendarDrag {
     if let day = day(in: allDayArea) { return .allDay(day) }
     guard hoursInSight.contains(pointer), let day = day(in: hoursArea) else { return nil }
     if case .chip(let source) = grip, let work = task?.work,
-      !work.covers(source) || (work.start == nil && work.first != work.last) {
+      !clock.span(work).covers(source) || (work.start == nil && work.first != work.last) {
       return .allDay(day)
     }
     let minute = minute(at: pointer.y)
     if case .block(let block, let grab) = grip {
       let top = CalendarLayout.snappedTop(of: block, grab: grab, pointer: minute)
-      let start = CalendarLayout.start(of: block, movedTo: day, top: top)
+      // Moving a clipped block horizontally still keeps its off-screen start.
+      let visibleTop = top == block.start ? top : max(hours.start, min(hours.end - CalendarLayout.snap, top))
+      let start = CalendarLayout.start(of: block, movedTo: day, top: visibleTop)
       return .time(start.day, minute: start.minute)
     }
-    return .time(day, minute: max(0, min(1440 - CalendarLayout.snap, CalendarLayout.snapped(minute))))
+    return .time(day, minute: max(hours.start, min(hours.end - CalendarLayout.snap, CalendarLayout.snapped(minute))))
   }
   private func scrollNearEdge() {
+    if !fromList, !isResizing, let list, list.viewport.contains(windowPoint) {
+      list.scrollDuringCalendarDrag(at: windowPoint)
+      return
+    }
+    if columnsInSight.contains(pointer) {
+      let leading = columnsInSight.minX + pinnedWidth + 28 - pointer.x
+      let trailing = pointer.x - columnsInSight.maxX + 28
+      if leading > 0 || trailing > 0 { scrollAcross(min(12, max(-12, leading > 0 ? -leading / 3 : trailing / 3))) }
+    }
     let month = !monthArea.isNull
     if !month {
       if let anchor, anchor.minute == nil { return }
@@ -275,6 +363,7 @@ final class CalendarDrag {
     isCancelled = true
   }
   private func stop() {
+    if !fromList { list?.clearPreview() }
     (task, drop, preview) = (nil, nil, nil)
     (anchor, selection, originalWork) = (nil, nil, nil)
     grip = .task
@@ -310,13 +399,15 @@ extension AppModel {
   /// Unmodified keys belong to the main calendar only. Text views, popovers,
   /// sheets, the task inspector and other windows keep their own input.
   func useCalendarKey(_ event: NSEvent) -> Bool {
-    guard area == .calendar, overlay == nil, selectedTaskID == nil, calendar.slot == nil,
+    let calendar = area == .calendar ? self.calendar : splitCalendar
+    let inSplit = calendar.isSplit && calendar.options.split.isOpen && calendar.hasKeyboardFocus
+    guard (area == .calendar || inSplit), noteID == nil, pdfs.reader == nil, overlay == nil, selectedTaskID == nil, calendar.slot == nil,
           !calendar.drag.isActive, notebookBeingNamed == nil,
           let window, event.window === window, window.attachedSheet == nil,
           !(window.firstResponder is NSText), !(window.firstResponder is NSControl),
           event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) else { return false }
     switch event.charactersIgnoringModifiers {
-    case "t": calendar.reveal(today)
+    case "t": calendar.reveal(calendar.today)
     case "d", "1": calendar.view = .day
     case "w", "2": calendar.view = .week
     case "m", "3": calendar.view = .month
@@ -333,22 +424,25 @@ extension AppModel {
   /// Puts a task somewhere else on the calendar.
   func schedule(_ task: TaskItem, _ drop: CalendarDrop) {
     var after = task
-    after.place(drop)
+    after.place(drop, in: area == .calendar ? calendar.clock : splitCalendar.clock)
     reschedule(task, after)
   }
   func reschedule(_ before: TaskItem, _ after: TaskItem) {
-    func set(_ task: TaskItem) {
-      library.updateTask(task.id) { ($0.due, $0.time, $0.endTime, $0.work) = (task.due, task.time, task.endTime, task.work) }
-    }
     guard before != after else { return }
-    set(after)
-    let label = before.work != after.work ? after.work?.label(today) : nil
-    say("“\(before.title)”: \(label ?? after.when(today))") { set(before) }
+    library.updateTask(after.id) {
+      ($0.due, $0.time, $0.endTime) = (after.due, after.time, after.endTime)
+      ($0.work, $0.floatingTime) = (after.work, after.floatingTime)
+    }
+    let model = area == .calendar ? calendar : splitCalendar
+    let label = after.calendarWork == nil && before.calendarWork != nil ? "Unscheduled"
+      : before.calendarWork != after.calendarWork ? model.clock.span(of: after)?.label(model.today) : nil
+    say("“\(before.title)”: \(label ?? after.when(model.today))") { [library] in library.restoreSchedule(before) }
   }
 }
 
 /// Lets a task on the calendar be dragged.
 struct CalendarDraggable: ViewModifier {
+  @Environment(CalendarModel.self) private var calendar
   let app: AppModel
   let task: TaskItem
   let grip: (DragGesture.Value) -> CalendarDrag.Grip
@@ -358,10 +452,10 @@ struct CalendarDraggable: ViewModifier {
     content.gesture(
       DragGesture(minimumDistance: 4, coordinateSpace: .named(CalendarDrag.space))
         .updating($isDragging) { _, isDragging, _ in isDragging = true }
-        .onChanged { value in app.calendar.drag.move(task, grip(value), to: value.location) }
-        .onEnded { _ in if let moved = app.calendar.drag.finish() { app.reschedule(moved.before, moved.after) } }
+        .onChanged { value in calendar.drag.move(task, grip(value), to: value.location) }
+        .onEnded { _ in calendar.drag.commit(in: app) }
     )
     // Also when the system ends the drag without letting go.
-    .onChange(of: isDragging) { if !isDragging { _ = app.calendar.drag.finish() } }
+    .onChange(of: isDragging) { if !isDragging { _ = calendar.drag.finish() } }
   }
 }

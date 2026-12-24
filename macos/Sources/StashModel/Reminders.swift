@@ -108,7 +108,7 @@ public struct ReminderPlan {
   private let now: Date
 
   public init(_ tasks: [TaskItem], _ defaults: ReminderDefaults, now: Date = Date()) {
-    let open = tasks.filter { !$0.isDone && ($0.due != nil || $0.workStart != nil) }
+    let open = tasks.filter { $0.isOpen && ($0.due != nil || $0.workStart != nil) }
     self.open = Dictionary(open.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     all = open.flatMap { task in
       task.moment.map { moment in task.reminderMinutes(defaults).map { PendingReminder(task, $0, moment) } } ?? []

@@ -7,8 +7,8 @@ struct CalendarViewPicker: View {
 
   private var label: String {
     switch calendar.view {
-    case .days: "\(calendar.options.dayCount) days"
-    case .weeks: "\(calendar.options.weekCount) weeks"
+    case .days: "\(calendar.dayCount) days"
+    case .weeks: "\(calendar.weekCount) weeks"
     default: calendar.view.label
     }
   }
@@ -33,16 +33,16 @@ struct CalendarViewPicker: View {
       } + [
         .group("Multiple days", "calendar-days") {
           (2...14).map { count in
-            MenuChoice("\(count) days", "calendar-days", selected: calendar.view == .days && calendar.options.dayCount == count) {
-              calendar.options.dayCount = count
+            MenuChoice("\(count) days", "calendar-days", selected: calendar.view == .days && calendar.dayCount == count) {
+              calendar.dayCount = count
               calendar.view = .days
             }
           }
         },
         .group("Multiple weeks", "calendar-days") {
           (2...8).map { count in
-            MenuChoice("\(count) weeks", "calendar-days", selected: calendar.view == .weeks && calendar.options.weekCount == count) {
-              calendar.options.weekCount = count
+            MenuChoice("\(count) weeks", "calendar-days", selected: calendar.view == .weeks && calendar.weekCount == count) {
+              calendar.weekCount = count
               calendar.view = .weeks
             }
           }
@@ -64,16 +64,17 @@ struct CalendarViewPicker: View {
 }
 
 struct CalendarAgenda: View {
+  @Environment(CalendarModel.self) private var calendar
   let app: AppModel
   let days: [Day]
   let tasks: [Day: [TaskItem]]
 
   private func rows(_ day: Day) -> [TaskItem] {
     (tasks[day] ?? []).filter { task in
-      if let work = task.work, work.covers(day) { return day == max(days[0], work.first) }
+      if let work = calendar.clock.span(of: task), work.covers(day) { return day == max(days[0], work.first) }
       return day == task.due || day == days.first
     }.sorted {
-      ($0.calendarTime(on: day)?.minutes ?? -1, $0.title, $0.id) < ($1.calendarTime(on: day)?.minutes ?? -1, $1.title, $1.id)
+      (calendar.clock.span(of: $0)?.time(on: day)?.minutes ?? -1, $0.title, $0.id) < (calendar.clock.span(of: $1)?.time(on: day)?.minutes ?? -1, $1.title, $1.id)
     }
   }
 
@@ -84,9 +85,9 @@ struct CalendarAgenda: View {
         ForEach(days, id: \.self) { day in
           let items = rows(day)
           if !items.isEmpty {
-            Button { app.calendar.openDay(day) } label: {
-              Text(Day.format(day, "EEEE d MMMM") + (day == app.today ? " · Today" : ""))
-                .font(.system(size: 17, weight: .bold)).foregroundStyle(day == app.today ? Color.accent : .ink)
+            Button { calendar.openDay(day) } label: {
+              Text(Day.format(day, "EEEE d MMMM") + (day == calendar.today ? " · Today" : ""))
+                .font(.system(size: 17, weight: .bold)).foregroundStyle(day == calendar.today ? Color.accent : .ink)
             }
             .buttonStyle(.plain).focusable(false).padding(.top, 18).padding(.bottom, 8)
             Divider().overlay(Color.line)
@@ -101,7 +102,7 @@ struct CalendarAgenda: View {
                         .frame(width: 118, alignment: .leading)
                       Text(task.title).font(.system(size: 15, weight: .medium)).strikethrough(task.isDone).lineLimit(2)
                       Spacer(minLength: 0)
-                      if let project = app.library.project(task.projectID) { Badge(title: project.name, tint: project.tint, maxWidth: 140) }
+                      if !calendar.isSplit, let project = app.library.project(task.projectID) { Badge(title: project.name, tint: project.tint, maxWidth: 140) }
                     }
                     .frame(minHeight: 44).contentShape(.rect)
                   }
@@ -117,22 +118,21 @@ struct CalendarAgenda: View {
       }
       .padding(.horizontal, 24).padding(.bottom, 24)
     }
-    .id(app.calendar.revealRequest)
+    .id(calendar.revealRequest)
     .id(days.first)
   }
 
   private func detail(_ task: TaskItem, _ day: Day) -> String {
-    if let work = task.work {
-      if !work.covers(day) { return "Deadline" }
-      if work.last > day { return "Until \(Day.format(work.last, "d MMM"))" }
-      if case .timed(let start, let end?, _) = work.period { return "\(Clock(start)!.label) to \(Clock(end)!.label)" }
-    }
-    guard let time = task.calendarTime(on: day) else { return "All day" }
-    return time.label + (task.endTime.map { " to \($0.label)" } ?? "")
+    guard let span = calendar.clock.span(of: task) else { return "All day" }
+    if !span.covers(day) { return "Deadline" }
+    if span.last > day { return "Until \(Day.format(span.last, "d MMM"))" }
+    guard let time = span.time(on: day) else { return "All day" }
+    return time.label + (span.until.map { " to \($0.label)" } ?? "")
   }
 }
 
 struct CalendarYear: View {
+  @Environment(CalendarModel.self) private var calendar
   let app: AppModel
   let tasks: [Day: [TaskItem]]
 
@@ -143,21 +143,21 @@ struct CalendarYear: View {
         StashScrollView {
           LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24), count: columns), alignment: .leading, spacing: 18) {
             ForEach(1...12, id: \.self) { month in
-              monthGrid(Day(app.calendar.date.year, month, 1)!)
+              monthGrid(Day(calendar.date.year, month, 1)!)
                 .frame(height: 216, alignment: .top).id(month)
             }
           }
           .padding(.horizontal, 24).padding(.vertical, 12)
         }
-        .onChange(of: app.calendar.revealRequest) { reader.scrollTo(app.calendar.date.month) }
+        .onChange(of: calendar.revealRequest) { reader.scrollTo(calendar.date.month) }
       }
     }
   }
 
   private func monthGrid(_ first: Day) -> some View {
-    let days = CalendarView.month.days(around: first, firstWeekday: app.calendar.options.firstWeekday)
+    let days = CalendarView.month.days(around: first, firstWeekday: calendar.options.firstWeekday)
     return VStack(alignment: .leading, spacing: 6) {
-      Button { app.calendar.date = first; app.calendar.view = .month } label: {
+      Button { calendar.date = first; calendar.view = .month } label: {
         Text(Day.format(first, "MMMM")).font(.system(size: 16, weight: .bold)).padding(.leading, 5)
       }
       .buttonStyle(.plain).focusable(false)
@@ -167,8 +167,8 @@ struct CalendarYear: View {
         }
         ForEach(days, id: \.self) { day in
           if day.month == first.month {
-            let count = tasks[day]?.count ?? 0, today = day == app.today
-            Button { app.calendar.openDay(day) } label: {
+            let count = tasks[day]?.count ?? 0, today = day == calendar.today
+            Button { calendar.openDay(day) } label: {
               Hoverable { hovered in
                 Text("\(day.day)").font(.system(size: 13, weight: count > 0 || today ? .bold : .regular)).monospacedDigit()
                   .foregroundStyle(today ? Color.paper : count > 0 ? .accent : .ink)

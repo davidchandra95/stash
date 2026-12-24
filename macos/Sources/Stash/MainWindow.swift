@@ -106,8 +106,8 @@ struct MainWindow: View {
       Button("Delete Tasks Too", role: .destructive) { app.deleteProject(project.id, withTasks: true) }
       Button("Cancel", role: .cancel) {}
     } message: { project in
-      let tasks = app.library.tasks(in: project.id), open = tasks.count { !$0.isDone }
-      Text("It has \(open) open and \(tasks.count - open) finished \(tasks.count == 1 ? "task" : "tasks").")
+      let tasks = app.library.tasks(in: project.id), open = tasks.count(where: \.isOpen)
+      Text("It has \(open) open and \(tasks.count - open) closed \(tasks.count == 1 ? "task" : "tasks").")
     }
     .confirmationDialog(
       "Delete “\(app.notebookBeingDeleted?.name ?? "")”?",

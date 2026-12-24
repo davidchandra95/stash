@@ -129,7 +129,10 @@ struct SettingsList {
     [
       Setting("Week starts on") { WeekStartTabs(options: bind(\.calendar)) },
       Setting("Hour height") { HourHeightTabs(options: bind(\.calendar)) },
+      Setting("Visible hours") { CalendarHoursPicker(hours: bind(\.calendar.hours)) },
+      Setting("Display time zone", "Tasks use this clock. Reminders keep their original time.") { CalendarZonePicker(zone: bind(\.calendar.displayZone)) },
       toggle("Show completed tasks", \.calendar.showsDone),
+      toggle("Calendar beside task lists", \.calendar.split.isOpen),
     ]
   }
   private var shortcuts: [Setting] {

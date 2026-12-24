@@ -9,6 +9,7 @@ struct TaskRow: View {
   var showsProject = true
   /// In a narrow column a row leaves out the subtasks, tags and most buttons.
   var isCompact = false
+  var isTight = false
   /// Set where tasks can be put in order.
   var drag: TaskDrag?
 
@@ -29,19 +30,19 @@ struct TaskRow: View {
     let isMoving = drag?.task?.id == task.id
     let isActive = isHovered && drag?.task == nil || choice != nil
     return HStack(spacing: 4) {
-      Button { app.toggle(task) } label: { Checkbox(isDone: task.isDone, priority: task.priority) }
+      Button { app.toggle(task) } label: { Checkbox(isDone: task.isDone, isCancelled: task.isCancelled, priority: task.priority) }
         .buttonStyle(.plain)
         .focusable(false)
         .accessibilityLabel(task.isDone ? "Mark “\(task.title)” not done" : "Mark “\(task.title)” done")
       Button { app.selectTask(task.id) } label: {
-        Text(task.title).font(.system(size: 15, weight: .medium)).strikethrough(task.isDone).lineLimit(1)
-          .foregroundStyle(task.isDone ? Color.secondaryInk : .ink)
+        Text(task.title).font(.system(size: 15, weight: .medium)).strikethrough(!task.isOpen).lineLimit(1)
+          .foregroundStyle(task.isOpen ? Color.ink : .secondaryInk)
           .frame(minWidth: 60, maxWidth: .infinity, minHeight: app.preferences.isCompact ? 38 : 48, alignment: .leading)
           .contentShape(.rect)
       }
       .buttonStyle(.plain)
       .help(task.title)
-      .accessibilityLabel(task.title + (task.priority == .none ? "" : ", \(task.priority.label) priority"))
+      .accessibilityLabel(task.title + (task.isCancelled ? ", \(task.stage.label)" : task.priority == .none ? "" : ", \(task.priority.label) priority"))
       if isActive { buttons }
       properties.layoutPriority(1)
     }
@@ -52,7 +53,7 @@ struct TaskRow: View {
     .onTapGesture { app.selectTask(task.id) }
     .contextMenu {
       TaskItems(app: app, task: task)
-      if let drag {
+      if let drag, !drag.sections.contains(where: { $0.order == .fixed && $0.tasks.contains { $0.id == task.id } }) {
         Divider()
         Button("Move Up") { app.place(task, by: -1, in: drag.sections) }
         Button("Move Down") { app.place(task, by: 1, in: drag.sections) }
@@ -100,7 +101,7 @@ struct TaskRow: View {
     Binding(get: { self.choice == choice }) { self.choice = $0 ? choice : self.choice == choice ? nil : self.choice }
   }
   private var schedule: some View {
-    SchedulePicker(task.schedule) { app.setSchedule($0, of: task) }
+    SchedulePicker(app.calendar.clock.schedule(of: task), today: app.calendar.today) { app.setSchedule($0, of: task) }
   }
   private var buttons: some View {
     HStack(spacing: 0) {
@@ -118,22 +119,25 @@ struct TaskRow: View {
   }
   @ViewBuilder private var properties: some View {
     HStack(spacing: 0) {
+      if task.isCancelled, !showsProject {
+        Text(task.stage.label).foregroundStyle(Color.secondaryInk).fixedSize().padding(.horizontal, 6)
+      }
       if !isCompact, !task.steps.isEmpty {
         Text("\(task.steps.count(where: \.isDone))/\(task.steps.count)").foregroundStyle(Color.secondaryInk).padding(.horizontal, 6)
           .accessibilityLabel("\(task.steps.count(where: \.isDone)) of \(task.steps.count) subtasks done")
       }
-      if when != nil || task.repeats != nil {
+      if (when != nil || task.repeats != nil) && !(isTight && task.isCancelled) {
         Button { choice = .date } label: {
           Property {
             HStack(spacing: 5) {
               if task.repeats != nil { Icon("repeat", size: 14) }
               if let when { Text(when).lineLimit(1) }
             }
-            .foregroundStyle(task.isOverdue(app.today) ? Color.late : .secondaryInk)
+            .foregroundStyle(task.isOpen && (app.calendar.clock.due(of: task) ?? app.calendar.today) < app.calendar.today ? Color.late : .secondaryInk)
           }
         }
-        .buttonStyle(.plain).help(task.repeats?.label ?? "Change date")
-        .accessibilityLabel("Date, \(task.when(app.today))\(task.repeats.map { ", " + $0.label } ?? "")")
+        .buttonStyle(.plain).help(dateLabel)
+        .accessibilityLabel("Date, \(dateLabel)")
         .popover(isPresented: isChoosing(.date), arrowEdge: .bottom) { schedule }
       }
       if !isCompact, !task.tags.isEmpty {
@@ -148,7 +152,7 @@ struct TaskRow: View {
           TagPicker(library: app.library, tags: task.tags) { app.setTag($0, $1, of: task.id) }
         }
       }
-      if showsProject, let project = app.library.project(task.projectID) {
+      if showsProject, !isTight, let project = app.library.project(task.projectID) {
         Dropdown(width: 248) { MenuChoice.projects(app.library, task.projectID) { app.setProject($0, of: task.id) } } label: {
           Hoverable { isHovered in
             Badge(title: project.name, tint: project.tint, maxWidth: isCompact ? 96 : 150).opacity(isHovered ? 0.75 : 1)
@@ -162,8 +166,17 @@ struct TaskRow: View {
     .focusable(false)
   }
   private var when: String? {
-    if showsDate { return task.due == nil ? nil : task.when(app.today) }
-    return task.time?.label
+    let shown = app.calendar.clock.schedule(of: task)
+    if !showsDate { return shown.time?.label }
+    if isTight, let day = shown.day {
+      if day == app.calendar.today, let time = shown.time { return time.label }
+      return day.name(today: app.calendar.today)
+    }
+    return shown.label(app.calendar.today)
+  }
+  private var dateLabel: String {
+    let shown = app.calendar.clock.schedule(of: task)
+    return [shown.label(app.calendar.today), task.repeats?.label].compactMap { $0 }.joined(separator: ", ")
   }
 }
 

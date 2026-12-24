@@ -7,6 +7,168 @@ import Testing
 struct CalendarTests {
   private let today = Day("2026-12-23")!
 
+  @Test func displayClockMovesInstantsButNeverDateOnlyTasks() throws {
+    let tokyo = CalendarClock(try #require(TimeZone(identifier: "Asia/Tokyo")))
+    let ny = CalendarClock(try #require(TimeZone(identifier: "America/New_York")))
+    let dates = today.following(6)
+    var task = TaskItem(title: "Call the team")
+    task.due = dates[4]
+    task.place(.time(dates[1], minute: 13 * 60 + 30), fromTray: true, in: tokyo, defaultLength: 90)
+    let before = task
+    let items = CalendarLayout.entries([task], days: dates, showsDone: true, in: ny)
+    #expect(items.keys.sorted() == [today, dates[1], dates[4]])
+    let first = try #require(CalendarLayout.blocks([task], on: today, in: ny).first)
+    #expect(first.start == 1410 && first.until == 1440 && !first.endsHere)
+    let second = try #require(CalendarLayout.blocks([task], on: dates[1], in: ny).first)
+    #expect(second.start == 0 && second.until == 60 && second.isContinued)
+    let bars = CalendarLayout.allDayBars(items, days: dates, in: ny)
+    #expect(bars.map(\.column) == [4])
+    #expect(CalendarLayout.blocks([task], on: dates[1], in: tokyo).first?.start == 810)
+    #expect(task == before)
+    task.place(.day(dates[2]), from: dates[1], in: ny)
+    #expect(ny.span(of: task)?.first == dates[1] && ny.span(of: task)?.from == Clock("23:30"))
+    #expect(task.due == dates[4])
+    task.unschedule(in: ny)
+    #expect(task.work == nil && task.time == nil && task.due == dates[4])
+    task.place(.allDay(today), fromTray: true, in: tokyo)
+    #expect(ny.span(of: task)?.first == today && tokyo.span(of: task)?.last == today)
+  }
+
+  @Test func listDatesAndPickerUseTheCalendarClockWithoutChangingTheTask() throws {
+    let tokyo = CalendarClock(try #require(TimeZone(identifier: "Asia/Tokyo")))
+    let ny = CalendarClock(try #require(TimeZone(identifier: "America/New_York")))
+    let tomorrow = today.adding(days: 1)!
+    let inTokyo = Schedule(tomorrow, Clock("09:15"), to: Clock("10:45"))
+    var task = TaskItem(title: "Review")
+    task.setCalendarWork(try #require(tokyo.work(inTokyo)))
+    let library = Library(tasks: [task])
+    let original = try #require(library.task(task.id))
+    var filter = TaskFilter(name: "Due today")
+    filter.dates = [.today]
+    for (clock, expected) in [(ny, 1), (tokyo, 0)] {
+      let dates = TaskDates(library.tasks, in: clock)
+      #expect(library.count(.today, today: today, dates: dates) == expected)
+      #expect(library.count(filter, today: today, dates: dates) == expected)
+      #expect(library.sections(filter, today: today, dates: dates).count == expected)
+      #expect(library.sections(.next7, today: today, dates: dates).first?.tasks == [original])
+      #expect(library.task(task.id) == original)
+      #expect(clock.setting(clock.schedule(of: original), on: original) == original)
+    }
+    let inNewYork = Schedule(today, Clock("19:15"), to: Clock("20:45"))
+    #expect(ny.schedule(of: original) == inNewYork)
+    #expect(tokyo.schedule(of: original) == inTokyo)
+    let later = Schedule(today, Clock("20:15"), to: Clock("21:45"))
+    let edited = try #require(ny.setting(later, on: original))
+    #expect(edited.moment == original.moment?.addingTimeInterval(3600))
+    #expect(tokyo.schedule(of: edited).time == Clock("10:15"))
+    let dateOnly = try #require(ny.setting(Schedule(today), on: edited))
+    #expect(dateOnly.due == today && dateOnly.calendarWork == nil)
+    library.arrange([task.id], on: today, in: ny)
+    #expect(library.task(task.id)?.moment == original.moment)
+    library.arrange([task.id], on: tomorrow, in: ny)
+    let moved = try #require(library.task(task.id))
+    #expect(ny.schedule(of: moved) == Schedule(tomorrow, Clock("19:15"), to: Clock("20:45")))
+    #expect(ny.setting(Schedule(Day("2026-03-08"), Clock("02:30")), on: task) == nil)
+  }
+
+  @Test func dayListsAnchorOvernightWorkAndKeepOtherDeadlines() throws {
+    let zone = CalendarClock(try #require(TimeZone(identifier: "Asia/Tokyo")))
+    let days = today.following(5)
+    let night = Schedule(today, Clock("23:15"), to: Clock("00:30"))
+    var task = TaskItem(title: "Night shift")
+    task.setCalendarWork(try #require(zone.work(night)))
+    #expect(zone.due(of: task) == days[1] && zone.schedule(of: task) == night)
+    task.moveDue(to: days[3], in: zone)
+    #expect(zone.span(of: task)?.first == days[2] && zone.span(of: task)?.last == days[3])
+    #expect(zone.schedule(of: task).time == night.time)
+    var planned = TaskItem(title: "Independent")
+    planned.due = days[2]
+    planned.setCalendarWork(try #require(zone.work(night, linked: false)))
+    let work = planned.work
+    planned.moveDue(to: days[4], in: zone)
+    #expect(planned.due == days[4] && planned.work == work)
+    let changed = try #require(zone.setting(Schedule(days[3]), on: planned))
+    #expect(changed.work == work && changed.due == days[3])
+  }
+
+  @Test func dayMovesAndRepeatsKeepTheSourceClockAcrossDST() throws {
+    let ny = CalendarClock(try #require(TimeZone(identifier: "America/New_York")))
+    let tokyo = CalendarClock(try #require(TimeZone(identifier: "Asia/Tokyo")))
+    let saturday = Day("2026-03-07")!, sunday = Day("2026-03-08")!, monday = Day("2026-03-09")!
+    let work = try #require(ny.work(Schedule(saturday, Clock("11:00"), to: Clock("12:00"))))
+    var task = TaskItem(title: "Weekly call")
+    task.setCalendarWork(work)
+    #expect(tokyo.schedule(of: task).time == Clock("01:00"))
+    task.moveDue(to: monday, in: tokyo)
+    #expect(ny.schedule(of: task) == Schedule(sunday, Clock("11:00"), to: Clock("12:00")))
+    #expect(tokyo.schedule(of: task) == Schedule(monday, Clock("00:00"), to: Clock("01:00")))
+    task.due = monday
+    task.setCalendarWork(CalendarWork(work.period, linked: false))
+    task.repeats = .init(.day)
+    let library = Library(tasks: [task])
+    let now = try #require(ny.instant(saturday, minute: 12 * 60))
+    let done = try #require(library.complete(task.id, now: now))
+    let next = try #require(library.task(task.id))
+    #expect(done.work == task.work && done.due == monday && done.isDone)
+    #expect(next.due == monday.adding(days: 1) && !next.isDone)
+    #expect(ny.span(of: next)?.first == sunday && ny.span(of: next)?.from == Clock("11:00"))
+    #expect(next.moment == now.addingTimeInterval(22 * 3600))
+  }
+
+  @Test func repeatedHourAndLegacyDueTimesStayDistinct() throws {
+    let ny = CalendarClock(try #require(TimeZone(identifier: "America/New_York")))
+    let tokyo = CalendarClock(try #require(TimeZone(identifier: "Asia/Tokyo")))
+    let date = Day("2026-11-01")!
+    let first = try #require(ny.instant(date, minute: 90))
+    let second = first.addingTimeInterval(3600)
+    #expect(ny.time(second) == ny.time(first))
+    var appointment = TaskItem(title: "Second occurrence")
+    appointment.setCalendarWork(CalendarWork(.timed(second, nil, zone: ny.zone.identifier), linked: true))
+    #expect(appointment.moment == second && appointment.work != nil)
+    #expect(ny.setting(ny.schedule(of: appointment), on: appointment)?.moment == second)
+    #expect(tokyo.span(of: appointment)?.from == Clock("15:30"))
+    var legacy = TaskItem(title: "Floating due time")
+    legacy.schedule = Schedule(date, Clock("01:30"))
+    legacy.floatingTime = true
+    for clock in [ny, tokyo] {
+      #expect(clock.span(of: legacy)?.from == Clock("01:30"))
+      #expect(clock.schedule(of: legacy) == legacy.schedule)
+      #expect(clock.setting(legacy.schedule, on: legacy) == legacy)
+    }
+  }
+
+  @Test func calendarHandlesClockChangesAndHiddenHours() throws {
+    let ny = CalendarClock(try #require(TimeZone(identifier: "America/New_York")))
+    let spring = Day("2026-03-08")!
+    #expect(ny.instant(spring, minute: 150) == nil)
+    #expect(ny.instant(spring, minute: 1440) == ny.instant(spring.adding(days: 1)!, minute: 0))
+    let morning = try #require(CalendarWork.selection(from: spring, minute: 90, through: spring, minute: 195, in: ny))
+    #expect(ny.span(morning).from == Clock("01:30") && ny.span(morning).until == Clock("03:30"))
+    let moved = try #require(morning.resized(.end, to: spring, minute: 240, in: ny))
+    #expect(ny.span(moved).until == Clock("04:00"))
+    let hours = CalendarHours(first: 8, last: 18)
+    #expect(hours.cell(0) == 480 && hours.cell(1400) == 1065)
+    #expect(hours.contains(480) && !hours.contains(1080))
+    for (start, end, visible) in [(475, nil, false), (440, 480, false), (460, 481, true),
+                                  (480, nil, true), (1079, 1150, true), (1080, nil, false)] {
+      var task = TaskItem(title: "Boundary")
+      task.due = today
+      task.time = Clock(minutes: start)
+      task.endTime = end.flatMap { Clock(minutes: $0) }
+      let block = try #require(CalendarLayout.blocks([task], on: today).first)
+      #expect(hours.isVisible(block) == visible)
+      let range = hours.bounds(block, minimumMinutes: 23)
+      #expect(visible ? range.count >= 23 : range.isEmpty)
+      #expect(range.lowerBound >= hours.start && range.upperBound <= hours.end)
+    }
+    var outside = TaskItem(title: "Before work")
+    outside.schedule = Schedule(today, Clock("07:59"))
+    var first = TaskItem(title: "First visible")
+    first.schedule = Schedule(today, Clock("08:00"), to: Clock("08:15"))
+    let blocks = CalendarLayout.blocks([outside, first], on: today, minimumMinutes: 23, during: hours)
+    #expect(blocks.last?.lanes == 1 && blocks.last?.lane == 0)
+  }
+
   /// Lays out the same made-up tasks and projects as the current app and compares everything.
   @Test func matchesTheCurrentApp() throws {
     let committed = URL(filePath: #filePath).appending(path: "../../../../fixtures/tasks/calendar.json").standardizedFileURL

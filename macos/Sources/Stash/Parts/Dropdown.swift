@@ -205,6 +205,7 @@ extension TaskStage {
     case .toDo: "circle"
     case .doing: "circle-play"
     case .done: "circle-check"
+    case .cancelled: "circle-x"
     }
   }
 }

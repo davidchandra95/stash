@@ -84,7 +84,7 @@ private struct Heading: View {
 private struct TodayRows: View {
   let app: AppModel
   var body: some View {
-    let sections = app.library.sections(.today, today: app.today).filter { $0.title != "Done" }
+    let sections = app.library.sections(.today, today: app.calendar.today, dates: app.taskDates).filter { $0.title != "Done" }
     let habits = app.library.habits(on: app.today)
     if sections.isEmpty, habits.isEmpty { EmptyMessage(title: "Nothing planned", message: "Enjoy it.") }
     ForEach(sections, id: \.title) { section in
@@ -98,7 +98,7 @@ private struct TodayRows: View {
             if let project = app.library.project(task.projectID) {
               Circle().fill(project.tint.waves[0]).frame(width: 8, height: 8).help(project.name).accessibilityLabel(project.name)
             }
-            if let when = isLate ? task.due?.name(today: app.today) : task.time?.text {
+            if let when = isLate ? app.calendar.clock.due(of: task)?.name(today: app.calendar.today) : app.calendar.clock.schedule(of: task).time?.text {
               Text(when).font(.system(size: 13)).foregroundStyle(isLate ? Color.late : .secondaryInk).monospacedDigit().fixedSize()
             }
           }

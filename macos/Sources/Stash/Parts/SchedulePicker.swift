@@ -13,13 +13,13 @@ struct SchedulePicker: View {
   @State private var isFinished = false
   @State private var keys: KeyMonitor?
   @Environment(\.dismiss) private var dismiss
-  private let today = Day.today
+  private let today: Day
 
-  init(_ schedule: Schedule, page: Page = .calendar, choose: @escaping (Schedule) -> Void) {
-    (original, self.choose) = (schedule, choose)
+  init(_ schedule: Schedule, page: Page = .calendar, today: Day = .today, choose: @escaping (Schedule) -> Void) {
+    (original, self.today, self.choose) = (schedule, today, choose)
     _schedule = State(initialValue: schedule)
     _page = State(initialValue: page)
-    _month = State(initialValue: (schedule.day ?? .today).firstOfMonth)
+    _month = State(initialValue: (schedule.day ?? today).firstOfMonth)
   }
 
   var body: some View {
@@ -31,7 +31,7 @@ struct SchedulePicker: View {
             presets
             MonthCalendar(month: $month, selected: schedule.day, today: today) { schedule.setDay($0) }
           }
-        case .time: TimePage(schedule: $schedule, back: showCalendar, submit: finish)
+        case .time: TimePage(schedule: $schedule, today: today, back: showCalendar, submit: finish)
         case .repeats: RepeatPage(schedule: $schedule, today: today, back: showCalendar)
         }
       }
@@ -302,6 +302,7 @@ private struct PageHeading: View {
 /// A start, and an end for tasks that take a while. Both can be typed or picked.
 private struct TimePage: View {
   @Binding var schedule: Schedule
+  let today: Day
   let back: () -> Void
   let submit: () -> Void
   @State private var start = ""
@@ -361,7 +362,7 @@ private struct TimePage: View {
   private func choice(_ time: Clock) -> some View {
     let isOn = time == (isEnd ? schedule.endTime : schedule.time)
     return Button {
-      if isEnd { schedule.setEnd(time) } else { schedule.setTime(time) }
+      if isEnd { schedule.setEnd(time) } else { schedule.setTime(time, today: today) }
     } label: {
       HStack {
         Text(time.label).monospacedDigit()
@@ -383,7 +384,7 @@ private struct TimePage: View {
     if time == nil, !text.isEmpty { return }
     let old = schedule
     defer { isTyping = schedule != old }
-    if isEnd { schedule.setEnd(time) } else { schedule.setTime(time) }
+    if isEnd { schedule.setEnd(time) } else { schedule.setTime(time, today: today) }
   }
   private func showTimes() { (start, end) = (schedule.time?.label ?? "", schedule.endTime?.label ?? "") }
   /// Takes "15:30", "1530", "3pm" and "9".

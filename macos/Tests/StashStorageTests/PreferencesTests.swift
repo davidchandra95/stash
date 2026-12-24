@@ -20,6 +20,10 @@ final class PreferencesTests {
     (all.reminders, all.remindersSeen) = (ReminderDefaults(timed: 15, allDay: nil), Date(timeIntervalSince1970: 1_798_000_000))
     (all.calendar.firstWeekday, all.calendar.hourHeight, all.calendar.showsDone) = (0, 72, false)
     (all.calendar.view, all.calendar.dayCount, all.calendar.weekCount) = (.days, 9, 5)
+    all.calendar.displayZone = "America/New_York"
+    all.calendar.hours = CalendarHours(first: 7, last: 19)
+    (all.calendar.split.isOpen, all.calendar.split.width) = (true, 672)
+    (all.calendar.split.view, all.calendar.split.dayCount, all.calendar.split.weekCount) = (.weeks, 4, 6)
     var filter = TaskFilter(id: "f1", name: "Work this week")
     (filter.projects, filter.tags, filter.priorities, filter.dates, filter.status) = (["p1", TaskFilter.inbox], ["work"], [.high, .none], [.overdue, .next7], .all)
     all.shortcuts = ["bold": "Mod+Alt+b", "search": ""]
@@ -48,6 +52,16 @@ final class PreferencesTests {
       one.accent = accent
       #expect(Preferences(one.written(over: .null)).accent == accent)
     }
+  }
+
+  @Test func ignoresInvalidCalendarSettings() {
+    let stored: JSONValue = .object(["native": .object([
+      "calendarZone": .string("Invalid/Name"), "firstHour": .int(23), "lastHour": .int(0),
+      "calendarSplitView": .string("bad"), "calendarSplitWidth": .int(9999),
+      "calendarSplitDays": .int(-3), "calendarSplitWeeks": .int(23),
+    ])])
+    #expect(Preferences(stored).calendar == Preferences.Calendar())
+    #expect(Preferences(stored).written(over: stored) == stored)
   }
 
   @Test func leavesTheRestOfTheCurrentAppAlone() {

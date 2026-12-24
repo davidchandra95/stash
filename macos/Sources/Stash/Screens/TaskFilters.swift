@@ -40,7 +40,7 @@ extension Composer.Defaults {
     if !filter.priorities.contains(.none), let highest = filter.priorities.max(by: { $0.rawValue < $1.rawValue }) { priority = highest }
     if !filter.dates.isEmpty, !filter.dates.contains(.none) {
       isToday = filter.dates.contains(.today) || filter.dates.contains(.next7)
-      if !isToday, filter.dates.contains(.tomorrow), let tomorrow = app.today.adding(days: 1) { schedule = (tomorrow, nil) }
+      if !isToday, filter.dates.contains(.tomorrow), let tomorrow = app.calendar.today.adding(days: 1) { schedule = (tomorrow, nil) }
     }
   }
 }
@@ -59,7 +59,8 @@ struct FilterForm: View {
   private var canSave: Bool { !filter.name.allSatisfy(\.isWhitespace) }
 
   var body: some View {
-    let count = app.library.tasks.count { filter.matches($0, today: app.today) }
+    let dates = app.taskDates
+    let count = app.library.tasks.count { filter.matches($0, today: app.calendar.today, taskDates: dates) }
     let tags = Set(app.library.tasks.flatMap(\.tags) + filter.tags).sorted()
     CreationForm(app: app, title: "filter", placeholder: "Name, like “Work this week”", name: $filter.name,
                  summary: count == 1 ? "1 match" : "\(count) matches", submitTitle: "Save filter", editing: !isNew, save: save) { _ in

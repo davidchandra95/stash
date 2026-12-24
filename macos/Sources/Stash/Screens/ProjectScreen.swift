@@ -6,49 +6,49 @@ struct ProjectScreen: View {
   let app: AppModel
   let project: Project
   @State private var drag = TaskDrag()
-  @State private var isNarrow = false
+  @State private var rowWidth: CGFloat = 600
 
   var body: some View {
     let tasks = app.library.tasks(in: project.id)
-    HStack(spacing: 0) {
+    let summary = ProjectSummary(project, done: tasks.count(where: \.isDone), total: tasks.count { !$0.isCancelled }, today: app.today)
+    TaskCalendarWorkspace(app: app, drag: drag) {
       StashScrollView {
         VStack(alignment: .leading, spacing: 0) {
           band
           ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { facts(tasks); controls }
+            HStack(spacing: 8) { facts(summary); controls }
             VStack(alignment: .leading, spacing: 12) {
-              HStack(spacing: 8) { facts(tasks) }
-              HStack(spacing: 8) { controls }
+              ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { facts(summary) }
+                compactFacts(summary)
+              }
+              HStack(spacing: 4) { controls }
             }
           }
           .padding(.vertical, 18)
           AddTaskField(app, "Add a task to this project", .init(projectID: project.id)).id(project.id).zIndex(1)
           if app.showsBoard {
-            Board(app: app, tasks: tasks).padding(.top, 18)
+            ProjectBoard(app: app, tasks: tasks, drag: drag).padding(.top, 18)
           } else {
             LazyVStack(spacing: 0) {
               ForEach(tasks) { task in
-                TaskRow(app: app, task: task, showsDate: true, showsProject: false, isCompact: isNarrow, drag: task.isDone ? nil : drag)
+                TaskRow(app: app, task: task, showsDate: true, showsProject: false, isCompact: rowWidth < 480, isTight: rowWidth < 340, drag: task.isOpen ? drag : nil)
                 Divider().overlay(Color.line)
               }
             }
-            .taskRows(drag, [TaskSection(title: "Open", tasks: tasks.filter { !$0.isDone }, order: .byHand)])
-            .onGeometryChange(for: Bool.self) { $0.size.width < 480 } action: { isNarrow = $0 }
+            .taskRows(drag, [TaskSection(title: "Open", tasks: tasks.filter(\.isOpen), order: .byHand)])
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
             .padding(.top, 8)
           }
           if tasks.isEmpty, !app.showsBoard { EmptyMessage(title: "No tasks yet", message: "Add the first step above.") }
           notes
         }
-        .padding(.horizontal, 32)
+        .padding(.leading, 32)
+        .padding(.trailing, app.showsCalendarSplit ? 16 : 32)
         .padding(.top, 20)
         .padding(.bottom, 60)
         .frame(maxWidth: 1164)
         .frame(maxWidth: .infinity)
-      }
-      .dragsTasks(drag)
-      if let task = app.library.task(app.selectedTaskID) {
-        Divider().overlay(Color.line)
-        TaskPanel(app: app, task: task).id(task.id).frame(width: TaskPanel.width)
       }
     }
   }
@@ -64,8 +64,7 @@ struct ProjectScreen: View {
     .background { Cover(tint: project.tint, seed: project.id) }
     .clipShape(.rect(cornerRadius: 20))
   }
-  @ViewBuilder private func facts(_ tasks: [TaskItem]) -> some View {
-    let summary = ProjectSummary(project, done: tasks.count(where: \.isDone), total: tasks.count, today: app.today)
+  @ViewBuilder private func facts(_ summary: ProjectSummary) -> some View {
     Button { app.closeProject() } label: { Label("Projects", icon: "arrow-left") }.buttonStyle(BlockButtonStyle()).focusable(false)
     Dropdown { MenuChoice.projectStatuses(project.status) { status in app.library.updateProject(project.id) { $0.status = status } } } label: { Badge(title: project.status.label, tint: project.status.tint) }
       .fixedSize()
@@ -75,9 +74,25 @@ struct ProjectScreen: View {
     ProgressBar(ratio: summary.ratio, tint: project.tint).frame(minWidth: 80).padding(.horizontal, 8)
     Text("\(summary.done) of \(summary.total)").monospacedDigit().fixedSize()
   }
+  private func compactFacts(_ summary: ProjectSummary) -> some View {
+    return VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        Button { app.closeProject() } label: { Label("Projects", icon: "arrow-left") }.buttonStyle(BlockButtonStyle()).focusable(false)
+        Dropdown { MenuChoice.projectStatuses(project.status) { status in app.library.updateProject(project.id) { $0.status = status } } } label: { Badge(title: project.status.label, tint: project.status.tint) }
+          .accessibilityLabel("Status, \(project.status.label)")
+      }
+      HStack {
+        if let health = summary.health { Badge(title: health.label, tint: health.tint) }
+        ProgressBar(ratio: summary.ratio, tint: project.tint)
+        Text("\(summary.done) of \(summary.total)").monospacedDigit().fixedSize()
+      }
+      if let dates = project.dates(today: app.today) { Text(dates).lineLimit(1) }
+    }
+  }
   @ViewBuilder private var controls: some View {
     @Bindable var app = app
     Tabs("Layout", selection: $app.showsBoard, [false: "List", true: "Board"])
+    CalendarSplitToggle(app: app)
     IconButton(title: "Edit project", symbol: "pencil") { app.editProject(project.id) }
     IconButton(title: "Delete project", symbol: "trash") { app.askToDeleteProject(project.id) }
   }
@@ -109,142 +124,6 @@ struct ProjectScreen: View {
       }
       .padding(.top, 40)
     }
-  }
-}
-
-/// A card on its way to another column. Only the card and the columns' outlines read it.
-@MainActor @Observable
-final class BoardDrag {
-  private(set) var id: String?
-  private(set) var stage: TaskStage?
-  private(set) var offset = CGSize.zero
-  /// The column it would move to.
-  private(set) var target: TaskStage?
-  @ObservationIgnored var size = CGSize.zero
-  @ObservationIgnored private var isCancelled = false
-  @ObservationIgnored private var escape: EscapeKey?
-
-  func move(_ task: TaskItem, to point: CGPoint, by offset: CGSize) {
-    guard !isCancelled else { return }
-    if id == nil {
-      (id, stage) = (task.id, task.stage)
-      escape = EscapeKey { [weak self] in self?.cancel() }
-    }
-    self.offset = offset
-    let stages = TaskStage.allCases, isInside = CGRect(origin: .zero, size: size).contains(point)
-    let over = isInside ? stages[min(stages.count - 1, Int(point.x / size.width * CGFloat(stages.count)))] : nil
-    let target = over == stage ? nil : over
-    if target != self.target { self.target = target }
-  }
-  /// Returns the column to move to, if any.
-  func finish() -> TaskStage? {
-    defer { stop(); isCancelled = false }
-    return target
-  }
-  func cancel() {
-    guard id != nil else { return }
-    stop()
-    isCancelled = true
-  }
-  private func stop() { (id, stage, offset, target, escape) = (nil, nil, .zero, nil, nil) }
-}
-
-private struct Board: View {
-  let app: AppModel
-  let tasks: [TaskItem]
-  @State private var drag = BoardDrag()
-
-  var body: some View {
-    HStack(alignment: .top, spacing: 16) {
-      ForEach(TaskStage.allCases) { stage in
-        let own = tasks.filter { $0.stage == stage }
-        VStack(alignment: .leading, spacing: 8) {
-          HStack(spacing: 8) {
-            Text(stage.label).font(.system(size: 15, weight: .bold))
-            if app.preferences.showsCounts { Text("\(own.count)").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit() }
-          }
-          .padding(.horizontal, 4).padding(.bottom, 4)
-          .accessibilityElement(children: .combine)
-          .accessibilityAddTraits(.isHeader)
-          LazyVStack(spacing: 8) {
-            ForEach(own) { task in BoardCard(app: app, task: task).modifier(BoardDraggable(app: app, drag: drag, task: task)) }
-          }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 180, alignment: .topLeading)
-        .background(Color.fill, in: .rect(cornerRadius: 16))
-        .overlay {
-          RoundedRectangle(cornerRadius: 16).strokeBorder(drag.target == stage ? Color.accent : .clear, lineWidth: 2).allowsHitTesting(false)
-        }
-        // The card stays above the columns it passes.
-        .zIndex(drag.stage == stage ? 1 : 0)
-      }
-    }
-    .coordinateSpace(.named("board"))
-    .onGeometryChange(for: CGSize.self) { $0.size } action: { drag.size = $0 }
-    .onDisappear {
-      drag.cancel()
-      _ = drag.finish()
-    }
-  }
-}
-
-private struct BoardDraggable: ViewModifier {
-  let app: AppModel
-  let drag: BoardDrag
-  let task: TaskItem
-  @GestureState private var isDragging = false
-
-  func body(content: Content) -> some View {
-    let isMoving = drag.id == task.id
-    content
-      .shadow(color: .black.opacity(isMoving ? 0.25 : 0), radius: 14, y: 6)
-      .offset(isMoving ? drag.offset : .zero)
-      .zIndex(isMoving ? 1 : 0)
-      .gesture(
-        DragGesture(minimumDistance: 4, coordinateSpace: .named("board"))
-          .updating($isDragging) { _, isDragging, _ in isDragging = true }
-          .onChanged { drag.move(task, to: $0.location, by: $0.translation) }
-          .onEnded { _ in if let stage = drag.finish() { app.move(task, to: stage) } }
-      )
-      .onChange(of: isDragging) { if !isDragging { _ = drag.finish() } }
-  }
-}
-
-private struct BoardCard: View {
-  let app: AppModel
-  let task: TaskItem
-  var body: some View {
-    HStack(alignment: .top, spacing: 2) {
-      Button { app.toggle(task) } label: { Checkbox(isDone: task.isDone, priority: task.priority) }
-        .buttonStyle(.plain).focusable(false).padding(.vertical, -9).padding(.leading, -8)
-        .accessibilityLabel(task.isDone ? "Mark “\(task.title)” not done" : "Mark “\(task.title)” done")
-      VStack(alignment: .leading, spacing: 7) {
-        Text(task.title).font(.system(size: 14, weight: .medium)).strikethrough(task.isDone).lineLimit(3)
-          .foregroundStyle(task.isDone ? Color.secondaryInk : .ink)
-        if task.due != nil || task.priority == .high {
-          HStack(spacing: 7) {
-            if task.priority == .high, !task.isDone {
-              Icon("flag.fill", size: 14).foregroundStyle(task.priority.color).accessibilityLabel("High priority")
-            }
-            if task.due != nil {
-              Text(task.when(app.today)).font(.system(size: 13)).monospacedDigit()
-                .foregroundStyle(task.isOverdue(app.today) ? Color.late : .secondaryInk)
-            }
-          }
-        }
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-    }
-    .padding(12)
-    .background(Color.card, in: .rect(cornerRadius: 12))
-    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(app.selectedTaskID == task.id ? Color.ink : .clear, lineWidth: 2))
-    .shadow(color: .black.opacity(0.1), radius: 1.5, y: 1)
-    .contentShape(.rect(cornerRadius: 12))
-    .onTapGesture { app.selectTask(task.id) }
-    .accessibilityAddTraits(.isButton)
-    .accessibilityAction { app.selectTask(task.id) }
-    .contextMenu { TaskItems(app: app, task: task) }
   }
 }
 

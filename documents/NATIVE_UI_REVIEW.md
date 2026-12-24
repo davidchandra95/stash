@@ -4,6 +4,9 @@ The [prototype](stash-2/index.html) guides appearance. The existing app and shar
 
 ## What changed
 
+- **Project boards** - Drag a card within or across columns and use the line to pick its new position. A task from the calendar uses the same line. Use Option + Up or Down on a focused card.
+- **Cancelled tasks** - Choose Won't do in the status menu. A circle X and a text label distinguish these tasks from finished work. Open a task and click Reopen to return it to To do.
+- **Planning beside tasks** - Open a resizable calendar in Tasks or an individual project. The side calendar remembers its own view. Both calendars share visible hours and a searchable time zone picker. Tasks outside the visible hours stay accessible above the grid.
 - **Notes** - Open the heading to search the whole notebook tree. Pick a branch to see its children, return through the path above them, or choose a sibling at a leaf. Long rows have scroll buttons. The selected top notebook stays underlined.
 - **Notebook forms** - New defaults to the current regular notebook. Rename or Recolor opens a compact form with the name selected. It leaves the parent, notes and children in place. Use explicit folder actions for linked Markdown files.
 - **Cards and empty screens** - Notes and project cards use the narrower page. Project tables and timelines keep their extra space. Empty Notes, Projects and Habits offer an action. Filtered results offer a way back.
