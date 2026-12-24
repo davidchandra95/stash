@@ -4321,6 +4321,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "stash-jni"
+version = "0.1.0"
+dependencies = [
+ "jni 0.22.4",
+ "rusqlite",
+ "rustls-platform-verifier",
+ "serde_json",
+ "stash-core",
+ "stash-ffi",
+]
+
+[[package]]
 name = "strength_reduce"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

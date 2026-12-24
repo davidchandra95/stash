@@ -166,8 +166,11 @@ public struct TaskItem: Identifiable, Equatable, Codable, Sendable {
   public private(set) var id: String
   public var title: String
   public var details = ""
-  /// Nil is the Inbox.
-  public var projectID: String?
+  /// A direct notebook assignment has no project.
+  public var projectID: String? {
+    didSet { if projectID != nil { notebookID = nil } }
+  }
+  public var notebookID: String?
   public var priority = Priority.none
   public var due: Day?
   /// Only with a date.

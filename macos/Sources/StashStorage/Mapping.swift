@@ -67,7 +67,7 @@ extension TaskItem {
   init?(_ record: TaskRecord) {
     guard let status = TaskStage(rawValue: record.status) else { return nil }
     self.init(id: record.id, title: record.title, created: Date(milliseconds: record.created))
-    (details, projectID) = (record.description, record.projectId)
+    (details, projectID, notebookID) = (record.description, record.projectId, record.notebookId)
     (priority, sort) = (Priority(rawValue: record.priority) ?? .none, record.sort)
     (tags, steps) = (record.tags ?? [], (record.checklist ?? []).map { Step(id: $0.id, title: $0.title, isDone: $0.done) })
     if status == .done { completed = Date(milliseconds: record.completedAt ?? record.created) }
@@ -82,6 +82,7 @@ extension TaskRecord {
     self = stored ?? TaskRecord(
       id: task.id, title: "", description: "", status: "", projectId: nil, priority: 0, dueLinked: false, sort: 0,
       created: task.created.milliseconds, revision: 0)
+    notebookId = task.projectID == nil ? task.notebookID : nil
     (title, description, projectId, priority) = (task.title, task.details, task.projectID, task.priority.rawValue)
     if task.tags != stored?.tags ?? [] { tags = task.tags }
     let steps = task.steps.map { Step(id: $0.id, title: $0.title, done: $0.isDone) }

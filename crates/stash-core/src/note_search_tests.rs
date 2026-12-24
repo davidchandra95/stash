@@ -192,7 +192,7 @@ fn upgrading_an_older_library_indexes_its_existing_notes() {
             .conn
             .execute_batch(
                 "DROP TRIGGER note_search_insert; DROP TRIGGER note_search_update;
-                 DROP TRIGGER note_search_delete; DROP TABLE note_search; PRAGMA user_version=22;",
+                 ALTER TABLE tasks DROP COLUMN notebook_id; DROP TRIGGER note_search_delete; DROP TABLE note_search; PRAGMA user_version=22;",
             )
             .unwrap();
         // A note written before the index existed.
@@ -200,7 +200,7 @@ fn upgrading_an_older_library_indexes_its_existing_notes() {
     }
     let store = Store::open(dir.path()).unwrap();
     let version: i64 = store.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(version, 23);
+    assert_eq!(version, 24);
     let mut found = any(&store, "needle");
     found.sort();
     assert_eq!(found, ["a", "b"]);
@@ -284,7 +284,7 @@ fn a_library_from_a_newer_version_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     drop(Store::open(dir.path()).unwrap());
     let db = Connection::open(dir.path().join("library.sqlite3")).unwrap();
-    db.pragma_update(None, "user_version", 24).unwrap();
+    db.pragma_update(None, "user_version", 25).unwrap();
     drop(db);
     assert!(Store::open(dir.path()).err().unwrap().contains("newer version"));
 }

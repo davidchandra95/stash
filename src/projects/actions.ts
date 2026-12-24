@@ -272,7 +272,7 @@ export function moveTask(task: Task, projectId: string | null) {
     .tasks.filter((t) => t.projectId === projectId)
     .sort(bySort)
     .at(-1)
-  updateTask(task, { projectId, sort: sortBetween(last?.sort) })
+  updateTask(task, { projectId, notebookId: null, sort: sortBetween(last?.sort) })
 }
 /** Places `task` between two neighbours in its group. */
 export function reorderTask(task: Task, before?: Task, after?: Task) {

@@ -425,7 +425,7 @@ extension AppModel {
       let destination = area == .projects ? projectID : nil
       let name = library.project(destination)?.name ?? "Inbox"
       if area == .projects && showsBoard { return }
-      library.updateTask(task.id) { $0.projectID = destination }
+      library.updateTask(task.id) { $0.projectID = destination; $0.notebookID = nil }
       if let target, target.section.order == .byHand, !task.isDone {
         place(task, in: target.section, at: target.index)
       }

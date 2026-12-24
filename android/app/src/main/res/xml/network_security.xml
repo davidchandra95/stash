@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Everything goes over HTTPS. The one exception is Let's Encrypt's list of withdrawn certificates: it is signed,
+     only offered over plain HTTP, and without it Android refuses every server that has such a certificate. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">lencr.org</domain>
+    </domain-config>
+</network-security-config>

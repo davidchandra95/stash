@@ -59,7 +59,7 @@ struct TaskRecord: Codable, Equatable {
     case range(start: Int64, end: Int64, timeZone: String)
   }
   var id: String, title: String, description: String, status: String
-  var projectId: String?, priority: Int
+  var projectId: String?, notebookId: String? = nil, priority: Int
   var startDate: String?, dueDate: String?, dueTime: String?
   var schedule: Schedule?
   var dueLinked: Bool

@@ -1,5 +1,5 @@
 [workspace]
-members = ["../crates/stash-core", "../crates/stash-ffi", "../crates/stash-dictation"]
+members = ["../crates/stash-core", "../crates/stash-ffi", "../crates/stash-dictation", "../crates/stash-jni"]
 
 [package]
 name = "upnote2"

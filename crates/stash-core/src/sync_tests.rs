@@ -455,6 +455,7 @@ fn save_task(id: &str, title: &str, project: Option<&str>, revision: i64) -> pro
         description: String::new(),
         status: "todo".into(),
         project_id: project.map(Into::into),
+        notebook_id: None,
         priority: 0,
         start_date: None,
         due_date: None,
@@ -538,7 +539,7 @@ fn existing_projects_queue_on_upgrade() {
     })
     .unwrap();
     s.conn
-        .execute_batch("DROP TRIGGER sync_projects_insert; DROP TRIGGER sync_projects_update; DROP TRIGGER sync_tasks_insert; DROP TRIGGER sync_tasks_update; DELETE FROM sync_dirty; ALTER TABLE tasks DROP COLUMN checklist; ALTER TABLE tasks DROP COLUMN tags; ALTER TABLE tasks DROP COLUMN reminders; ALTER TABLE tasks DROP COLUMN repeat; PRAGMA user_version=13;")
+        .execute_batch("DROP TRIGGER sync_projects_insert; DROP TRIGGER sync_projects_update; DROP TRIGGER sync_tasks_insert; DROP TRIGGER sync_tasks_update; DELETE FROM sync_dirty; ALTER TABLE tasks DROP COLUMN notebook_id; ALTER TABLE tasks DROP COLUMN checklist; ALTER TABLE tasks DROP COLUMN tags; ALTER TABLE tasks DROP COLUMN reminders; ALTER TABLE tasks DROP COLUMN repeat; PRAGMA user_version=13;")
         .unwrap();
     drop(s);
     let s = Store::open(dir.path()).unwrap();
@@ -727,6 +728,20 @@ fn invalid_downloaded_tasks_do_not_advance_the_cursor() {
     assert!(s.project_data().unwrap().tasks.is_empty());
     let cursor: i64 = s.conn.query_row("SELECT cursor FROM sync_state", [], |r| r.get(0)).unwrap();
     assert_eq!(cursor, 0);
+}
+
+#[test]
+fn task_keeps_a_device_only_notebook_without_uploading_its_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    store.conn.execute("INSERT INTO sync_local_notebooks VALUES('local')", []).unwrap();
+    let mut task = save_task("t", "Pack", None, 0);
+    task.notebook_id = Some("local".into());
+    store.save_project_changes(&projects::ProjectChanges { projects: vec![], tasks: vec![task] }).unwrap();
+    let data = projects::synced_task(&store.conn, "t").unwrap().unwrap();
+    assert!(data.get("notebookId").is_none());
+    projects::apply_synced_task(&store.conn, "t", data).unwrap();
+    assert_eq!(store.project_data().unwrap().tasks[0].notebook_id.as_deref(), Some("local"));
 }
 
 #[test]

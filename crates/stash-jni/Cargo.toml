@@ -1,0 +1,24 @@
+[package]
+name = "stash-jni"
+version = "0.1.0"
+description = "The shared storage for the native Android app"
+license = "MIT"
+edition = "2021"
+workspace = "../../src-tauri"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# Trusts only the certificate of the local test server, see android/test-sync.sh.
+sync-test = ["stash-core/sync-test-ca"]
+
+[dependencies]
+stash-core = { path = "../stash-core" }
+stash-ffi = { path = "../stash-ffi" }
+rusqlite = { version = "0.40", features = ["bundled"] }
+serde_json = "1"
+jni = "0.22"
+
+[target.'cfg(target_os = "android")'.dependencies]
+rustls-platform-verifier = "0.7"

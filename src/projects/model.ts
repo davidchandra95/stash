@@ -28,8 +28,10 @@ export interface Task {
   title: string
   description: string
   status: TaskStatus
-  /** `null` is the Inbox. */
+  /** A task without a project may belong directly to a notebook. */
   projectId: string | null
+  /** Direct assignment only. Projects supply their own notebook. */
+  notebookId?: string | null
   priority: Priority
   startDate: string | null
   dueDate: string | null

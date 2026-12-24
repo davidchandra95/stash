@@ -686,7 +686,7 @@ fn version_one_migration_preserves_documents_and_restores_workspace() {
             .conn
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        23
+        24
     );
 }
 
@@ -1176,7 +1176,7 @@ fn version_three_upgrade_is_backed_up_and_rolls_back_on_failure() {
                     .conn
                     .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
                     .unwrap(),
-                23
+                24
             );
         }
         let backup = fs::read_dir(dir.path().join("backups"))
@@ -1729,7 +1729,7 @@ fn note_status_round_trips_clears_and_rejects_unknown_values() {
         .conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 23);
+    assert_eq!(version, 24);
     let mut input = note("a");
     input.status = Some("onHold".into());
     store.save_note(&input).unwrap();
@@ -1763,7 +1763,7 @@ fn version_twenty_one_libraries_gain_an_empty_status_column() {
     store.save_note(&note("a")).unwrap();
     drop(store);
     let db = Connection::open(dir.path().join("library.sqlite3")).unwrap();
-    db.execute_batch("DROP INDEX notes_status; ALTER TABLE notes DROP COLUMN status; PRAGMA user_version=21;")
+    db.execute_batch("ALTER TABLE tasks DROP COLUMN notebook_id; DROP INDEX notes_status; ALTER TABLE notes DROP COLUMN status; PRAGMA user_version=21;")
         .unwrap();
     drop(db);
     let store = Store::open(dir.path()).unwrap();

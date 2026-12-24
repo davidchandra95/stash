@@ -193,6 +193,7 @@ func validateProjectRecord(op Operation) error {
 	var t struct {
 		ID, Title, Description, Status *string
 		ProjectID                      *string         `json:"projectId"`
+		NotebookID                     *string         `json:"notebookId"`
 		Priority                       *int64          `json:"priority"`
 		StartDate                      *string         `json:"startDate"`
 		DueDate                        *string         `json:"dueDate"`
@@ -222,7 +223,8 @@ func validateProjectRecord(op Operation) error {
 	if strings.TrimSpace(*t.Title) == "" || utf8.RuneCountInString(*t.Title) > 500 || utf8.RuneCountInString(*t.Description) > 10_000 {
 		return errors.New("invalid task text")
 	}
-	if *t.Priority < 0 || *t.Priority > 3 || !validOptionalRecordID(t.ProjectID) {
+	if *t.Priority < 0 || *t.Priority > 3 || !validOptionalRecordID(t.ProjectID) ||
+		!validOptionalRecordID(t.NotebookID) || (t.ProjectID != nil && t.NotebookID != nil) {
 		return errors.New("invalid task")
 	}
 	if !validDate(t.StartDate) || !validDate(t.DueDate) {
