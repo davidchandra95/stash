@@ -43,8 +43,21 @@ public final class Storage {
     return conflict.error.replacing(#/^(FILE_CONFLICT|NAME_COLLISION|REVISION_CONFLICT): /#, with: "")
   }
   public internal(set) var workingOnFolder = false
+  /// The last saved document and its editable fields. Keeping the document separate
+  /// avoids rebuilding a list preview for a private copy on every load and autosave.
   struct StoredNote {
-    var revision: Int64, note: Note?, source: NoteRecord.Source? = nil, markdown: MarkdownSource? = nil
+    var revision: Int64
+    let details: NoteDetails
+    var content: Node?
+    var source: NoteRecord.Source?, markdown: MarkdownSource?
+
+    init(revision: Int64, note: Note, source: NoteRecord.Source? = nil, markdown: MarkdownSource? = nil) {
+      self.revision = revision
+      details = NoteDetails(note)
+      content = note.content
+      self.source = source
+      self.markdown = markdown
+    }
   }
   struct Contents {
     var roots: [FolderRoot] = [], conflicts: [FileConflict] = []
@@ -156,7 +169,7 @@ public final class Storage {
       $0.content = loaded.content
       if loaded.record.source != nil { $0.tags = loaded.record.tags }
     }
-    stored.notes[id]?.note?.content = loaded.content
+    stored.notes[id]?.content = loaded.content
     stored.notes[id]?.revision = loaded.record.revision
     stored.notes[id]?.source = loaded.record.source
     stored.notes[id]?.markdown = loaded.markdown
@@ -269,7 +282,7 @@ public final class Storage {
   }
 
   private struct NoteInput {
-    let note: Note, hasContent: Bool, revision: Int64
+    let note: Note, changedContent: Node?, revision: Int64
     let linked: Bool, source: NoteRecord.Source?
     var markdown: MarkdownSource?
     let operation = newID()
@@ -280,11 +293,11 @@ public final class Storage {
         "pinned": .bool(note.isPinned), "trashed": .bool(note.isTrashed), "status": note.status.map { .string($0.rawValue) } ?? .null,
         "expectedRevision": .int(Int(revision)), "operationId": .string(operation),
       ]
-      if hasContent, let content = note.content { (input["content"], input["text"]) = (content.json, .string(content.plainText)) }
+      if let content = changedContent { (input["content"], input["text"]) = (content.json, .string(content.plainText)) }
       if let source { input["expectedFingerprint"] = .string(source.fingerprint) }
       if linked {
         if note.title.isEmpty { input["title"] = .string("Untitled") }
-        if hasContent, let doc = note.content {
+        if let doc = changedContent {
           input["markdown"] = .string(try MarkdownSource.write(doc, over: markdown))
         }
       }
@@ -294,7 +307,9 @@ public final class Storage {
   private func saveNote(_ id: String, _ attempt: Attempt) async throws {
     if attempt.input == nil {
       guard var note = library.note(id) else { return }
-      if let draft = draft(id) { (note.title, note.content) = (draft.title, draft.content) }
+      let pending = draft(id)
+      if let pending { note.title = pending.title }
+      let content = pending?.content ?? note.content
       let old = stored.notes[id]
       if conflicts.contains(where: { $0.draft.id == id && $0.fromDisk }) {
         refused[.note(id)] = "Recover the saved draft before editing this file."
@@ -302,9 +317,9 @@ public final class Storage {
         return
       }
       // A new note is only kept once there is something in it.
-      if old == nil, note.title.isEmpty, note.content == Schema.notes.emptyDocument { return }
-      let hasContent = note.content != nil && note.content !== old?.note?.content
-      if !hasContent, let old = old?.note, old.hasSameDetails(as: note) {
+      if old == nil, note.title.isEmpty, content == Schema.notes.emptyDocument { return }
+      let changedContent = content === old?.content ? nil : content
+      if changedContent == nil, old?.details == NoteDetails(note) {
         if conflicts.contains(where: { $0.draft.id == id }) {
           let _: Bool = try await file.call("resolve_file", ["id": id])
           conflicts.removeAll { $0.draft.id == id }
@@ -314,14 +329,14 @@ public final class Storage {
         return
       }
       let linked = old?.source != nil || note.notebookIDs.contains { library.notebook($0)?.rootID != nil }
-      attempt.input = NoteInput(note: note, hasContent: hasContent, revision: old?.revision ?? 0,
+      attempt.input = NoteInput(note: note, changedContent: changedContent, revision: old?.revision ?? 0,
         linked: linked, source: old?.source, markdown: old?.markdown)
     }
     var input = attempt.input as! NoteInput
     try await self.attempt([.note(id)], "“\(input.note.displayTitle)”") {
       let saved: SavedNote
       do {
-        if input.hasContent, let doc = input.note.content {
+        if let doc = input.changedContent {
           try await input.markdown?.saveImages(in: doc, id: id, file: file)
           attempt.input = input
         }
@@ -346,9 +361,11 @@ public final class Storage {
           conflicts.removeAll { $0.draft.id == id }
         }
       }
-      stored.notes[id] = StoredNote(revision: saved.revision, note: note, source: saved.source, markdown: input.markdown)
+      var version = StoredNote(revision: saved.revision, note: note, source: saved.source, markdown: input.markdown)
+      version.content = input.changedContent ?? stored.notes[id]?.content
+      stored.notes[id] = version
       library.storedNotes.insert(id)
-      if input.hasContent { library.adopt(id) { $0.tags = saved.tags } }
+      if input.changedContent != nil { library.adopt(id) { $0.tags = saved.tags } }
       if let previous = input.source, let source = saved.source,
         previous.relativePath != source.relativePath || previous.rootId != source.rootId {
         // The file service can rewrite links in this file and other open notes.
@@ -501,10 +518,13 @@ public final class Storage {
   private nonisolated static func dayOrderFile(_ file: LibraryFile) -> URL { file.folder.appending(path: "day-order.json") }
 }
 
-extension Note {
-  /// Everything that is saved besides the content.
-  func hasSameDetails(as other: Note) -> Bool {
-    title == other.title && notebookIDs == other.notebookIDs && status == other.status && isPinned == other.isPinned
-      && isQuickAccess == other.isQuickAccess && isTrashed == other.isTrashed
+/// Fields saved independently of the document. The backend derives tags from the document.
+struct NoteDetails: Equatable {
+  let title: String, notebookIDs: [String], status: NoteStatus?
+  let isPinned: Bool, isQuickAccess: Bool, isTrashed: Bool
+
+  init(_ note: Note) {
+    (title, notebookIDs, status) = (note.title, note.notebookIDs, note.status)
+    (isPinned, isQuickAccess, isTrashed) = (note.isPinned, note.isQuickAccess, note.isTrashed)
   }
 }

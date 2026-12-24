@@ -110,7 +110,8 @@ public struct Note: Identifiable, Equatable {
 
   private mutating func summarize() {
     guard let content else { return }
-    var words: [String] = []
+    var preview: [UInt8] = []
+    preview.reserveCapacity(content.content.size)
     var done = 0, total = 0
     content.descendants { node, _, _, _ in
       if node.attrs["kind"]?.string == "task" {
@@ -118,11 +119,13 @@ public struct Note: Identifiable, Equatable {
         if node.attrs["checked"]?.bool == true { done += 1 }
       }
       guard node.isTextblock else { return true }
-      let text = node.textContent.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-      if !text.isEmpty { words.append(text) }
+      node.textContent.forEachWord { word in
+        if !preview.isEmpty { preview.append(0x20) }
+        preview.append(contentsOf: word)
+      }
       return false
     }
-    text = words.joined(separator: " ")
+    text = String(decoding: preview, as: UTF8.self)
     progress = total > 0 ? Progress(done: done, total: total) : nil
   }
 }

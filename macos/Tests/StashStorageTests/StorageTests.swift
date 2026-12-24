@@ -6,6 +6,17 @@ import Testing
 
 @testable import StashStorage
 
+/// A library closes when the last background call lets go of it, which can be a moment after the test did.
+@MainActor
+func onceClosed<Reply>(_ use: () async throws -> Reply) async throws -> Reply {
+  for _ in 0..<100 {
+    do { return try await use() } catch let error as StorageError where error.message.contains("already open") {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+  }
+  return try await use()
+}
+
 /// Saves to real library folders and opens them again.
 @MainActor
 final class StorageTests {
@@ -15,15 +26,6 @@ final class StorageTests {
   private func open() async throws -> (Library, Storage) {
     let library = Library()
     return (library, try await onceClosed { try await Storage.open(folder, in: library, idle: .seconds(60), longest: .seconds(60)) })
-  }
-  /// A library closes when the last background call lets go of it, which can be a moment after the test did.
-  private func onceClosed<Reply>(_ use: () async throws -> Reply) async throws -> Reply {
-    for _ in 0..<100 {
-      do { return try await use() } catch let error as StorageError where error.message.contains("already open") {
-        try await Task.sleep(for: .milliseconds(20))
-      }
-    }
-    return try await use()
   }
   /// Opens the folder again as a fresh start of the app would. Everything that had it open must be gone.
   private func reopened(_ check: (Library, Storage) async throws -> Void) async throws {

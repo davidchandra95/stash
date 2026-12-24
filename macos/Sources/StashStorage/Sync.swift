@@ -148,7 +148,7 @@ extension Storage {
     // The contents that are in use here and may have changed.
     for index in loaded.notes.indices {
       let id = loaded.notes[index].id
-      guard let old = stored.notes[id], let content = old.note?.content else { continue }
+      guard let old = stored.notes[id], let content = old.content else { continue }
       var latest = content
       if old.revision != new.notes[id]?.revision || old.source?.fingerprint != new.notes[id]?.source?.fingerprint
           || old.source?.relativePath != new.notes[id]?.source?.relativePath
@@ -164,7 +164,7 @@ extension Storage {
         new.notes[id]?.markdown = old.markdown
       }
       loaded.notes[index].content = latest
-      new.notes[id]?.note?.content = latest
+      new.notes[id]?.content = latest
     }
     merge(&new, &loaded)
     library.load(loaded.library())
@@ -190,7 +190,7 @@ extension Storage {
     for note in library.notes where stored.notes[note.id] == nil || queue.keys.contains(.note(note.id)) {
       var mine = note
       if let draft = draft(note.id) { (mine.title, mine.content) = (draft.title, draft.content) }
-      let before = stored.notes[note.id]?.note
+      let before = stored.notes[note.id]
       guard let index = loaded.notes.firstIndex(where: { $0.id == note.id }) else {
         // New here, or deleted elsewhere while it was being written in.
         if before == nil || mine.content != nil { loaded.notes.append(mine) }

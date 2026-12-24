@@ -44,6 +44,28 @@ struct NoteToolsTests {
     return note.view.visibleRect.minY <= rect.minY && note.view.visibleRect.maxY >= rect.maxY
   }
 
+  @Test func countsAndPreviewsChangeOnlyWhenTheDraftSettles() async throws {
+    let note = try await open("reading", "Reading", document(p("One word"), p("Two")))
+    var edits = 0
+    note.onEdit = { edits += 1 }
+    let first = note.counts
+    #expect(first.words == 3 && first.characters == 11)
+    note.view.editor.select(1)
+    note.view.insertText("Café\u{a0}👨‍👧   ", replacementRange: NSRange(location: NSNotFound, length: 0))
+    #expect(note.counts == first && note.draft?.content === note.doc)
+    #expect(app.library.note(note.id)?.text == "One word Two")
+    note.view.editor.select(3)
+    note.view.editor.select(1, 4)
+    #expect(edits == 1, "Moving or selecting text must not restart an autosave")
+    note.settle()
+    #expect(note.counts.words == 5 && note.counts.characters == note.doc.textContent.utf16.count)
+    #expect(app.library.note(note.id)?.text == "Café 👨‍👧 One word Two")
+    note.view.undo(nil)
+    note.settle()
+    #expect(note.counts == first && app.library.note(note.id)?.text == "One word Two")
+    #expect(edits == 2 && note.draft == nil)
+  }
+
   // MARK: Finding
 
   @Test func findsAndReplaces() async throws {

@@ -13,20 +13,48 @@ final class NoteDetailsTests {
 
   private func open(_ use: (Library, Storage) async throws -> Void) async throws {
     let library = Library()
-    var storage: Storage?
-    for attempt in 0... {
-      do {
-        storage = try await Storage.open(folder, in: library, idle: .seconds(60), longest: .seconds(60))
-        break
-      } catch let error as StorageError where error.message.contains("already open") && attempt < 100 { try await Task.sleep(for: .milliseconds(20)) }
+    let storage = try await onceClosed {
+      try await Storage.open(folder, in: library, idle: .seconds(60), longest: .seconds(60))
     }
-    try await use(library, storage!)
-    #expect(await storage!.save(), "\(storage!.problem ?? "")")
+    try await use(library, storage)
+    #expect(await storage.save(), "\(storage.problem ?? "")")
   }
   private func document(_ text: String, linkingTo id: String? = nil) throws -> Node {
     var parts: [JSONValue] = [.object(["type": .string("text"), "text": .string(text)])]
     if let id { parts.append(.object(["type": .string("noteReference"), "attrs": .object(["noteId": .string(id), "fallbackTitle": .string("Old")])])) }
     return try Node(json: .object(["type": .string("doc"), "content": .array([.object(["type": .string("paragraph"), "content": .array(parts)])])]))
+  }
+
+  @Test func savesTheCurrentDraftWithoutReplacingTheListPreview() async throws {
+    let original = try document("First paragraph")
+    let next = try document("Edited 🙂")
+    let item = Note(title: "Draft", notebookIDs: [], content: original)
+    let id = item.id
+    try await open { library, storage in
+      library.add(item)
+      try #require(await storage.save())
+      storage.draft = { $0 == id ? ("New title", next) : nil }
+      storage.typed(in: id)
+      try #require(await storage.save())
+      let savedRevision = try #require(storage.stored.notes[id]?.revision)
+      #expect(try await storage.file.content(of: id) == next)
+      #expect(library.note(id)?.text == "First paragraph")
+      #expect(storage.stored.notes[id]?.content === next)
+      storage.draft = { _ in nil }
+      library.updateNote(id) { ($0.title, $0.content) = ("New title", next) }
+      try #require(await storage.save())
+      #expect(storage.stored.notes[id]?.revision == savedRevision, "Settling a saved draft should not write it twice")
+      library.updateNote(id) { $0.isPinned = true }
+      try #require(await storage.save())
+      #expect(storage.stored.notes[id]?.content === next)
+      #expect(library.note(id)?.text == "Edited 🙂")
+    }
+    try await open { library, storage in
+      let list = try #require(library.note(id))
+      #expect(list.content == nil && list.isPinned && list.title == "New title")
+      try await storage.load(id)
+      #expect(library.note(id)?.content == next)
+    }
   }
 
   @Test func findsSavedTaskMentionsWithoutLoadingNotes() async throws {

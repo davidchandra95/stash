@@ -187,7 +187,11 @@ public final class Node: Equatable {
   var lastChild: Node? { content.last }
   var isSelectable: Bool { !isText && type.selectable }
 
-  public var textContent: String { text ?? content.children.map(\.textContent).joined() }
+  public var textContent: String {
+    if let text { return text }
+    if childCount == 1 { return content.child(0).textContent }
+    return content.children.map(\.textContent).joined()
+  }
 
   func copy(_ content: Fragment) -> Node { Node(type: type, attrs: attrs, content: content, marks: marks) }
   func withText(_ text: String) -> Node { Node(type: type, text: text, marks: marks) }

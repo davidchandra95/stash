@@ -4,12 +4,12 @@ import StashDocument
 /// How one block looks. Drawing code reads this from the text it is laying out.
 /// Text storage shares equal styles between lines, so this must never hold a position.
 final class BlockStyle: NSObject {
-  enum Kind: Equatable {
+  enum Kind: Hashable {
     case paragraph, heading(Int), code
     /// A block shown as a single character, such as a divider.
     case leaf(String)
   }
-  enum Marker: Equatable {
+  enum Marker: Hashable {
     case bullet(Int), label(String), task(done: Bool, doing: Bool), quote, section(open: Bool)
   }
   var kind = Kind.paragraph
@@ -37,7 +37,13 @@ final class BlockStyle: NSObject {
         && spacingBefore == other.spacingBefore && spacingAfter == other.spacingAfter
         && cell == other.cell)
   }
-  override var hash: Int { indent.hashValue }
+  override var hash: Int {
+    var hash = Hasher()
+    hash.combine(kind)
+    hash.combine(marker)
+    hash.combine(indent)
+    return hash.finalize()
+  }
 }
 
 enum CellStyle { case body, header }
@@ -69,12 +75,13 @@ struct Block {
 /// Turns a note or one table cell into the flat text that TextKit edits, and maps positions between them.
 struct Projection {
   private(set) var blocks: [Block] = []
+  private(set) var tables: [Int] = []
   private(set) var container: Node
   let cell: CellStyle?
   /// Closed sections that are shown for now, by where they start.
   private let opened: Set<Int>
   private var titles: ReferenceTitle
-  private let hasFolds: Bool
+  private var folds: HeadingFolds
   var taskAppearance: ((String) -> TaskAppearance?)?
   var textLength: Int { blocks.last.map { $0.textStart + $0.length + 1 } ?? 0 }
 
@@ -91,7 +98,7 @@ struct Projection {
 
   init(_ container: Node, cell: CellStyle? = nil, opened: Set<Int> = [], folds: HeadingFolds = HeadingFolds(), titles: @escaping ReferenceTitle = { _ in nil }) {
     (self.container, self.cell, self.opened, self.titles) = (container, cell, opened, titles)
-    hasFolds = !folds.ranges.isEmpty
+    self.folds = folds
     var numbers = HeadingNumbers()
     var pos = 0, hiddenUntil = 0
     for child in container.content.children {
@@ -119,8 +126,8 @@ struct Projection {
   /// A normal keystroke replaces one immutable paragraph, heading or table.
   /// Reuse the other blocks and their styles. If the structure, numbering or
   /// visibility might have changed, let the full projection handle it.
-  mutating func updateOneBlock(_ next: Node, titles: @escaping ReferenceTitle) -> (index: Int, old: Block)? {
-    guard !hasFolds, opened.isEmpty, cell == nil, container !== next,
+  mutating func updateOneBlock(_ next: Node, folds: HeadingFolds, titles: @escaping ReferenceTitle) -> (index: Int, old: Block)? {
+    guard opened.isEmpty, cell == nil, container !== next,
       container.childCount == next.childCount, !blocks.isEmpty else { return nil }
     var a = container, b = next, position = 0
     // Lists and quotes can contain a changed paragraph too. Follow a single
@@ -142,13 +149,16 @@ struct Projection {
       guard a.type.name == b.type.name, a.attrs == b.attrs else { return nil }
     }
     guard a.type.name == "paragraph" || a.type.name == "heading" || a.isTable else { return nil }
-    let index = self.index(atDoc: position + (a.isTable ? 0 : 1))
+    let start = position + (a.isTable ? 0 : 1)
+    let index = self.index(atDoc: start)
     let old = blocks[index]
-    guard old.node === a, !a.isTable || old.table != nil else { return nil }
+    let delta = b.nodeSize - a.nodeSize
+    guard old.docStart == start, old.node === a, !a.isTable || old.table != nil,
+      sameVisibility(as: folds, at: position, delta: delta) else { return nil }
     container = next
+    self.folds = folds
     self.titles = titles
     blocks[index].node = b
-    let delta = b.nodeSize - a.nodeSize
     if delta != 0 {
       // In TextKit a table is one attachment, regardless of its document size.
       for i in (index + 1)..<blocks.count {
@@ -160,11 +170,21 @@ struct Projection {
     return (index, old)
   }
 
+  /// Editing a visible block moves later fold boundaries, including the end of the
+  /// heading being edited. Any other change can hide or reveal whole blocks.
+  private func sameVisibility(as next: HeadingFolds, at position: Int, delta: Int) -> Bool {
+    guard folds.ranges.count == next.ranges.count else { return false }
+    func moved(_ boundary: Int) -> Int { boundary > position ? boundary + delta : boundary }
+    for (heading, range) in folds.ranges {
+      guard next.ranges[moved(heading)] == moved(range.lowerBound)..<moved(range.upperBound) else { return false }
+    }
+    return true
+  }
+
   /// Gives tables the views they had before, so typing in a cell never rebuilds its table.
   mutating func adoptTables(from old: [Block]) {
-    let tables = blocks.indices.filter { blocks[$0].node.isTable }
-    let previous = old.compactMap(\.table)
     guard !tables.isEmpty else { return }
+    let previous = old.compactMap(\.table)
     let matches = matchNodes(previous.map(\.node), tables.map { blocks[$0].node })
     for (index, match) in zip(tables, matches) {
       blocks[index].table = match.map { previous[$0] } ?? TableAttachment(blocks[index].node)
@@ -173,6 +193,7 @@ struct Projection {
 
   private mutating func add(_ node: Node, _ pos: Int, _ context: Context) {
     if node.isTextblock || node.isAtom || node.type.name == "table" {
+      if node.isTable { tables.append(blocks.count) }
       blocks.append(Block(node: node, style: style(node, context), docStart: node.isTextblock ? pos + 1 : pos,
           markerPos: context.markerPos))
       return
@@ -305,12 +326,41 @@ struct Projection {
 
   func attributedString(_ range: Range<Int>) -> NSMutableAttributedString {
     let result = NSMutableAttributedString()
-    for index in range { result.append(render(blocks[index])) }
+    // Identical paragraphs can share immutable rendering attributes. Scope them to
+    // this render so changing the font or appearance always picks up the new look.
+    var bases: [BlockStyle: [NSAttributedString.Key: Any]] = [:]
+    result.beginEditing()
+    for index in range {
+      let block = blocks[index]
+      if block.length == 0 {
+        result.append(render(block))
+      } else {
+        let base: [NSAttributedString.Key: Any]
+        if let existing = bases[block.style] {
+          base = existing
+        } else {
+          base = Self.attributes(block.style, marks: [])
+          bases[block.style] = base
+        }
+        result.append(render(block, base: base))
+      }
+    }
+    result.endEditing()
     return result
   }
 
   func render(_ block: Block) -> NSAttributedString {
-    let base = Self.attributes(block.style, marks: [], isEmpty: block.length == 0)
+    render(block, base: Self.attributes(block.style, marks: [], isEmpty: block.length == 0))
+  }
+
+  private func render(_ block: Block, base: [NSAttributedString.Key: Any]) -> NSAttributedString {
+    if block.isText, block.style.kind != .code {
+      if block.length == 0 { return NSAttributedString(string: "\n", attributes: base) }
+      if block.node.childCount == 1, let child = block.node.content.children.first,
+        let text = child.text, child.marks.isEmpty {
+        return NSAttributedString(string: text + "\n", attributes: base)
+      }
+    }
     guard block.isText else {
       let result = NSMutableAttributedString(string: "\u{FFFC}\n", attributes: base)
       let attachment: NSTextAttachment

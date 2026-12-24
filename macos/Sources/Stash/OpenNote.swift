@@ -53,6 +53,8 @@ final class OpenNote: Identifiable {
   @ObservationIgnored private var settling: Task<Void, Never>?
   /// The note when typing last paused, for what is shown about it elsewhere.
   private(set) var settledDoc: Node
+  /// Shared by the header and info pane, including across unrelated library updates.
+  private(set) var counts: (words: Int, characters: Int)
   /// True while typing, and for a moment after. The toolbar steps back meanwhile.
   private(set) var isTyping = false
   @ObservationIgnored private var typedDoc: Node
@@ -89,6 +91,7 @@ final class OpenNote: Identifiable {
     self.title = title
     view = NoteTextView(editor)
     settledDoc = editor.state.doc
+    counts = editor.state.doc.readingCounts
     typedDoc = editor.state.doc
     scroll.hasVerticalScroller = true
     scroll.useStashScrollbars()
@@ -252,7 +255,10 @@ final class OpenNote: Identifiable {
     guard settling != nil else { return }
     settling?.cancel()
     settling = nil
-    settledDoc = doc
+    if settledDoc !== doc {
+      settledDoc = doc
+      counts = doc.readingCounts
+    }
     if !view.folds.ranges.isEmpty { view.onFoldsChanged?() }
     onSettle?(self)
   }
@@ -274,11 +280,13 @@ final class OpenNote: Identifiable {
     if isInTable != edit.isInTable { isInTable = edit.isInTable }
     if canUndo != view.editor.canUndo { canUndo = view.editor.canUndo }
     if canRedo != view.editor.canRedo { canRedo = view.editor.canRedo }
-    if doc !== settledDoc { changed() }
-    updateLinks(typed: doc !== typedDoc)
+    let edited = doc !== typedDoc
+    if edited { changed() }
+    updateLinks(typed: edited)
     updateSelectionBar()
-    if doc !== typedDoc { handle?.removeFromSuperview(); handle = nil }
-    if doc !== typedDoc {
+    if edited {
+      handle?.removeFromSuperview()
+      handle = nil
       typedDoc = doc
       typed()
     }

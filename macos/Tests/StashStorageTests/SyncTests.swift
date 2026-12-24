@@ -204,7 +204,7 @@ final class SyncTests {
     let valid = token.appendingPathExtension("valid")
     try FileManager.default.moveItem(at: token, to: valid)
     try String(repeating: "0", count: 64).write(to: token, atomically: true, encoding: .utf8)
-    let b = try await device("b", isConnected: false)
+    let b = try await onceClosed { try await device("b", isConnected: false) }
     b.storage.setAutomaticSync(minutes: 5)
     await b.storage.syncNow()
     #expect(b.storage.sync.isPaused && b.storage.automaticSync == nil)
@@ -238,7 +238,7 @@ final class SyncTests {
     // On a fresh open, the test credential is readable only with interaction.
     let token = try await device("a").folder.appending(path: "test-token")
     try Data().write(to: token.appendingPathExtension("needs-approval"))
-    let a = try await device("a", isConnected: false)
+    let a = try await onceClosed { try await device("a", isConnected: false) }
     a.storage.setAutomaticSync(minutes: 5)
     a.storage.scheduleSync(minute: .milliseconds(10), pause: .zero)
     for _ in 0..<80 where !a.storage.sync.isPaused && a.storage.sync.lastSync == nil {
@@ -261,7 +261,7 @@ final class SyncTests {
     let token = try await device("a").folder.appending(path: "test-token")
     let unavailable = token.appendingPathExtension("unavailable")
     try FileManager.default.moveItem(at: token, to: unavailable)
-    let a = try await device("a", isConnected: false)
+    let a = try await onceClosed { try await device("a", isConnected: false) }
     a.storage.setAutomaticSync(minutes: 5)
     a.storage.scheduleSync(minute: .milliseconds(10), pause: .zero)
     for _ in 0..<80 where a.storage.sync.problem == nil || a.storage.sync.isRunning {

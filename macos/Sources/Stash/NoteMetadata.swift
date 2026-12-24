@@ -7,7 +7,7 @@ struct NoteMetadata: View {
   var body: some View {
     if let note {
       let saved = note.writingApp?.library.note(note.id)
-      let words = note.settledDoc.wordCount
+      let words = note.counts.words
       let minutes = max(1, Int((Double(words) / 225).rounded()))
       let tags = saved?.tags ?? note.settledDoc.tags
       HStack(spacing: 8) {
@@ -20,7 +20,7 @@ struct NoteMetadata: View {
           count(words).fixedSize()
         }
         .foregroundStyle(Color.secondaryInk)
-        .help("\(note.settledDoc.textContent.utf16.count.formatted()) characters · \(minutes) min read")
+        .help("\(note.counts.characters.formatted()) characters · \(minutes) min read")
         if !tags.isEmpty {
           ScrollView(.horizontal) {
             HStack(spacing: 6) {

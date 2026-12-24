@@ -79,15 +79,26 @@ extension Node {
     }
     return headings
   }
-  public var wordCount: Int {
-    var count = 0
+  public var wordCount: Int { readingCounts.words }
+  /// Reference labels contribute words. Only actual text contributes UTF-16 units,
+  /// matching textContent without joining a second copy of the whole document.
+  package var readingCounts: (words: Int, characters: Int) {
+    var words = 0, characters = 0
     descendants { node, _, _, _ in
       guard node.isTextblock else { return true }
-      let text = node.content.children.map { $0.text ?? ($0.referenceID == nil ? " " : $0.label()) }.joined()
-      count += text.split(whereSeparator: \.isWhitespace).count
+      var text = ""
+      for child in node.content.children {
+        if let part = child.text {
+          characters += child.nodeSize
+          text += part
+        } else {
+          text += child.referenceID == nil ? " " : child.label()
+        }
+      }
+      text.forEachWord { _ in words += 1 }
       return false
     }
-    return count
+    return (words, characters)
   }
 
   // MARK: Links
@@ -175,10 +186,14 @@ extension EditorState {
       !cursor.marks().contains(where: { $0.type.name == "code" })
     else { return nil }
     var text = "", end = 0
-    for child in cursor.parent.content.children where end < cursor.parentOffset {
-      text = child.text.map { text + $0 } ?? ""
+    for child in cursor.parent.content.children {
+      if end >= cursor.parentOffset { break }
+      if let part = child.text { text += part } else { text = "" }
       end += child.nodeSize
     }
+    // On a normal keystroke there is no link to complete. Avoid bridging the
+    // paragraph to NSString and running the link pattern in that case.
+    guard text.utf8.contains(UInt8(ascii: "[")) else { return nil }
     let before = NSString(string: text), length = before.length - max(0, end - cursor.parentOffset)
     let line = before.substring(to: max(0, length))
     guard let match = line.firstMatch(of: #/(\\*)(\[\[([^\[\]\n]*)\]{0,2})$/#), match.1.count.isMultiple(of: 2) else { return nil }

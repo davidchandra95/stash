@@ -8,7 +8,7 @@ final class NoteImage {
   let size: NSSize
   private(set) var pixels: CGImage?
   private(set) var failed = false
-  private var waiting: [() -> Void] = []
+  private let waiting = NSHashTable<BlockTextView>.weakObjects()
   private static let cache: NSCache<NSString, NoteImage> = {
     let cache = NSCache<NSString, NoteImage>()
     cache.countLimit = 100
@@ -35,13 +35,14 @@ final class NoteImage {
     return image
   }
   private init(_ size: NSSize) { self.size = size }
-  private func finish(_ pixels: CGImage?) {
+  @MainActor private func finish(_ pixels: CGImage?) {
     self.pixels = pixels
     failed = pixels == nil
-    waiting.forEach { $0() }
-    waiting = []
+    // One pass per view updates every occurrence of this picture.
+    for view in waiting.allObjects { view.imageLoaded(self) }
+    waiting.removeAllObjects()
   }
-  func whenLoaded(_ action: @escaping () -> Void) { waiting.append(action) }
+  func notifyWhenLoaded(_ view: BlockTextView) { waiting.add(view) }
 
   private static func size(_ data: Data?) -> NSSize? {
     guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -66,10 +67,20 @@ final class NoteImage {
 
 /// A picture in a line of text.
 final class ImageAttachment: NSTextAttachment {
+  /// Let AppKit reuse its scale-aware drawing of a loaded picture while text changes.
+  /// Keep only the last requested size per picture, and let macOS evict it under pressure.
+  private static let rendered: NSCache<NoteImage, NSImage> = {
+    let cache = NSCache<NoteImage, NSImage>()
+    cache.totalCostLimit = 32 * 1024 * 1024
+    cache.countLimit = 32
+    return cache
+  }()
   let node: Node
   /// Width while the picture is being resized, before the change is part of the note.
   var previewWidth: CGFloat?
+  private var requested = false
   private(set) lazy var picture: NoteImage? = {
+    requested = true
     if node.type.name != "drawing" { return node.attrs["src"]?.string.flatMap(NoteImage.load) }
     // Only the stored PNG can be displayed. Never interpret or rewrite the scene.
     guard let data = node.attrs["data"], data["version"]?.int == 1,
@@ -78,6 +89,8 @@ final class ImageAttachment: NSTextAttachment {
     let png = preview.replacing("\r", with: "").replacing("\n", with: "")
     return png.hasPrefix("data:image/png;base64,iVBORw0KGgo") ? NoteImage.load(png) : nil
   }()
+  /// Checking another attachment's completion must not start loading an offscreen image.
+  func uses(_ image: NoteImage) -> Bool { requested && picture === image }
   private lazy var placeholder: NSImage = {
     if node.type.name == "drawing" { return LeafAttachment.pill("Drawing preview unavailable", size: 14, height: 34) }
     let name = node.attrs["alt"]?.string.flatMap { $0.isEmpty ? nil : $0 } ?? "Image"
@@ -112,10 +125,11 @@ final class ImageAttachment: NSTextAttachment {
     for bounds: CGRect, attributes: [NSAttributedString.Key: Any], location: any NSTextLocation, textContainer: NSTextContainer?
   ) -> NSImage? {
     guard isReadable, let picture else { return placeholder }
+    if let cached = Self.rendered.object(forKey: picture), cached.size == bounds.size { return cached }
     if picture.pixels == nil, let view = textContainer?.textView as? BlockTextView {
-      picture.whenLoaded { [weak view] in view?.imageLoaded(picture) }
+      picture.notifyWhenLoaded(view)
     }
-    return NSImage(size: bounds.size, flipped: false) { rect in
+    let result = NSImage(size: bounds.size, flipped: false) { rect in
       let shape = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
       guard let pixels = picture.pixels, let context = NSGraphicsContext.current?.cgContext else {
         Theme.fill.setFill()
@@ -127,6 +141,12 @@ final class ImageAttachment: NSTextAttachment {
       context.draw(pixels, in: rect)
       return true
     }
+    // Estimate four bytes per pixel at 2x. A temporary loading fill must never stick.
+    let bytes = bounds.width * bounds.height * 16
+    if picture.pixels != nil, bytes > 0, bytes <= CGFloat(Self.rendered.totalCostLimit) {
+      Self.rendered.setObject(result, forKey: picture, cost: Int(bytes))
+    }
+    return result
   }
 }
 
@@ -305,7 +325,7 @@ extension BlockTextView {
   func imageLoaded(_ picture: NoteImage) {
     let storage = content.textStorage!
     storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
-      if (value as? ImageAttachment)?.picture === picture { relayout(range) }
+      if (value as? ImageAttachment)?.uses(picture) == true { relayout(range) }
     }
   }
 }

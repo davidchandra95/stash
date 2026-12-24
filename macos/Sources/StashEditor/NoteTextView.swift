@@ -130,6 +130,13 @@ public final class NoteTextView: BlockTextView {
 
   private func showCursor() {
     let view = active
+    // TextKit's range scrolling also calculates horizontal caret offsets. Wrapped body
+    // text only scrolls vertically, so leave a line already clear of the dock alone.
+    if view === self, !Look.current.isTypewriter, editor.state.selection.isEmpty,
+      let line = cursorLine {
+      let page = writingRect
+      if line.minY >= page.minY && line.maxY + 12 <= page.maxY { return }
+    }
     view.scrollRangeToVisible(view.selectedRange())
     guard Look.current.isTypewriter, window?.firstResponder === view else { return keepCaretAboveToolbar() }
     guard let clip = enclosingScrollView?.contentView, let line = view.cursorLine else { return }

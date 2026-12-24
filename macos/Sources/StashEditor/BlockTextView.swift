@@ -64,8 +64,8 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
   // MARK: Showing the note
 
   func show(_ container: Node, cell: CellStyle? = nil) {
-    if cell == nil, openedSections.isEmpty, root.folds.ranges.isEmpty,
-      let (index, old) = projection.updateOneBlock(container, titles: root.referenceTitle) {
+    if cell == nil, openedSections.isEmpty,
+      let (index, old) = projection.updateOneBlock(container, folds: root.folds, titles: root.referenceTitle) {
       projection.taskAppearance = root.taskAppearance
       let block = projection.blocks[index]
       isApplying = true
@@ -121,12 +121,13 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
       guard let link = attachment as? InlineAttachment, link.rename(link.node.label(root.referenceTitle), task: link.node.attrs["taskId"]?.string.flatMap { root.taskAppearance?($0) }) else { return }
       relayout(range)
     }
-    for block in projection.blocks { block.table?.loadedView?.cellViews.forEach { $0.renameReferences() } }
+    for index in projection.tables { projection.blocks[index].table?.loadedView?.cellViews.forEach { $0.renameReferences() } }
   }
   private func connectTables() {
-    for (index, block) in projection.blocks.enumerated() where block.table != nil {
-      block.table!.owner = self
-      block.table!.index = index
+    for index in projection.tables {
+      let table = projection.blocks[index].table!
+      table.owner = self
+      table.index = index
     }
   }
   /// Measures an attachment again after its size changed.
@@ -152,10 +153,16 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
     while suffix < limit - prefix,
       old.character(at: NSMaxRange(range) - 1 - suffix) == text.character(at: text.length - 1 - suffix)
     { suffix += 1 }
-    storage.replaceCharacters(
-      in: NSRange(location: range.location + prefix, length: range.length - prefix - suffix),
-      with: new.attributedSubstring(
-        from: NSRange(location: prefix, length: text.length - prefix - suffix)))
+    // Publish text and formatting together. Otherwise AppKit repairs the selection
+    // and invalidates the same paragraph between the two halves of the edit.
+    storage.beginEditing()
+    defer { storage.endEditing() }
+    if prefix + suffix != range.length || text.length != range.length {
+      storage.replaceCharacters(
+        in: NSRange(location: range.location + prefix, length: range.length - prefix - suffix),
+        with: new.attributedSubstring(
+          from: NSRange(location: prefix, length: text.length - prefix - suffix)))
+    }
     new.enumerateAttributes(in: NSRange(location: 0, length: new.length)) { attributes, run, _ in
       let target = NSRange(location: range.location + run.location, length: run.length)
       var location = target.location
@@ -214,9 +221,18 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
 
   /// Views that sit over the text: tables, and the frame around a selected image.
   func placeSubviews() {
-    for block in projection.blocks {
-      guard let table = block.table else { continue }
-      if let rect = attachmentRect(at: block.textStart, onlyVisible: !table.holdsFocus) {
+    guard !projection.tables.isEmpty, let layout = textLayoutManager else { return }
+    // TextKit can call this several times for one key. Convert the viewport once,
+    // instead of asking it to create a text location for every offscreen table.
+    let visible = layout.textViewportLayoutController.viewportRange.flatMap { range -> ClosedRange<Int>? in
+      let start = layout.documentRange.location
+      let first = layout.offset(from: start, to: range.location), last = layout.offset(from: start, to: range.endLocation)
+      guard first >= 0, first <= last else { return nil }
+      return first...last
+    }
+    for index in projection.tables {
+      let block = projection.blocks[index], table = block.table!
+      if visible?.contains(block.textStart) == true || table.holdsFocus, let rect = attachmentRect(at: block.textStart) {
         table.place(in: self, rect)
       } else {
         table.remove()
@@ -233,15 +249,10 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
   }
 
   /// Where an attachment is drawn, in this view's coordinates.
-  func attachmentRect(at location: Int, onlyVisible: Bool = false) -> NSRect? {
+  func attachmentRect(at location: Int) -> NSRect? {
     guard let layout = textLayoutManager,
       let position = layout.location(layout.documentRange.location, offsetBy: location)
     else { return nil }
-    if onlyVisible {
-      guard let visible = layout.textViewportLayoutController.viewportRange,
-        visible.contains(position) || visible.endLocation.compare(position) == .orderedSame
-      else { return nil }
-    }
     if let end = layout.location(position, offsetBy: 1), let range = NSTextRange(location: position, end: end) {
       layout.ensureLayout(for: range)
     }

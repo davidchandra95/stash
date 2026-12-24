@@ -64,12 +64,13 @@ struct Shortcut {
 extension Transaction {
   /// Applies the shortcut that typing `text` would complete, if there is one.
   func applyShortcut(_ from: Int, _ to: Int, typing text: String) throws -> Bool {
-    let position = doc.resolve(from)
-    guard let ending = text.last, position.parent.isTextblock, !position.parent.type.code,
-      (position.nodeBefore ?? position.nodeAfter)?.marks.contains(where: { $0.type.name == "code" }) != true
-    else { return false }
+    guard let ending = text.last else { return false }
     let candidates = Shortcut.all.filter { $0.endings.contains(ending) }
     if candidates.isEmpty { return false }
+    let position = doc.resolve(from)
+    guard position.parent.isTextblock, !position.parent.type.code,
+      (position.nodeBefore ?? position.nodeAfter)?.marks.contains(where: { $0.type.name == "code" }) != true
+    else { return false }
 
     // Inline items take one position, so stand in one character for each. No shortcut may span one.
     let start = max(0, position.parentOffset - 500)

@@ -12,6 +12,45 @@ private final class EditorWindow: NSWindow {
 
 @MainActor
 struct CaretTests {
+  @Test func typingKeepsThePageStillUntilTheCaretNeedsToMove() throws {
+    let schema = Schema.notes
+    let paragraphs = (0..<80).map { schema.nodes["paragraph"]!.create(nil, Fragment(schema.text("Line \($0)"))) }
+    let doc = schema.nodes["doc"]!.create(nil, Fragment(paragraphs))
+    let window = EditorWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 400), styleMask: .titled, backing: .buffered, defer: false)
+    let view = NoteTextView(try NoteEditor(doc))
+    let scroll = NSScrollView(frame: window.contentView!.bounds)
+    window.contentView = scroll
+    view.toolbarInset = 64
+    view.frame = scroll.bounds
+    scroll.documentView = view
+    window.makeFirstResponder(view)
+    scroll.layoutSubtreeIfNeeded()
+    view.editor.select(view.projection.blocks[30].docStart)
+    view.scrollRangeToVisible(view.selectedRange())
+    let line = try #require(view.cursorLine)
+    view.scroll(NSPoint(x: 0, y: line.minY - 80))
+
+    func typeAndCheck() throws {
+      view.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+      scroll.layoutSubtreeIfNeeded()
+      let caret = try #require(view.cursorLine)
+      #expect(caret.minY >= view.writingRect.minY)
+      #expect(caret.maxY + 11 <= view.writingRect.maxY)
+    }
+    let page = view.visibleRect.minY
+    #expect(page > 0)
+    try typeAndCheck()
+    #expect(view.visibleRect.minY == page)
+    // Scroll away in both directions without moving the insertion point.
+    view.scroll(.zero)
+    try typeAndCheck()
+    view.scroll(NSPoint(x: 0, y: line.maxY + 100))
+    try typeAndCheck()
+    // The line is visible to TextKit, but covered by the writing toolbar.
+    view.scroll(NSPoint(x: 0, y: line.maxY - view.visibleRect.height + 20))
+    try typeAndCheck()
+  }
+
   @Test func caretAfterReturn() async throws {
     let window = EditorWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 400), styleMask: .titled, backing: .buffered, defer: false)
     let view = NoteTextView(try NoteEditor(Schema.notes.emptyDocument))

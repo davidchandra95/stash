@@ -21,7 +21,8 @@ extension EditorState {
       } else { before = child.type.name == "hardBreak" ? "" : "\u{fffc}" }
       remaining -= child.nodeSize
     }
-    guard let index = before.lastIndex(where: { $0 == "@" || $0 == "/" }) else { return nil }
+    guard before.utf8.contains(UInt8(ascii: "@")) || before.utf8.contains(UInt8(ascii: "/")),
+      let index = before.lastIndex(where: { $0 == "@" || $0 == "/" }) else { return nil }
     let task = before[index] == "@", prefix = before[..<index].last
     if let prefix, !prefix.isWhitespace, !(task && "([{\"'“‘".contains(prefix)) { return nil }
     let query = String(before[before.index(after: index)...])

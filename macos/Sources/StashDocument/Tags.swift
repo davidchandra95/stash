@@ -119,11 +119,12 @@ extension EditorState {
       !place.marks().contains(where: { $0.type.name == "code" })
     else { return nil }
     // A line break, checkbox or mention ends a word, so choosing a tag never replaces one.
+    let hash = UInt8(ascii: "#")
+    guard text.utf8.contains(hash) || place.parent.content.children.contains(where: { $0.text?.utf8.contains(hash) == true })
+    else { return nil }
     var units = place.parent.units(leaf: 0x20)
     let typed = Array(text.utf16), start = place.start()
     units.replaceSubrange(place.parentOffset..<(to - start), with: typed)
-    // Most text has no such word, and this runs on every key.
-    guard units.contains(Hashtag.hash) else { return nil }
     let cursor = place.parentOffset + typed.count
     return Hashtag.matches(in: units).first { $0.range.lowerBound < cursor && $0.range.upperBound >= cursor }
       .map { TagQuery(from: start + $0.range.lowerBound, to: start + $0.range.upperBound, tag: $0.tag) }

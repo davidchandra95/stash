@@ -128,6 +128,37 @@ struct SectionTests {
     #expect(renamed.view.string.contains("Second"))
   }
 
+  @Test func typingAroundNestedFoldsKeepsVisibleBlocksInPlace() throws {
+    let intro = block("Start"), parent = heading("Trip"), child = heading("Tickets", 2)
+    let note = try open([intro, parent, child, block("Fare"), heading("Home"), block("End")])
+    let view = note.view
+    view.toggleHeading(at: intro.nodeSize + parent.nodeSize)
+    view.toggleHeading(at: intro.nodeSize)
+    let untouched = view.projection.blocks[2].style
+    func checkPositions() {
+      let fresh = Projection(note.doc, folds: view.folds)
+      #expect(view.projection.blocks.map(\.docStart) == fresh.blocks.map(\.docStart))
+      #expect(view.projection.blocks.map(\.textStart) == fresh.blocks.map(\.textStart))
+      #expect(view.projection.blocks.map(\.node) == fresh.blocks.map(\.node))
+      #expect(view.projection.blocks[2].style === untouched)
+      #expect(view.folds.ranges.count == 2)
+      #expect(!view.string.contains("Tickets") && !view.string.contains("Fare"))
+    }
+    for index in [0, 1, 3] {
+      view.editor.select(view.projection.blocks[index].docStart)
+      view.insertText("🍎", replacementRange: NSRange(location: NSNotFound, length: 0))
+      checkPositions()
+    }
+    #expect(try view.editor.undo())
+    checkPositions()
+    #expect(try view.editor.redo())
+    checkPositions()
+    view.toggleHeading(at: intro.nodeSize + 2)
+    #expect(view.string.contains("Tickets") && !view.string.contains("Fare"))
+    view.restoreFolds([])
+    #expect(view.string.contains("Fare"))
+  }
+
   private let source = "const name = \"🍎\";\n// Unit price\nconst cost = 4;"
   @Test func codeUsesUTF16AndChangingLanguageOnlyChangesAttributes() throws {
     let code = block(source, "codeBlock", ["language": .string("js")])
@@ -217,6 +248,34 @@ struct SectionTests {
     let rep = try #require(NSBitmapImageRep(data: tiff))
     let data = try #require(rep.representation(using: .png, properties: [:]))
     return "data:image/png;base64," + data.base64EncodedString()
+  }
+
+  @Test func redrawsReuseTheLoadedPictureAtTheCurrentSize() async throws {
+    let preview = try png()
+    let note = try open([drawing(preview: preview), block("After")])
+    let view = note.view
+    let attachment = try #require(view.textStorage?.attribute(.attachment, at: 0, effectiveRange: nil) as? ImageAttachment)
+    let picture = try #require(attachment.picture)
+    let offscreen = ImageAttachment(drawing(preview: preview))
+    #expect(!offscreen.uses(picture))
+    #expect(offscreen.picture === picture && offscreen.uses(picture))
+    let position = try #require(view.textLayoutManager?.documentRange.location)
+    func rendered(_ width: CGFloat) throws -> NSImage {
+      let rect = CGRect(x: 0, y: 0, width: width, height: width / 3)
+      return try #require(attachment.image(for: rect, attributes: [:], location: position, textContainer: view.textContainer))
+    }
+    let loading = picture.pixels == nil ? try rendered(180) : nil
+    for _ in 0..<100 where picture.pixels == nil { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(picture.pixels != nil)
+    let original = try rendered(180)
+    #expect(original !== loading)
+    #expect(try rendered(180) === original)
+    let smaller = try rendered(120)
+    #expect(smaller !== original && smaller.size == NSSize(width: 120, height: 40))
+    #expect(try rendered(120) === smaller)
+    let bitmap = try #require(smaller.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0) })
+    #expect(try #require(bitmap.colorAt(x: bitmap.pixelsWide / 6, y: bitmap.pixelsHigh / 2)).alphaComponent > 0.9)
+    #expect(try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)).alphaComponent < 0.1)
   }
 
   @Test func drawingOnlyShowsItsCurrentEmbeddedImage() throws {

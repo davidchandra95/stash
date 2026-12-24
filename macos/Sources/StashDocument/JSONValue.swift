@@ -14,9 +14,18 @@ public enum JSONValue: Hashable {
     self.init(any: try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]))
   }
 
-  init(any value: Any) {
-    switch value {
-    case let value as String: self = .string(value)
+  /// JSONSerialization owns a Foundation collection tree. Read it directly rather
+  /// than converting every nested dictionary and array to a Swift collection first.
+  private init(any value: Any) {
+    switch value as AnyObject {
+    case let value as NSString: self = .string(value as String)
+    case let value as NSDictionary:
+      var object: [String: JSONValue] = [:]
+      object.reserveCapacity(value.count)
+      // JSONSerialization only produces string keys.
+      for (key, item) in value { object[key as! String] = JSONValue(any: item) }
+      self = .object(object)
+    case let value as NSArray: self = .array(value.map(JSONValue.init(any:)))
     case let value as NSNumber:
       if CFGetTypeID(value) == CFBooleanGetTypeID() {
         self = .bool(value.boolValue)
@@ -28,8 +37,6 @@ public enum JSONValue: Hashable {
       } else {
         self = .int(value.intValue)
       }
-    case let value as [Any]: self = .array(value.map(JSONValue.init(any:)))
-    case let value as [String: Any]: self = .object(value.mapValues(JSONValue.init(any:)))
     default: self = .null
     }
   }
@@ -41,8 +48,16 @@ public enum JSONValue: Hashable {
     case .int(let value): return value
     case .double(let value): return value
     case .string(let value): return value
-    case .array(let value): return value.map(\.any)
-    case .object(let value): return value.mapValues(\.any)
+    // Give the Foundation writer native collections so it doesn't repeatedly
+    // bridge each nested Swift collection while traversing a large document.
+    case .array(let value):
+      let array = NSMutableArray(capacity: value.count)
+      for item in value { array.add(item.any) }
+      return array
+    case .object(let value):
+      let object = NSMutableDictionary(capacity: value.count)
+      for (key, item) in value { object[key] = item.any }
+      return object
     }
   }
 

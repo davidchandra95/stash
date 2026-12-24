@@ -13,7 +13,7 @@ struct InfoPane: View {
 
   var body: some View {
     // The note as it was when typing last paused.
-    let doc = note.settledDoc, headings = doc.outline, words = doc.wordCount
+    let doc = note.settledDoc, headings = doc.outline, words = note.counts.words
     PaneFrame(title: "About this note", close: { app.notePane = nil }) {
       section("Contents") {
         if headings.isEmpty { hint("Headings will be listed here.") }

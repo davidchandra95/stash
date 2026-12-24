@@ -22,22 +22,40 @@ Search and link keys keep the existing Mac defaults. Duplicate, copy note link, 
 
 ## Editor performance
 
-Ordinary edits reuse unchanged blocks in the text view. The editor rebuilds the layout model when a change affects structure, folding or multiple blocks. Random edit tests compare the result to a fresh layout model, including positions inside lists and tables.
+Typing reuses unchanged blocks, even with folded headings. Edits that change structure or visibility rebuild the layout. The editor positions visible and focused tables and reuses rendered pictures at their current size. The rendered image cache has a 32 MiB cost limit and a limit of 32 entries. The note header and info pane share word and character counts. Moving the caret no longer restarts a pending save.
 
-Run from `macos/` with `STASH_SPEED=1 swift test -c release --no-parallel --filter 'typingSpeed|handlesThousandsOfNotes'`. The old benchmark rounded note sizes to whole copies of a sample and produced much larger documents than its labels suggested. The test now checks exact UTF-16 counts and keeps both original samples for comparison.
+Run these checks from `macos/` with the release build.
 
-| Characters | Before, median | After, median | After, 95th percentile |
-|---|---|---|---|
-| 17,185 | No earlier sample | 3.54 ms | 6.79 ms |
-| 149,481 | No earlier sample | 5.25 ms | 7.94 ms |
-| 27,232 | 4.63 ms | 2.40 ms | 5.67 ms |
-| 217,856 | 7.43 ms | 3.43 ms | 6.61 ms |
+```sh
+STASH_SPEED=1 swift test -c release --no-parallel --filter 'typingSpeed|storedEditorSpeed|proseTypingSpeed|handlesThousandsOfNotes'
+```
 
-Process CPU for the first two rows reached 15.29% and 19.09% in the release suite. Both exceed the proposed 8% and 10% targets. An isolated repeat measured 12.49% and 18.20%, still above target. The edit and text update alone took a median 0.62 ms and 1.07 ms. Check drawing and layout separately in a visible app before drawing conclusions about battery use.
+On 24 December 2026, the original and updated release builds ran the same tests on an M5 Pro with macOS 27.2.1. Five pairs of runs alternated which build went first. The tables show the median result across five runs per build. Character counts are UTF-16 units. The rich notes repeat the bundled sample, including tables and images. The 149,481-character sample has 4,026 blocks.
 
-The editor benchmark uses a 1080 by 820 point offscreen window and forces a full visible bitmap redraw for each key. Each latency sample includes 300 edits with a newline every 30 keys. The CPU test types ten characters a second for 5.4 seconds and includes work between keystrokes. This measures the test process. The original targets use a visible 1800 by 1129 point window. Repeat the visible test on the same hardware before signing off on response time or CPU.
+The tables show **before → after** for each measurement.
 
-A separate release test with 3,000 extra notes measured list layout at 23 ms, switching notes at 25 ms and search at 11 ms. These are single observations. Compare real launch and scrolling with the previous app before switching.
+| Rich note | 17,185 characters | 149,481 characters |
+|---|---:|---:|
+| Open from disk through first layout | 75.47 ms → 67.30 ms | 196.92 ms → 149.43 ms |
+| Key handling and layout in the app | 5.20 ms → 4.92 ms | 4.19 ms → 4.26 ms |
+| Key handling and layout in the app, 95th percentile | 9.21 ms → 8.19 ms | 7.82 ms → 7.87 ms |
+| App test process CPU with autosave | 12.94% → 12.22% | 22.62% → 16.51% |
+| Text edit with full editor redraw | 3.40 ms → 2.41 ms | 5.35 ms → 3.63 ms |
+| Table edit with full editor redraw | 2.59 ms → 1.52 ms | 3.01 ms → 1.73 ms |
+| Editor test process CPU with full redraw | 11.03% → 7.46% | 12.32% → 9.76% |
+
+| Prose, time per edit | All sections open | One section folded |
+|---|---:|---:|
+| 2,200 paragraphs of 70 characters | 1.02 ms → 0.95 ms | 1.61 ms → 0.95 ms |
+| 11 paragraphs of 14,000 characters | 4.43 ms → 3.61 ms | 4.27 ms → 3.60 ms |
+
+- **Opening and typing from disk** use a temporary library and the full 1800 by 1129 point window. Opening includes reading the saved note and the first layout. During 54 keystrokes at ten per second, each timed key includes event handling and layout. CPU covers the whole interval, including autosaves. The test checks an automatic save before requesting a final save and comparing the stored document to the editor.
+- **Prose** uses 154,000 characters of body text split across 2,200 short paragraphs or 11 long ones, plus two headings. Each case measures 100 edits in the middle of the note with the first section open or folded.
+- **Drawing** uses a 1080 by 820 point editor. Each sample includes 300 edits with a newline every 30 keys and forces the visible area into a bitmap. It also runs the older 27,232 and 217,856 character cases and tests typing inside a table.
+
+Large notes opened faster and full redraws took less time. For the large rich note, key handling and layout in the full window changed by less than 0.1 ms at both the median and the 95th percentile. CPU in that test still exceeds the proposed 8% and 10% targets. Both windows were hidden. Confirm CPU, scrolling and the delay until a character appears in a visible window before signing off on those targets.
+
+A separate release check with 3,000 added notes measured list layout at 20 ms, switching notes at 27 ms and search at 10 ms. These are single observations.
 
 ## Library rehearsal
 
@@ -55,10 +73,11 @@ The rehearsal checks cached Markdown. It cannot confirm newer edits on the origi
 
 ## Verification
 
-- The normal Swift run passed 212 tests. 34 opt-in tests were skipped in that run. The extra runs covered timing, private library copies, crash recovery and selected interface snapshots.
+- On 24 December, the normal Swift run passed 274 tests and skipped 42 opt-in tests. Separate runs covered timing, sync, crash recovery and editor screenshots. The library rehearsal above records an earlier check.
+- Six screenshot tests captured 22 views of the editor in the old and new builds. Eighteen were pixel-identical. Changes in the other four were confined to the fading scrollbars and toolbar controls. The text, tables and pictures stayed in place.
 - All ten isolated sync and sign-in tests passed with generated data, a local server and test credentials. The real account and Keychain were left alone.
 - A separate process saved 200 generated notes and immediately terminated itself. The recovery test reopened all 200.
-- The release app was signed locally without a distribution certificate. It passed signature verification and launched with sample data. The binary includes the custom scroller and the shortcut commands.
+- The release app uses a local ad hoc signature. The distribution certificate was left unused.
 - Scrollbar tests cover the note list, slash menu, editor, transcript, both axes, overlay tracking and overflow transitions. Permanent scrollbars use a 4 pt thumb and a 10 pt track.
 - The unchanged web client passed 1,441 tests and its production build in a temporary export of the checked-in web code.
 

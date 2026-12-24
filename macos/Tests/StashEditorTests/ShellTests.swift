@@ -15,7 +15,7 @@ struct ShellTests {
   private let window: NSWindow
 
   init() async throws { window = try await Self.window(app) }
-  private static func window(_ app: AppModel, _ size: NSSize = NSSize(width: 1240, height: 840), dark: Bool = false) async throws -> NSWindow {
+  static func window(_ app: AppModel, _ size: NSSize = NSSize(width: 1240, height: 840), dark: Bool = false) async throws -> NSWindow {
     let window = NSWindow(
       contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
       defer: false)
