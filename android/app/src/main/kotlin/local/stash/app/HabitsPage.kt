@@ -38,7 +38,7 @@ internal fun HabitsPage(app: AppState, state: LibraryState) {
             IconButton(R.drawable.ic_search, "Search") { app.isSearching = true }
         }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            Box(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
+            Box(Modifier.widthIn(max = 640.dp).fillMaxSize().tabReveal(activity)) {
                 pages.SaveableStateProvider(activity) {
                     if (activity) ActivityPage(app, state, today) else HabitList(app, state, today)
                 }
@@ -62,7 +62,7 @@ private fun HabitList(app: AppState, state: LibraryState, today: LocalDate) {
                 Pill("New habit", true, icon = R.drawable.ic_plus) { draft = newId() }
             }
         } else {
-            Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+            Column(Modifier.fillMaxSize().padding(horizontal = StashSize.pageInset)) {
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp)) {
                     val narrow = LocalDensity.current.fontScale > 1.35f
                     for (day in days) Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -169,14 +169,14 @@ internal fun HomeHabit(app: AppState, state: LibraryState, habit: Habit, today: 
 @Composable
 internal fun HabitResult(app: AppState, habit: Habit) {
     val colors = LocalStashColors.current
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { app.habits.openId = habit.id }.heightIn(min = 56.dp),
-        Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Box(Modifier.size(38.dp).background(habit.tint.shades.light, CircleShape), Alignment.Center) {
-            Icon(R.drawable.ic_habits, 21.dp, habit.tint.shades.ink)
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { app.habits.openId = habit.id }.heightIn(min = StashSize.resultRow),
+        Arrangement.spacedBy(StashSize.rowGap), Alignment.CenterVertically) {
+        Box(Modifier.size(StashSize.resultThumb).background(habit.tint.shades.light, CircleShape), Alignment.Center) {
+            Icon(R.drawable.ic_habits, StashSize.toolbarIcon, habit.tint.shades.ink)
         }
         Column {
-            BasicText(habit.name, style = StashType.button.copy(color = colors.ink))
-            BasicText(if (habit.isArchived) "Archived" else habit.frequency.label, style = StashType.small.copy(color = colors.secondary))
+            BasicText(habit.name, style = StashType.resultTitle.copy(color = colors.ink))
+            BasicText(if (habit.isArchived) "Archived" else habit.frequency.label, style = StashType.supporting.copy(color = colors.secondary))
         }
     }
 }

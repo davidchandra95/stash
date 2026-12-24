@@ -6,15 +6,32 @@ struct MainWindow: View {
   let app: AppModel
   @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
+  private enum Page: Equatable {
+    case area(Area), project(String), shelf, note(String), pdf(String)
+  }
+
+  private var page: Page {
+    if let reader = app.pdfs.reader { return .pdf(reader.item.id) }
+    if let note = app.noteID { return .note(note) }
+    if let project = app.projectID { return .project(project) }
+    if app.pdfs.showingLibrary { return .shelf }
+    return .area(app.area)
+  }
+
   var body: some View {
     VStack(spacing: 0) {
       // Pages scroll under the title bar area, so the bar has to be above them to get its clicks.
-      if app.isFocusMode, app.note != nil { FocusBar(app: app).zIndex(1) }
-      else if app.pdfs.reader == nil, let note = app.note, let entry = app.library.note(note.id) {
+      if let reader = app.pdfs.reader { PDFBar(app: app, reader: reader).zIndex(1) }
+      else if app.isFocusMode, app.note != nil { FocusBar(app: app).zIndex(1) }
+      else if let note = app.note, let entry = app.library.note(note.id) {
         NoteBar(app: app, note: entry).zIndex(1)
+      } else { TopBar(app: app).zIndex(1) }
+      // Keep one strip alive when moving between notes and PDFs.
+      if app.pdfs.reader != nil || app.note != nil {
+        if !app.isFocusMode, app.tabs.count + app.pdfs.tabs.count > 1 { TabRow(app: app) }
+        if !app.isFocusMode || app.pdfs.reader != nil { Divider().overlay(Color.line) }
       }
-      else if app.pdfs.reader == nil { TopBar(app: app).zIndex(1) }
-      Group {
+      ZStack {
         if let reader = app.pdfs.reader {
           PDFWorkspace(app: app, reader: reader).id(ObjectIdentifier(reader))
         } else if let note = app.note {
@@ -37,6 +54,7 @@ struct MainWindow: View {
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .pageReveal(on: page)
       .clipped()
     }
     .overlay(alignment: .bottom) {
@@ -45,7 +63,7 @@ struct MainWindow: View {
     .overlayPreferenceValue(CreationAnchors.self) { anchors in
       if let overlay = app.overlay {
         GeometryReader { window in
-          let creating = overlay == .project || overlay == .habit || overlay == .filter
+          let creating = overlay == .project || overlay == .editProject || overlay == .habit || overlay == .filter
           let source = anchors[app.creationOrigin].map { window[$0] }
           ZStack(alignment: .top) {
             if creating {
@@ -57,18 +75,16 @@ struct MainWindow: View {
             Group {
               switch overlay {
               case .quickAdd: QuickAdd(app: app).padding(.top, window.size.height * 0.18)
-              case .project, .habit, .filter:
+              case .project, .editProject, .habit, .filter:
                 CreationPlacement(source: source) {
-                  if overlay == .project, let project = app.editedProject {
-                    NewProjectForm(app: app, project: project)
+                  if (overlay == .project || overlay == .editProject), let project = app.editedProject {
+                    ProjectForm(app: app, project: project, editing: overlay == .editProject)
                   } else if overlay == .habit, let habit = app.editedHabit {
                     HabitForm(app: app, habit: habit)
                   } else if overlay == .filter, let filter = app.editedFilter {
                     FilterForm(app: app, filter: filter)
                   }
                 }
-              case .editProject:
-                if let project = app.editedProject { ProjectForm(app: app, project: project).padding(.top, window.size.height * 0.14) }
               case .settings: SettingsPanel(app: app).frame(maxHeight: min(640, window.size.height * 0.86)).padding(.top, window.size.height * 0.07)
               case .search, .bodySearch: SearchPanel(app: app).padding(.top, window.size.height * 0.12)
               }
@@ -86,6 +102,7 @@ struct MainWindow: View {
     .messageMotion(app, isOff: !app.preferences.hasMotion || reducesMotion)
     .environment(\.showsCounts, app.preferences.showsCounts)
     .environment(\.calendarFirstWeekday, app.calendar.options.firstWeekday)
+    .font(.interface(size: NSFont.systemFontSize))
     .environment(app.reminders)
     .foregroundStyle(Color.ink)
     .background(Color.paper)
@@ -207,24 +224,25 @@ private struct TopBar: View {
             Hoverable { isHovered in
               HStack(spacing: 7) {
                 Icon(area.symbol)
-                if showsLabels || isOn { Text(area.title).font(.system(size: 15, weight: .semibold)).fixedSize() }
+                if showsLabels || isOn { Text(area.title).font(.interface(size: 15, weight: .semibold)).fixedSize() }
               }
-              .foregroundStyle(isOn ? Color.paper : isHovered ? .ink : .secondaryInk)
+              .foregroundStyle(isHovered ? Color.ink : .secondaryInk)
               .padding(.horizontal, 13)
               .frame(height: 36)
-              .background(isOn ? Color.ink : isHovered ? .fill : .clear, in: .capsule)
+              .tabTarget(isOn, fill: isHovered ? .fill : .clear)
               .contentShape(.capsule)
             }
           }
-          .buttonStyle(.plain)
+          .buttonStyle(.stashPlain)
           .focusable(false)
           .help(area.title)
           .accessibilityLabel(area.title)
           .accessibilityAddTraits(isOn ? .isSelected : [])
         }
       }
+      .slidingCapsule(selection: app.area)
       .fixedSize()
-      HStack(spacing: 6) {
+      HStack(spacing: Spacing.toolbar) {
         IconButton(title: app.commandHelp("Search", .quickOpen), symbol: "search") { app.present(.search) }
         BellButton(app: app)
         if let storage = app.storage { SyncButton(app: app, storage: storage) }
@@ -241,13 +259,13 @@ private struct TopBar: View {
         } label: {
           HStack(spacing: 7) {
             Icon("plus")
-            Text("New").font(.system(size: 15, weight: .semibold))
+            Text("New").font(.interface(size: 15, weight: .semibold))
           }
           .foregroundStyle(Color.paper)
-          .padding(.horizontal, 13)
+          .padding(.horizontal, Spacing.buttonInset)
           .frame(height: 36)
-          .background(Color.ink, in: .rect(cornerRadius: 10))
-          .contentShape(.rect(cornerRadius: 10))
+          .background(Color.ink, in: .rect(cornerRadius: CornerRadius.button))
+          .contentShape(.rect(cornerRadius: CornerRadius.button))
           .accessibilityElement(children: .ignore)
         }
         .fixedSize()
@@ -269,7 +287,7 @@ private struct ProblemView: View {
     HStack(spacing: 14) {
       Icon("triangle-alert").foregroundStyle(Color(hex: 0xf5ae00)).accessibilityHidden(true)
       Text("Not saved. \(problem)").lineLimit(3)
-      Button("Try Again", action: retry).buttonStyle(.plain).fontWeight(.bold).focusable(false).fixedSize()
+      Button("Try Again", action: retry).buttonStyle(.stashPlain).fontWeight(.bold).focusable(false).fixedSize()
     }
     .pill()
   }
@@ -287,11 +305,12 @@ struct Messages: View {
           Icon("triangle-alert")
           VStack(alignment: .leading, spacing: 3) {
             Text("“\(title)”  \(storage.conflictReason ?? "")").lineLimit(2)
-            Text("Keep Both saves a separate copy in Stash and reloads the file.").font(.caption)
+            Text("Keep Both saves a separate copy in Stash and reloads the file.")
+              .font(InterfaceType.supporting).fixedSize(horizontal: false, vertical: true)
           }
           Button("Keep Both") {
             app.folderTask { try await $0.keepBoth() }
-          }.buttonStyle(.plain).fontWeight(.bold).disabled(storage.workingOnFolder).fixedSize()
+          }.buttonStyle(.stashPlain).fontWeight(.bold).disabled(storage.workingOnFolder).fixedSize()
         }.pill()
       } else if let storage = app.storage, let problem = storage.problem {
         ProblemView(problem: problem) { Task { await storage.retry() } }.transition(.opacity)
@@ -304,6 +323,7 @@ extension View {
     animation(.easeOut(duration: 0.15), value: app.toast?.id)
       .animation(.easeOut(duration: 0.15), value: app.storage?.problem)
       .transaction { if isOff { $0.animation = nil } }
+      .environment(\.navigationMotion, !isOff)
   }
 }
 
@@ -315,13 +335,13 @@ private struct ToastView: View {
     HStack(spacing: 14) {
       Text(toast.message).lineLimit(2)
       if let view = toast.viewCapture {
-        Button("View in note") { dismiss(); view() }.buttonStyle(.plain).fontWeight(.bold).focusable(false)
+        Button("View in note") { dismiss(); view() }.buttonStyle(.stashPlain).fontWeight(.bold).focusable(false)
       }
       if toast.undo != nil {
-        Button(toast.action, action: undo).buttonStyle(.plain).fontWeight(.bold).focusable(false)
+        Button(toast.action, action: undo).buttonStyle(.stashPlain).fontWeight(.bold).focusable(false)
       }
       if toast.viewCapture != nil {
-        Button(action: dismiss) { Icon("x", size: 14) }.buttonStyle(.plain).accessibilityLabel("Dismiss")
+        Button(action: dismiss) { Icon("x", size: 14) }.buttonStyle(.stashPlain).accessibilityLabel("Dismiss")
       }
     }
     .pill()
@@ -329,11 +349,11 @@ private struct ToastView: View {
 }
 extension View {
   fileprivate func pill() -> some View {
-    font(.system(size: 14, weight: .medium))
+    font(.interface(size: 14, weight: .medium))
       .foregroundStyle(.white)
       .padding(.horizontal, 18).padding(.vertical, 8)
       .frame(minHeight: 42)
-      .background(Color(nsColor: .adaptive(0x0c0c0d, 0x2d2d31)), in: .rect(cornerRadius: 21))
+      .background(Color.dock, in: .rect(cornerRadius: 21))
       .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
       .frame(maxWidth: 520)
   }

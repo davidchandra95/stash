@@ -30,27 +30,28 @@ struct TaskRow: View {
     let isMoving = drag?.task?.id == task.id
     let isActive = isHovered && drag?.task == nil || choice != nil
     return HStack(spacing: 4) {
-      Button { app.toggle(task) } label: { Checkbox(isDone: task.isDone, isCancelled: task.isCancelled, priority: task.priority) }
-        .buttonStyle(.plain)
+      Button { app.toggle(task) } label: { TaskCheck(task: task) }
+        .buttonStyle(.stashPlain)
         .focusable(false)
         .accessibilityLabel(task.isDone ? "Mark “\(task.title)” not done" : "Mark “\(task.title)” done")
       Button { app.selectTask(task.id) } label: {
-        Text(task.title).font(.system(size: 15, weight: .medium)).strikethrough(!task.isOpen).lineLimit(1)
+        Text(task.title).font(InterfaceType.listTitle).strikethrough(!task.isOpen).lineLimit(1)
           .foregroundStyle(task.isOpen ? Color.ink : .secondaryInk)
           .frame(minWidth: 60, maxWidth: .infinity, minHeight: app.preferences.isCompact ? 38 : 48, alignment: .leading)
           .contentShape(.rect)
       }
-      .buttonStyle(.plain)
+      .buttonStyle(.stashPlain)
       .help(task.title)
-      .accessibilityLabel(task.title + (task.isCancelled ? ", \(task.stage.label)" : task.priority == .none ? "" : ", \(task.priority.label) priority"))
+      .accessibilityLabel(task.title)
       if isActive { buttons }
       properties.layoutPriority(1)
     }
     .padding(.trailing, 8)
     .opacity(isMoving ? 0 : 1)
-    .background(isMoving || app.selectedTaskID == task.id ? Color.fill : .clear, in: .rect(cornerRadius: 10))
+    .background(isMoving || app.selectedTaskID == task.id ? Color.fill : .clear, in: .rect(cornerRadius: CornerRadius.listRow))
     .contentShape(.rect)
     .onTapGesture { app.selectTask(task.id) }
+    .actionPointer()
     .contextMenu {
       TaskItems(app: app, task: task)
       if let drag, !drag.sections.contains(where: { $0.order == .fixed && $0.tasks.contains { $0.id == task.id } }) {
@@ -106,10 +107,10 @@ struct TaskRow: View {
   private var buttons: some View {
     HStack(spacing: 0) {
       Button { app.editTask(task.id) } label: { RowSymbol("pencil") }
-        .buttonStyle(.plain).help("Edit task (⌘E)").accessibilityLabel("Edit task")
+        .buttonStyle(.stashPlain).help("Edit task (⌘E)").accessibilityLabel("Edit task")
       if !isCompact {
         Button { choice = .dateButton } label: { RowSymbol("calendar-days") }
-          .buttonStyle(.plain).help("Set date").accessibilityLabel("Set date")
+          .buttonStyle(.stashPlain).help("Set date").accessibilityLabel("Set date")
           .popover(isPresented: isChoosing(.dateButton), arrowEdge: .bottom) { schedule }
         Dropdown { MenuChoice.priorities(task.priority) { app.setPriority($0, of: task.id) } } label: { RowSymbol("flag") }
           .fixedSize().help("Set priority").accessibilityLabel("Set priority")
@@ -120,7 +121,7 @@ struct TaskRow: View {
   @ViewBuilder private var properties: some View {
     HStack(spacing: 0) {
       if task.isCancelled, !showsProject {
-        Text(task.stage.label).foregroundStyle(Color.secondaryInk).fixedSize().padding(.horizontal, 6)
+        TaskStageBadge(stage: task.stage).padding(.horizontal, 6)
       }
       if !isCompact, !task.steps.isEmpty {
         Text("\(task.steps.count(where: \.isDone))/\(task.steps.count)").foregroundStyle(Color.secondaryInk).padding(.horizontal, 6)
@@ -136,7 +137,7 @@ struct TaskRow: View {
             .foregroundStyle(task.isOpen && (app.calendar.clock.due(of: task) ?? app.calendar.today) < app.calendar.today ? Color.late : .secondaryInk)
           }
         }
-        .buttonStyle(.plain).help(dateLabel)
+        .buttonStyle(.stashPlain).help(dateLabel)
         .accessibilityLabel("Date, \(dateLabel)")
         .popover(isPresented: isChoosing(.date), arrowEdge: .bottom) { schedule }
       }
@@ -147,7 +148,7 @@ struct TaskRow: View {
             .frame(maxWidth: 132)
             .fixedSize(horizontal: true, vertical: false)
         }
-        .buttonStyle(.plain).help(tags).accessibilityLabel("Tags, \(task.tags.joined(separator: ", "))")
+        .buttonStyle(.stashPlain).help(tags).accessibilityLabel("Tags, \(task.tags.joined(separator: ", "))")
         .popover(isPresented: isChoosing(.tags), arrowEdge: .bottom) {
           TagPicker(library: app.library, tags: task.tags) { app.setTag($0, $1, of: task.id) }
         }
@@ -161,7 +162,7 @@ struct TaskRow: View {
         .fixedSize().padding(.leading, 6).help(project.name).accessibilityLabel("Project, \(project.name)")
       }
     }
-    .font(.system(size: 14))
+    .font(.interface(size: 14))
     .monospacedDigit()
     .focusable(false)
   }
@@ -185,7 +186,7 @@ private struct RowSymbol: View {
   init(_ name: String) { self.name = name }
   var body: some View {
     Hoverable { isHovered in
-      Icon(name, size: 17)
+      Icon(name, size: IconSize.compact)
         .foregroundStyle(isHovered ? Color.ink : .secondaryInk)
         .frame(width: 30, height: 30)
         .background(isHovered ? Color.strongFill : .clear, in: .rect(cornerRadius: 8))
@@ -207,15 +208,16 @@ private struct Property<Content: View>: View {
 
 /// Changes a task in its place in the list.
 private struct TaskEditor: View {
+  @State private var focus: FieldFocus = .none
   let app: AppModel
   let composer: Composer
 
   var body: some View {
     ComposerBox(
       composer: composer, library: app.library, placeholder: "Task name", action: ("Save", "check"),
-      submit: { if !composer.draft.isEmpty { app.finishEdit() } }, cancel: cancel
+      submit: { if !composer.draft.isEmpty { app.finishEdit() } }, cancel: cancel, onFocus: { focus = $0 }
     )
-    .background { ComposerFrame() }
+    .background { ComposerFrame(focus: focus) }
     .onExitCommand(perform: cancel)
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Edit task")

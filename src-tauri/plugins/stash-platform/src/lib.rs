@@ -19,7 +19,7 @@ impl<R: Runtime> Platform<R> {
                 "saveToken",
                 serde_json::json!({"device":device,"token":token}),
             )
-            .map_err(|_| "Could not securely save the device token. Try connecting again.".into())
+            .map_err(|_| "Could not securely save the sync API key. Try connecting again.".into())
     }
     pub fn load_token(&self, device: &str) -> Result<String, String> {
         #[derive(serde::Deserialize)]
@@ -30,7 +30,7 @@ impl<R: Runtime> Platform<R> {
             .run_mobile_plugin::<Token>("loadToken", serde_json::json!({"device":device}))
             .map(|v| v.token)
             .map_err(|_| {
-                "Could not read the saved device token. Open Sync settings to reconnect.".into()
+                "Could not read the saved sync API key. Open Sync settings to reconnect.".into()
             })
     }
     pub fn appearance(&self, dark: bool, background: &str) -> Result<(), String> {

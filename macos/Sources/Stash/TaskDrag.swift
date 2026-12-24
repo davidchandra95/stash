@@ -113,6 +113,7 @@ final class TaskDrag {
         guard let row = frames[held.task.id] else { return }
         grab = CGPoint(x: held.start.x - list.minX, y: held.start.y - list.minY - row.minY)
       }
+      NSCursor.closedHand.push()
       task = held.task
       escape = EscapeKey { [weak self] in self?.cancel() }
       scrolling = Task { [weak self] in
@@ -244,7 +245,10 @@ final class TaskDrag {
     if let mouse { NSEvent.removeMonitor(mouse) }
     scrolling?.cancel()
     (mouse, scrolling, escape, held) = (nil, nil, nil, nil)
-    if task != nil { (task, target, boardDrop) = (nil, nil, nil) }
+    if task != nil {
+      NSCursor.pop()
+      (task, target, boardDrop) = (nil, nil, nil)
+    }
   }
 }
 
@@ -342,8 +346,8 @@ private struct FloatingTask: View {
   var body: some View {
     if let task = drag.task, !drag.overCalendar {
       HStack(spacing: 4) {
-        Checkbox(isDone: task.isDone, isCancelled: task.isCancelled, priority: task.priority)
-        Text(task.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+        TaskCheck(task: task)
+        Text(task.title).font(.interface(size: 15, weight: .medium)).lineLimit(1)
         Spacer(minLength: 8)
       }
       // Short enough to leave the line in sight.
@@ -388,7 +392,7 @@ private struct UnscheduleTarget: View {
     if drag.canUnschedule {
       let active = drag.overUnschedule
       Label("Drop here to unschedule", icon: "calendar-days")
-        .font(.system(size: 14, weight: .semibold))
+        .font(.interface(size: 14, weight: .semibold))
         .foregroundStyle(active ? Color.accent : .secondaryInk)
         .frame(maxWidth: .infinity, minHeight: 44)
         .background(Color.raised, in: .rect(cornerRadius: 10))

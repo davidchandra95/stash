@@ -12,8 +12,13 @@ enum class Priority(val label: String) {
     val word: String get() = "p${4 - ordinal}"
 }
 
-/** The columns of a project's board. */
-enum class TaskStage(val label: String) { TO_DO("To do"), DOING("Doing"), DONE("Done") }
+/** The board groups both ways of closing a task in Done. */
+enum class TaskStage(val key: String, val label: String) {
+    TO_DO("todo", "To do"), DOING("doing", "Doing"), DONE("done", "Done"), CANCELLED("cancelled", "Won't do");
+
+    val column: TaskStage get() = if (this == CANCELLED) DONE else this
+    companion object { val columns = listOf(TO_DO, DOING, DONE) }
+}
 
 data class TaskItem(
     val id: String = newId(),
@@ -36,8 +41,12 @@ data class TaskItem(
     val reminders: List<Int>? = null,
     /** Only for direct assignments. Both IDs are null for Inbox. */
     val notebookId: String? = null,
+    val isCancelled: Boolean = false,
 ) {
-    init { require(projectId == null || notebookId == null) }
+    init {
+        require(projectId == null || notebookId == null)
+        require(!isCancelled || (completed == null && !isStarted))
+    }
 
     data class Step(val id: String = newId(), val title: String, val isDone: Boolean = false)
 
@@ -47,12 +56,18 @@ data class TaskItem(
     val repeats: TaskRepeat? get() = schedule.repeats
 
     val isDone: Boolean get() = completed != null
-    val stage: TaskStage get() = if (isDone) TaskStage.DONE else if (isStarted) TaskStage.DOING else TaskStage.TO_DO
+    val isOpen: Boolean get() = !isDone && !isCancelled
+    val stage: TaskStage get() = when {
+        isCancelled -> TaskStage.CANCELLED
+        isDone -> TaskStage.DONE
+        isStarted -> TaskStage.DOING
+        else -> TaskStage.TO_DO
+    }
     fun at(stage: TaskStage, now: Instant): TaskItem =
-        if (stage == TaskStage.DONE) copy(completed = completed ?: now)
-        else copy(completed = null, isStarted = stage == TaskStage.DOING)
+        if (stage == TaskStage.DONE) copy(completed = completed ?: now, isCancelled = false)
+        else copy(completed = null, isStarted = stage == TaskStage.DOING, isCancelled = stage == TaskStage.CANCELLED)
 
-    fun isOverdue(today: LocalDate): Boolean = !isDone && due != null && schedule.day!! < today
+    fun isOverdue(today: LocalDate): Boolean = isOpen && due != null && schedule.day!! < today
     /** "Today, 9:30 to 10:00", "Fri 25 Dec" or "No date". */
     fun whenLabel(today: LocalDate): String = schedule.label(today) ?: "No date"
 }

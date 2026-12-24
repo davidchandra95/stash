@@ -65,15 +65,15 @@ internal fun TaskPage(app: AppState, state: LibraryState, id: String) {
                 Row(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { show(TaskMenu.MOVE) }
                     .padding(vertical = 5.dp).background(colors.fill, RoundedCornerShape(22.dp))
                     .padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-                    Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+                    Arrangement.spacedBy(StashSize.pillGap), Alignment.CenterVertically) {
                     when {
-                        project != null -> Thumb(notebook?.tint ?: project.tint, project.id + "x", 25.dp)
-                        notebook != null -> Thumb(notebook.tint, notebook.id, 25.dp)
+                        project != null -> Thumb(notebook?.tint ?: project.tint, project.id + "x", StashSize.menuThumb)
+                        notebook != null -> Thumb(notebook.tint, notebook.id, StashSize.menuThumb)
                         else -> Icon(R.drawable.ic_inbox, 22.dp)
                     }
                     BasicText(state.taskDestination(task), Modifier.weight(1f, fill = false).widthIn(max = 168.dp),
                         StashType.pill.copy(color = colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(R.drawable.ic_chevron_down, 17.dp)
+                    Icon(R.drawable.ic_chevron_down, StashSize.disclosure)
                 }
                 popup(TaskMenu.MOVE)
             }
@@ -83,11 +83,11 @@ internal fun TaskPage(app: AppState, state: LibraryState, id: String) {
             }
         }
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 72.dp)) {
+            .padding(start = StashSize.pageInset, end = StashSize.pageInset, top = 4.dp, bottom = 72.dp)) {
             Row(Modifier.fillMaxWidth()) {
-                val check = @Composable { TaskCheck(task.title, task.isDone, task.priority, large = true) { app.toggleTask(task, today) } }
+                val check = @Composable { TaskCheck(task, large = true) { app.toggleTask(task, today) } }
                 if (left) check()
-                TaskText(task.title, "Task title", Modifier.weight(1f), task.isDone,
+                TaskText(task.title, "Task title", Modifier.weight(1f), !task.isOpen,
                     StashType.title.copy(fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight(720), letterSpacing = (-.02).em)) { title -> edit { it.copy(title = title) } }
                 if (!left) check()
             }
@@ -97,7 +97,9 @@ internal fun TaskPage(app: AppState, state: LibraryState, id: String) {
             TaskProperty(R.drawable.ic_calendar_days, "Date", task.schedule.label(today).orEmpty(),
                 tint = if (task.isOverdue(today)) colors.danger else colors.ink) { date(WhenPage.DATE) }
             TaskProperty(R.drawable.ic_repeat, "Repeat", if (task.repeats == null) "" else task.repeats.display) { date(WhenPage.REPEAT) }
-            TaskProperty(R.drawable.ic_bell, "Reminder", task.reminders.reminderLabel) { date(WhenPage.REMINDER) }
+            val paused = task.isCancelled && task.due != null &&
+                (task.reminders?.isNotEmpty() ?: (task.time == null || app.reminders.timed != null))
+            TaskProperty(R.drawable.ic_bell, "Reminder", if (paused) "Paused" else task.reminders.reminderLabel) { date(WhenPage.REMINDER) }
             SnoozeRow(app, task.id, habit = false)
             Box {
                 TaskProperty(R.drawable.ic_flag, "Priority", task.priority.label.takeUnless { task.priority == Priority.NONE }.orEmpty(),
@@ -105,7 +107,7 @@ internal fun TaskPage(app: AppState, state: LibraryState, id: String) {
                 popup(TaskMenu.PRIORITY)
             }
             Box {
-                TaskProperty(R.drawable.ic_circle_play, "Status", task.stage.label) { show(TaskMenu.STATUS) }
+                TaskProperty(R.drawable.ic_list_checks, "Status", "", stage = task.stage) { show(TaskMenu.STATUS) }
                 popup(TaskMenu.STATUS)
             }
             TaskProperty(R.drawable.ic_hash, "Tags", "", tags = task.tags) { show(TaskMenu.TAGS) }
@@ -119,14 +121,32 @@ internal fun TaskPage(app: AppState, state: LibraryState, id: String) {
 }
 
 @Composable
-internal fun TaskCheck(title: String, done: Boolean, priority: Priority = Priority.NONE, large: Boolean = false, toggle: () -> Unit) {
+internal fun TaskCheck(task: TaskItem, large: Boolean = false, toggle: () -> Unit) {
     val colors = LocalStashColors.current
-    val tint = if (done && priority == Priority.NONE) colors.ink else priority.color(colors)
     val touches = remember { MutableInteractionSource() }
-    Box(Modifier.size(48.dp).pressScale(touches, .86f).clip(CircleShape).semantics { contentDescription = title }
+    Box(Modifier.size(StashSize.control).pressScale(touches, .86f).clip(CircleShape)
+        .semantics { contentDescription = task.title; stateDescription = task.stage.label }
+        .toggleable(task.isDone, role = Role.Checkbox, interactionSource = touches) { toggle() }, Alignment.Center) {
+        Box {
+            TaskStageMark(task.stage, if (large) 26.dp else 22.dp, Modifier.clearAndSetSemantics {})
+            if (task.isOpen && task.priority != Priority.NONE) {
+                Icon(R.drawable.ic_flag_filled, 11.dp, task.priority.color(colors),
+                    Modifier.align(Alignment.BottomEnd).offset(x = 5.dp, y = 3.dp)
+                        .semantics { contentDescription = "${task.priority.label} priority" })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubtaskCheck(title: String, done: Boolean, toggle: () -> Unit) {
+    val colors = LocalStashColors.current
+    val tint = if (done) colors.ink else Priority.NONE.color(colors)
+    val touches = remember { MutableInteractionSource() }
+    Box(Modifier.size(StashSize.control).pressScale(touches, .86f).clip(CircleShape).semantics { contentDescription = title }
         .toggleable(done, role = Role.Checkbox, interactionSource = touches) { toggle() }, Alignment.Center) {
-        val fill = if (done) tint else if (priority == Priority.NONE) Color.Transparent else tint.copy(alpha = .14f)
-        Box(Modifier.size(if (large) 28.dp else 24.dp).background(fill, CircleShape).border(2.dp, tint, CircleShape), Alignment.Center) {
+        val fill = if (done) tint else Color.Transparent
+        Box(Modifier.size(24.dp).background(fill, CircleShape).border(2.dp, tint, CircleShape), Alignment.Center) {
             if (done) Icon(R.drawable.ic_check, 16.dp, colors.background)
         }
     }
@@ -168,7 +188,7 @@ private fun TaskText(
 @Composable
 internal fun TaskProperty(
     icon: Int, name: String, value: String, arrow: Boolean = false, tint: Color = LocalStashColors.current.ink,
-    flag: Boolean = false, tags: List<String> = emptyList(), badge: Notebook? = null, click: () -> Unit,
+    flag: Boolean = false, tags: List<String> = emptyList(), badge: Notebook? = null, stage: TaskStage? = null, click: () -> Unit,
 ) {
     val colors = LocalStashColors.current
     if (arrow) Line()
@@ -178,29 +198,29 @@ internal fun TaskProperty(
         val labelWidth = if (arrow) 120.dp else 150.dp
         val stack = maxWidth / scale < 302.dp
         val label = @Composable {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(StashSize.rowGap), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(24.dp)) { Icon(icon, 20.dp, if (arrow) colors.ink else colors.secondary) }
-                BasicText(name, style = if (arrow) StashType.button.copy(color = colors.ink) else StashType.body.copy(color = colors.secondary))
+                BasicText(name, style = if (arrow) StashType.button.copy(color = colors.ink) else StashType.propertyLabel.copy(color = colors.secondary))
             }
         }
         val content = @Composable {
-            if (tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (stage != null) TaskStageBadge(stage)
+            else if (tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 for (tag in tags) TagBadge(tag, colors.ink)
             } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (flag) Icon(R.drawable.ic_flag_filled, 17.dp, tint)
+                if (flag) Icon(R.drawable.ic_flag_filled, StashSize.pillIcon, tint)
                 if (badge != null) NotebookBadge(badge, Modifier.weight(1f, fill = false))
                 else {
                     val empty = value.isEmpty() || value == "None"
                     BasicText(value.ifEmpty { "None" }, Modifier.weight(1f, fill = false),
-                        if (empty) StashType.body.copy(color = colors.secondary)
-                        else StashType.medium.copy(color = if (arrow) colors.secondary else tint))
+                        propertyStyle(empty, if (arrow) colors.secondary else tint))
                 }
-                if (arrow) Icon(R.drawable.ic_chevron_right, 18.dp, colors.secondary)
+                if (arrow) Icon(R.drawable.ic_chevron_right, StashSize.disclosure, colors.secondary)
             }
         }
         if (stack) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             label()
-            Box(Modifier.padding(start = 36.dp)) { content() }
+            Box(Modifier.padding(start = 24.dp + StashSize.rowGap)) { content() }
         } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(labelWidth * scale)) { label() }
             Box(Modifier.weight(1f), contentAlignment = if (arrow) Alignment.CenterEnd else Alignment.CenterStart) { content() }
@@ -211,7 +231,7 @@ internal fun TaskProperty(
 @Composable
 private fun TaskHeading(title: String) {
     BasicText(title, Modifier.padding(top = 20.dp, bottom = 6.dp).semantics { heading() },
-        StashType.section.copy(color = LocalStashColors.current.ink))
+        StashType.panelHeading.copy(color = LocalStashColors.current.ink))
 }
 
 @Composable
@@ -222,7 +242,7 @@ private fun Subtasks(app: AppState, task: TaskItem, left: Boolean) {
         var editing by remember { mutableStateOf(false) }
         fun modify(edit: (TaskItem.Step) -> TaskItem.Step) = update { list -> list.map { if (it.id == step.id) edit(it) else it } }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            val check = @Composable { TaskCheck(step.title, step.isDone) { modify { it.copy(isDone = !it.isDone) } } }
+            val check = @Composable { SubtaskCheck(step.title, step.isDone) { modify { it.copy(isDone = !it.isDone) } } }
             if (left) check()
             TaskText(step.title, "Subtask", Modifier.weight(1f), step.isDone, StashType.medium,
                 focusChanged = { editing = it }) { text -> modify { it.copy(title = text) } }

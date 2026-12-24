@@ -91,7 +91,7 @@ fun SearchPage(app: AppState, state: LibraryState) {
     LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
     Column(Modifier.fillMaxSize()) {
         Bar(null, onBack = { app.goBack() }) {
-            Field(query, "Search everything", Modifier.weight(1f).focusRequester(focus), ImeAction.Search, { focused.clearFocus() }) { query = it }
+            Field(query, "Search everything", Modifier.weight(1f).focusRequester(focus), ImeAction.Search, { focused.clearFocus() }, style = StashType.searchField) { query = it }
             if (query.isNotEmpty()) IconButton(R.drawable.ic_x, "Clear") { query = "" }
         }
         Line()
@@ -101,9 +101,9 @@ fun SearchPage(app: AppState, state: LibraryState) {
         var dateId by rememberSaveable { mutableStateOf<String?>(null) }
         dateId?.let { state.task(it) }?.let { TaskDateSheet(app, it, WhenPage.DATE) { dateId = null } }
         if (found.isEmpty && pdfs.books.isEmpty() && !pdfs.looking && query.isNotBlank()) {
-            BasicText("Nothing found.", Modifier.padding(18.dp), StashType.body.copy(color = LocalStashColors.current.secondary))
+            BasicText("Nothing found.", Modifier.padding(18.dp), StashType.message.copy(color = LocalStashColors.current.secondary))
         }
-        LazyColumn(contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 72.dp)) {
+        LazyColumn(contentPadding = PaddingValues(start = StashSize.pageInset, end = StashSize.pageInset, bottom = 72.dp)) {
             if (found.notes.isNotEmpty()) item { Heading(if (query.isBlank()) "Recent notes" else "Notes") }
             items(found.notes, { "note:${it.id}" }) { NoteRow(app, state, it) }
             if (found.tasks.isNotEmpty()) item { Heading("Tasks") }
@@ -124,9 +124,9 @@ fun SearchPage(app: AppState, state: LibraryState) {
 
 @Composable
 internal fun ProjectResult(app: AppState, project: Project) {
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { app.projectId = project.id }.heightIn(min = 56.dp),
-        Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Thumb(project.tint, project.id, 40.dp)
-        BasicText(project.name, style = StashType.button.copy(color = LocalStashColors.current.ink))
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { app.projectId = project.id }.heightIn(min = StashSize.resultRow),
+        Arrangement.spacedBy(StashSize.rowGap), Alignment.CenterVertically) {
+        Thumb(project.tint, project.id, StashSize.resultThumb)
+        BasicText(project.name, style = StashType.resultTitle.copy(color = LocalStashColors.current.ink))
     }
 }

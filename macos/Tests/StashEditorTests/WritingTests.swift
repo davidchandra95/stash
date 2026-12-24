@@ -28,6 +28,45 @@ struct WritingTests {
     }
   }
 
+  // AppKit only sends the click to a visible window.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_VISIBLE_SPEED"] != nil))
+  func toolbarFadesAndRemainsClickableWhileTyping() async throws {
+    let screen = NSHostingView(rootView: NoteScreen(app: app, note: note))
+    screen.sizingOptions = []
+    window.contentView = screen
+    try await Task.sleep(for: .milliseconds(120))
+    window.orderFrontRegardless()
+    defer { window.orderOut(nil) }
+    window.makeKey()
+    let original = note.doc
+    type("Train")
+    try await Task.sleep(for: .milliseconds(400))
+
+    // Find the faded view under the middle of the dock.
+    let center = NSPoint(x: screen.bounds.midX, y: WritingDock.bottom + WritingDock.padding + WritingDock.buttonHeight / 2)
+    var hit = window.contentView?.superview?.hitTest(center)
+    while let view = hit, view.alphaValue == 1 { hit = view.superview }
+    let dock = try #require(hit)
+    #expect(abs(dock.alphaValue - 0.14) < 0.01)
+    #expect(window.firstResponder === note.view)
+    app.preferences.alwaysShowsToolbar = true
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(dock.alphaValue == 1)
+
+    // Undo sits one button to the left of Redo in both widths.
+    let undo = dock.convert(NSPoint(x: dock.bounds.maxX - WritingDock.padding - 62, y: dock.bounds.midY), to: nil)
+    for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+      let event = try #require(NSEvent.mouseEvent(with: kind, location: undo, modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+      NSApp.sendEvent(event)
+      try await Task.sleep(for: .milliseconds(50))
+    }
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(note.doc == original)
+    #expect(window.firstResponder === note.view)
+  }
+
   @Test func typingKeepsCursorAboveDock() async throws {
     window.setContentSize(NSSize(width: 420, height: 360))
     for _ in 0..<20 {
@@ -162,10 +201,12 @@ struct WritingTests {
     #expect(try await app.notesMentioning(task).contains(source.id))
     let item = try #require(open.view.textStorage?.attribute(.attachment, at: 0, effectiveRange: nil) as? InlineAttachment)
     #expect(item.task?.done == false)
+    #expect(item.task?.mark === TaskStage.toDo.mark)
     open.view.toggleTask?(id)
     app.library.updateTask(id) { $0.title = "Buy two tickets" }
     try await Task.sleep(for: .milliseconds(90))
     #expect(item.task?.done == true && item.title == "Buy two tickets")
+    #expect(item.task?.mark === TaskStage.done.mark)
     let reloaded = try Node(json: open.doc.json)
     #expect(reloaded.mentionedTasks == [id])
     #expect(reloaded.child(0).child(0).attrs["fallbackTitle"]?.string == "Buy tickets")

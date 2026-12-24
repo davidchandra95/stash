@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - Paper pinwheel</title>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <defs>
+    <path id="blade" fill="#000000" d="M100 128C75 112 71 83 87 67C103 51 117 36 134 36V112L128 106L106 128Z"/>
+    <path id="fold" d="M87 67C103 51 117 36 134 36V47Q134 65 116 65H99Q90 65 87 67Z"/>
+  </defs>
+  <use xlink:href="#blade"/>
+  <use xlink:href="#blade" transform="rotate(90 128 128)"/>
+  <use xlink:href="#blade" transform="rotate(180 128 128)"/>
+  <use xlink:href="#blade" transform="rotate(270 128 128)"/>
+  <use xlink:href="#fold" fill="#f4623a"/>
+  <use xlink:href="#fold" fill="#7fbb3c" transform="rotate(90 128 128)"/>
+  <use xlink:href="#fold" fill="#4f86f7" transform="rotate(180 128 128)"/>
+</svg>

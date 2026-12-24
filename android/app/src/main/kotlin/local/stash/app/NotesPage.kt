@@ -46,8 +46,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.semantics.Role
@@ -88,10 +86,11 @@ fun NotesPage(app: AppState, state: LibraryState) {
             PdfList(app) { Notebooks(app, state, books, children) { edited = it } }
         } else BoxWithConstraints(Modifier.weight(1f)) {
             val pageWidth = maxWidth
+            val reveal = Modifier.tabReveal(app.place to app.hasCovers)
             val minCard = if (LocalDensity.current.fontScale > 1.35f) 220.dp else 156.dp
             LazyVerticalGrid(
                 if (app.hasCovers) GridCells.Adaptive(minCard) else GridCells.Fixed(1), Modifier.fillMaxSize(),
-                state = rememberTabGrid(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 96.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                state = rememberTabGrid(), contentPadding = PaddingValues(start = StashSize.pageInset, end = StashSize.pageInset, bottom = 96.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(if (app.hasCovers) 18.dp else 0.dp),
             ) {
                 item(key = "top", span = { GridItemSpan(maxLineSpan) }) {
@@ -101,8 +100,12 @@ fun NotesPage(app: AppState, state: LibraryState) {
                         Filters(app, state)
                     }
                 }
-                items(notes, { it.id }) { if (app.hasCovers) NoteCard(app, state, it, drag) else NoteRow(app, state, it, drag) }
-                if (notes.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { Empty(app) }
+                items(notes, { it.id }) { note ->
+                    Box(reveal) {
+                        if (app.hasCovers) NoteCard(app, state, note, drag) else NoteRow(app, state, note, drag)
+                    }
+                }
+                if (notes.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { Box(reveal) { Empty(app) } }
             }
             if (drag.moving != null) {
                 Column(Modifier.fillMaxWidth().background(LocalStashColors.current.background)) {
@@ -148,16 +151,19 @@ private fun Notebooks(app: AppState, state: LibraryState, books: ScrollState, ch
         app.place = scope
         app.filter = NoteFilter()
     }
-    Row(Modifier.scrollOnDrag(drag, books).horizontalScroll(books).padding(start = 10.dp, end = 10.dp, top = 2.dp),
+    val tabs = remember { TabTrack() }
+    val current = root?.let { NoteScope.InNotebook(it) } ?: active ?: "pdf"
+    Row(Modifier.scrollOnDrag(drag, books).horizontalScroll(books).padding(start = 10.dp, end = 10.dp, top = 2.dp)
+        .then(tabs.indicator(current, underlineInset = 10.dp)),
         Arrangement.spacedBy(2.dp)) {
-        Tile("All", active == NoteScope.All, { Square(R.drawable.ic_notebook_pen) }) { select(NoteScope.All) }
+        Tile("All", active == NoteScope.All, { Square(R.drawable.ic_notebook_pen) }, tabs.target(NoteScope.All)) { select(NoteScope.All) }
         for (notebook in state.children(null)) {
             androidx.compose.runtime.key(notebook.id) {
                 val menu = rememberHoldMenu()
                 val scope = NoteScope.InNotebook(notebook.id)
                 Box {
                     Tile(notebook.name, notebook.id == root, { Thumb(notebook.tint, notebook.id, 52.dp) },
-                        menu.track.notebookTarget(drag, notebook.id), onHold = menu::show) { select(scope) }
+                        menu.track.notebookTarget(drag, notebook.id).then(tabs.target(scope)), onHold = menu::show) { select(scope) }
                     if (menu.visible) Menu(menu::close, at = menu.at) {
                         MenuItem("Rename or recolor", R.drawable.ic_pencil) { menu.close(); edit(notebook) }
                         MenuItem("New note here", R.drawable.ic_plus) { menu.close(); select(scope); app.newNote() }
@@ -165,7 +171,7 @@ private fun Notebooks(app: AppState, state: LibraryState, books: ScrollState, ch
                 }
             }
         }
-        Tile("Quick", active == NoteScope.QuickAccess, { Square(R.drawable.ic_bookmark) }) { select(NoteScope.QuickAccess) }
+        Tile("Quick", active == NoteScope.QuickAccess, { Square(R.drawable.ic_bookmark) }, tabs.target(NoteScope.QuickAccess)) { select(NoteScope.QuickAccess) }
         Tile("New", false, {
             Box(Modifier.size(52.dp).drawBehind {
                 val dash = 5.dp.toPx()
@@ -173,18 +179,23 @@ private fun Notebooks(app: AppState, state: LibraryState, books: ScrollState, ch
                     style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash))))
             }, Alignment.Center) { Icon(R.drawable.ic_plus) }
         }) { edit(Notebook(name = "", tint = Tint.PINK)) }
-        Tile("PDFs", app.pdfList, { Square(R.drawable.ic_file_type) }) { app.pdfList = true }
-        Tile("Trash", active == NoteScope.Trash, { Square(R.drawable.ic_trash) }) { select(NoteScope.Trash) }
+        Tile("PDFs", app.pdfList, { Square(R.drawable.ic_file_type) }, tabs.target("pdf")) { app.pdfList = true }
+        Tile("Trash", active == NoteScope.Trash, { Square(R.drawable.ic_trash) }, tabs.target(NoteScope.Trash)) { select(NoteScope.Trash) }
     }
     Line()
     Spacer(Modifier.size(11.dp))
     if (root == null) return
     val inside = state.notebooksInOrder.filter { it.notebook.id != root && state.root(it.notebook.id) == root }
     if (inside.isEmpty()) return
-    Row(Modifier.padding(bottom = 2.dp).scrollOnDrag(drag, children).horizontalScroll(children).padding(horizontal = 18.dp), Arrangement.spacedBy(7.dp)) {
+    val childTabs = remember(root) { TabTrack() }
+    Row(Modifier.padding(bottom = 2.dp).scrollOnDrag(drag, children).horizontalScroll(children).padding(horizontal = StashSize.pageInset)
+        .then(childTabs.indicator(place, resting = colors.fill)), Arrangement.spacedBy(7.dp)) {
         for (notebook in listOfNotNull(state.notebook(root)) + inside.map { it.notebook }) {
             val label = if (notebook.id == root) "All of ${notebook.name}" else notebook.name
-            Pill(label, place == notebook.id, Modifier.notebookTarget(drag, notebook.id, child = true), thumb = { Thumb(notebook.tint, notebook.id, 25.dp) }) { select(NoteScope.InNotebook(notebook.id)) }
+            Pill(label, place == notebook.id, Modifier.notebookTarget(drag, notebook.id, child = true),
+                thumb = { Thumb(notebook.tint, notebook.id, StashSize.menuThumb) }, tab = childTabs.target(notebook.id)) {
+                select(NoteScope.InNotebook(notebook.id))
+            }
         }
     }
 }
@@ -202,14 +213,7 @@ private fun Tile(label: String, isChosen: Boolean, picture: @Composable () -> Un
     Column(
         modifier.widthIn(70.dp, 160.dp).bringIntoViewRequester(target)
             .combinedClickable(role = Role.Tab, onLongClick = onHold, onClick = onClick).semantics { selected = isChosen }
-            .drawBehind {
-                if (isChosen) {
-                    val inset = 10.dp.toPx()
-                    val line = 3.dp.toPx()
-                    drawRoundRect(colors.ink, Offset(inset, size.height - line),
-                        Size(size.width - inset * 2, line), CornerRadius(line))
-                }
-            }.padding(start = 9.dp, end = 9.dp, top = 6.dp, bottom = 11.dp),
+            .padding(start = 9.dp, end = 9.dp, top = 6.dp, bottom = 11.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         picture()
@@ -224,7 +228,7 @@ private fun Tile(label: String, isChosen: Boolean, picture: @Composable () -> Un
 private fun Filters(app: AppState, state: LibraryState) {
     val filter = app.filter
     val scroll = rememberScrollState()
-    Row(Modifier.horizontalScroll(scroll).padding(horizontal = 18.dp).padding(bottom = if (app.hasCovers) 0.dp else 13.dp),
+    Row(Modifier.horizontalScroll(scroll).padding(horizontal = StashSize.pageInset).padding(bottom = if (app.hasCovers) 0.dp else 13.dp),
         Arrangement.spacedBy(7.dp)) {
         Pill("Pinned", filter.isPinned, icon = R.drawable.ic_pin) { app.filter = filter.copy(isPinned = !filter.isPinned) }
         Pill("Open to-dos", filter.hasOpenTasks, icon = R.drawable.ic_list_checks) { app.filter = filter.copy(hasOpenTasks = !filter.hasOpenTasks) }
@@ -304,7 +308,7 @@ private fun NotebookForm(app: AppState, notebook: Notebook, onClose: () -> Unit)
                 Box(Modifier.size(36.dp).clip(CircleShape).background(choice.shades.middle))
             }
         }
-        if (isNew) Pick("Inside", app.library.state.notebook(parent)?.name ?: "No notebook") { dismiss ->
+        if (isNew) Pick("Inside", app.library.state.notebook(parent)?.name ?: "No notebook", empty = parent == null) { dismiss ->
             NotebookItems(app, parent) { parent = it; dismiss() }
         }
         FormButton(if (isNew) "Create notebook" else "Save", name.text.isNotBlank(), ::save)

@@ -19,7 +19,7 @@ impl CredentialStore for SystemCredentials {
             device,
             token.as_bytes(),
         )
-        .map_err(|_| "Could not save the device token in Keychain.".into());
+        .map_err(|_| "Could not save the sync API key in Keychain.".into());
         #[cfg(not(target_os = "macos"))]
         {
             let _ = (device, token);
@@ -30,7 +30,7 @@ impl CredentialStore for SystemCredentials {
         #[cfg(target_os = "macos")]
         return security_framework::passwords::get_generic_password(SERVICE, device)
             .map_err(|_| {
-                "Could not read the device token from Keychain. Open Sync settings to reconnect."
+                "Could not read the sync API key from Keychain. Open Sync settings to reconnect."
                     .to_string()
             })
             .and_then(|v| String::from_utf8(v).map_err(|_| "Invalid saved credentials.".into()));

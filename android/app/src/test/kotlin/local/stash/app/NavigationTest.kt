@@ -107,6 +107,32 @@ class NavigationTest {
         }
     }
 
+    @Test fun openingAnExistingNoteAndReturningKeepTheCoverTransition() {
+        val list = Page(Tab.Notes)
+        val editor = list.copy(noteId = first.id)
+        for (transition in listOf(editor.motionFrom(list, false), list.motionFrom(editor, false))) {
+            assertEquals(Motion.Cover, transition)
+            assertEquals(280, checkNotNull(transition).millis)
+            assertEquals(0, transition.rise)
+            assertEquals(0.3f, transition.startAlpha, 0f)
+        }
+    }
+
+    @Test fun changingTabsTakesPrecedenceOverTheRestoredPage() {
+        val tasks = Page(Tab.Tasks, projectId = "garden")
+        val shelf = Page(Tab.Notes, pdf = "list")
+        for ((from, to) in listOf(tasks to shelf, shelf to tasks)) {
+            val tab = checkNotNull(to.motionFrom(from, false))
+            assertEquals(4, tab.rise)
+            assertEquals(300, tab.millis)
+            val root = Page(to.tab)
+            for (page in listOf(to.motionFrom(root, false), root.motionFrom(to, false))) {
+                assertEquals(0, checkNotNull(page).rise)
+                assertEquals(220, page.millis)
+            }
+        }
+    }
+
     @Test fun tabOrderAndSamePageUpdates() {
         val home = Page(Tab.Home)
         val notes = Page(Tab.Notes)

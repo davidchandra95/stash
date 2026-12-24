@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - Pencil and project bands</title>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <path fill="#f4623a" d="M0 76H132V136H0Z"/>
+  <path fill="#7fbb3c" d="M0 136H132V196H0Z"/>
+  <path fill="#4f86f7" d="M0 196H132V256H0Z"/>
+  <path fill="#000000" d="M92 256V211Q92 196 96 182L124 83C126.7 73.7 137.3 73.7 140 83L168 182Q172 196 172 211V256Z"/>
+</svg>

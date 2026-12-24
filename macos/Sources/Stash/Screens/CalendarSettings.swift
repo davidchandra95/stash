@@ -11,7 +11,7 @@ struct CalendarHoursPicker: View {
       picker(first: true)
       Text("to").foregroundStyle(Color.secondaryInk)
       picker(first: false)
-    }.font(.system(size: 14)).fixedSize()
+    }.font(.interface(size: 14)).fixedSize()
   }
   private func picker(first: Bool) -> some View {
     let value = first ? hours.first : hours.last
@@ -43,12 +43,12 @@ struct CalendarZonePicker: View {
       MenuPill(title: title, symbol: "clock", isRaised: raised)
         .truncationMode(.middle).frame(maxWidth: 185, alignment: .trailing)
     }
-    .buttonStyle(.plain)
+    .buttonStyle(.stashPlain)
     .accessibilityLabel("Display time zone, " + (zone ?? "This Mac, \(TimeZone.current.identifier)"))
     .help(zone ?? TimeZone.current.identifier)
     .popover(isPresented: $open, arrowEdge: .bottom) {
       CalendarZoneList(selected: zone) { zone = $0; open = false }
-        .presentationBackground(Color.raised).presentationCornerRadius(12)
+        .dropdownPresentation()
     }
   }
   static func city(_ name: String) -> String {
@@ -87,48 +87,42 @@ struct CalendarZoneList: View {
   var body: some View {
     let names = Self.matches(query)
     let current = names.firstIndex(of: selected ?? "")
-    VStack(spacing: 6) {
-      HStack(spacing: 7) {
-        Icon("search", size: 15).foregroundStyle(Color.secondaryInk)
-        InputField(text: $query, placeholder: "Find a city or time zone", takesFocus: true, onKey: { key, _ in
-          switch key {
-          case .escape:
-            if query.isEmpty { dismiss() } else { query = "" }
-          case .down where !names.isEmpty:
-            highlight = ((highlight ?? current ?? -1) + 1) % names.count
-          case .up where !names.isEmpty:
-            highlight = ((highlight ?? current ?? 0) + names.count - 1) % names.count
-          case .submit:
-            if let index = highlight ?? current ?? names.indices.first, names.indices.contains(index) { select(names[index]) }
-          default: return false
-          }
-          return true
-        })
+    VStack(spacing: DropdownList.inset) {
+      PickerSearchField(text: $query, placeholder: "Find a city or time zone") { key, _ in
+        switch key {
+        case .escape:
+          if query.isEmpty { dismiss() } else { query = "" }
+        case .down where !names.isEmpty:
+          highlight = ((highlight ?? current ?? -1) + 1) % names.count
+        case .up where !names.isEmpty:
+          highlight = ((highlight ?? current ?? 0) + names.count - 1) % names.count
+        case .submit:
+          if let index = highlight ?? current ?? names.indices.first, names.indices.contains(index) { select(names[index]) }
+        default: return false
+        }
+        return true
       }
-      .padding(.horizontal, 10).frame(height: 34)
-      .background(Color.raisedFill, in: .rect(cornerRadius: 9)).padding(.horizontal, 7)
       if names.isEmpty {
-        Text("No matching time zones").font(.system(size: 14)).foregroundStyle(Color.secondaryInk)
+        Text("No matching time zones").font(InterfaceType.message).foregroundStyle(Color.secondaryInk)
           .frame(maxWidth: .infinity, minHeight: 48)
       } else {
         ScrollViewReader { proxy in
-          StashScrollView(rowInset: 5) {
+          StashScrollView(rowInset: DropdownList.inset) {
             LazyVStack(spacing: 0) {
               ForEach(names.indices, id: \.self) { index in
                 let name = names[index], isOn = index == current
                 let title = name.isEmpty ? "This Mac · \(CalendarZonePicker.city(TimeZone.current.identifier))" : name.replacingOccurrences(of: "_", with: " ")
                 Button { select(name) } label: {
-                  HStack(spacing: 6) {
-                    Icon(name.isEmpty ? "monitor" : "clock", size: 15).foregroundStyle(Color.secondaryInk)
+                  MenuRowLabel {
+                    Icon(name.isEmpty ? "monitor" : "clock", size: IconSize.compact).foregroundStyle(Color.secondaryInk)
                     Text(title).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
-                    Text(offset(name)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Color.secondaryInk).fixedSize()
-                    Icon("check", size: 15).foregroundStyle(Color.accent).opacity(isOn ? 1 : 0)
+                    Text(offset(name)).font(InterfaceType.metadata).monospacedDigit().foregroundStyle(Color.secondaryInk).fixedSize()
+                    MenuCheckmark().opacity(isOn ? 1 : 0)
                   }
-                  .font(.system(size: 14, weight: .medium))
-                  .padding(.horizontal, 8).frame(height: DropdownList.rowHeight).contentShape(.rect)
+                  .font(DropdownList.rowFont(selected: isOn))
                 }
-                .buttonStyle(RowButtonStyle(isSelected: highlight == index, radius: 7, isRaised: true))
+                .buttonStyle(.menuRow(selected: highlight == index))
                 .focusable(false).help(name.isEmpty ? TimeZone.current.identifier : name)
                 .accessibilityAddTraits(isOn ? .isSelected : []).id(index)
               }
@@ -143,6 +137,6 @@ struct CalendarZoneList: View {
         }
       }
     }
-    .foregroundStyle(Color.ink).padding(.vertical, 7).frame(width: 338).background(Color.raised)
+    .foregroundStyle(Color.ink).padding(.vertical, DropdownList.inset).frame(width: 338).background(Color.raised)
   }
 }

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - Stacked list cards</title>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <g fill="#000000">
+    <rect x="107" y="107" width="102" height="102" rx="14"/>
+    <rect x="85" y="85" width="108" height="108" rx="17" stroke="#ffffff" stroke-width="6"/>
+    <rect x="66" y="66" width="108" height="108" rx="17" stroke="#ffffff" stroke-width="6"/>
+  </g>
+  <rect x="77" y="77" width="86" height="86" rx="8" fill="#ffffff"/>
+  <circle fill="#f4623a" cx="95" cy="96" r="8"/>
+  <circle fill="#7fbb3c" cx="95" cy="120" r="8"/>
+  <circle fill="#4f86f7" cx="95" cy="144" r="8"/>
+  <path d="M116 96H146M116 120H146M116 144H146" stroke="#000000" stroke-width="12" stroke-linecap="round"/>
+</svg>

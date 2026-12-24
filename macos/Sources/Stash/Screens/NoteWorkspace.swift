@@ -1,27 +1,21 @@
 import StashModel
 import SwiftUI
 
-/// An open note with its tabs, and the list it came from.
+/// An open note and the list it came from.
 struct NoteWorkspace: View {
   let app: AppModel
   let note: OpenNote
   @State private var width: CGFloat = 1200
 
   var body: some View {
-    VStack(spacing: 0) {
-      if !app.isFocusMode {
-        if app.tabs.count + app.pdfs.tabs.count > 1 { TabRow(app: app) }
+    HStack(spacing: 0) {
+      // The list makes room when the window is too narrow for everything.
+      if app.showsNoteList, !app.isFocusMode, width >= (app.besideNote != nil ? 1080 : app.notePane != nil ? 960 : 0) {
+        SideList(app: app).frame(width: 280)
         Divider().overlay(Color.line)
       }
-      HStack(spacing: 0) {
-        // The list makes room when the window is too narrow for everything.
-        if app.showsNoteList, !app.isFocusMode, width >= (app.besideNote != nil ? 1080 : app.notePane != nil ? 960 : 0) {
-          SideList(app: app).frame(width: 280)
-          Divider().overlay(Color.line)
-        }
-        NoteScreen(app: app, note: note).frame(maxWidth: .infinity)
-        if !app.isFocusMode { pane }
-      }
+      NoteScreen(app: app, note: note).frame(maxWidth: .infinity)
+      if !app.isFocusMode { pane }
     }
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
   }
@@ -55,7 +49,7 @@ struct NoteBar: View {
     // Keep equal room on both sides, including the extra action for a PDF companion.
     let side = CGFloat(pdf == nil ? 204 : 246) + 14 + 12
     return HStack(spacing: 12) {
-      HStack(spacing: 6) {
+      HStack(spacing: Spacing.toolbar) {
         Color.clear.frame(width: 70, height: 1)
         IconButton(title: app.commandHelp(app.previousNote.map { "Back to “\($0.displayTitle)”" } ?? "Back", .back), symbol: "arrow-left") {
           app.goBack()
@@ -66,7 +60,7 @@ struct NoteBar: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
 
-      HStack(spacing: 6) {
+      HStack(spacing: Spacing.toolbar) {
         notebookButton
           .frame(maxWidth: min(218, max(100, width - 2 * side - 112)))
           .fixedSize(horizontal: true, vertical: false)
@@ -74,7 +68,7 @@ struct NoteBar: View {
       }
       .layoutPriority(1)
 
-      HStack(spacing: 6) {
+      HStack(spacing: Spacing.toolbar) {
         if let pdf {
           IconButton(title: "Open PDF", symbol: "book-open") { app.openPDF(pdf, withNote: true) }
         }
@@ -85,7 +79,7 @@ struct NoteBar: View {
         IconButton(title: "Text settings", symbol: "type") { app.showSettings(.writing) }
         IconButton(title: app.commandHelp("Focus mode", .focus), symbol: "maximize-2") { app.isFocusMode = true }
         Dropdown(width: 264) { NoteItems(app: app, note: note, place: .open).choices } label: {
-          Icon("ellipsis").frame(width: 36, height: 36).contentShape(.rect)
+          ToolbarIcon(symbol: "ellipsis")
         }
         .fixedSize().accessibilityLabel("More")
       }
@@ -99,10 +93,10 @@ struct NoteBar: View {
     let notebook = app.library.notebook(of: note)
     let name = notebook?.name ?? "No notebook"
     return NotebookDropdown { NoteItems(app: app, note: note).notebooks } label: {
-      HStack(spacing: 6) {
+      HStack(spacing: Spacing.pillLabel) {
         Thumbnail(tint: notebook?.tint ?? .grey, seed: notebook?.id ?? note.id, size: 22)
-        Text(name).font(.system(size: 14, weight: .medium)).lineLimit(1).truncationMode(.middle)
-        Icon("chevron-down", size: 15)
+        Text(name).font(.interface(size: 14, weight: .medium)).lineLimit(1).truncationMode(.middle)
+        Icon("chevron-down", size: IconSize.pillArrow)
       }
       .padding(.leading, 6).padding(.trailing, 14).frame(height: 32)
       .background(Color.fill, in: .capsule).contentShape(.capsule)
@@ -112,16 +106,55 @@ struct NoteBar: View {
 
   private var statusButton: some View {
     Dropdown { NoteItems(app: app, note: note).statuses } label: {
-      if let status = note.status {
-        Label(status.label, icon: status.menuIcon, size: 14).labelStyle(.titleAndIcon)
-          .font(.system(size: 13, weight: .semibold)).foregroundStyle(status.tint.badgeInk(scheme))
-          .padding(.horizontal, 10).frame(height: 25)
-          .background(status.tint.badgeFill(scheme), in: .capsule)
-      } else {
-        Text("Set status").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk).frame(height: 25).contentShape(.rect)
+      Group {
+        if let status = note.status {
+          Label(status.label, icon: status.menuIcon, size: 14).labelStyle(.titleAndIcon)
+            .font(.interface(size: 13, weight: .semibold)).foregroundStyle(status.tint.badgeInk(scheme))
+            .padding(.horizontal, 10).frame(height: 25)
+            .background(status.tint.badgeFill(scheme), in: .capsule)
+        } else {
+          Text("Set status").font(.interface(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk)
+        }
       }
+      .frame(height: 32).contentShape(.rect)
     }
     .fixedSize().accessibilityLabel("Status, \(note.status?.label ?? "None")")
+  }
+}
+
+private struct DocumentTab<Symbol: View>: View {
+  let title: String
+  let selected: Bool
+  let open: () -> Void
+  let close: () -> Void
+  @ViewBuilder let symbol: Symbol
+
+  var body: some View {
+    Hoverable { hovered in
+      HStack(spacing: 4) {
+        Button(action: open) {
+          HStack(spacing: 8) {
+            symbol
+            Text(title).font(.interface(size: 14, weight: .semibold)).lineLimit(1)
+          }
+          .foregroundStyle(selected ? Color.ink : .secondaryInk)
+          .frame(maxWidth: 180, maxHeight: .infinity, alignment: .leading)
+          .contentShape(.rect)
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        Button(action: close) {
+          Icon("x", size: 13, stroke: 2.5).foregroundStyle(Color.secondaryInk)
+            .frame(width: 20, height: 20).contentShape(.rect)
+        }
+        .opacity(selected || hovered ? 1 : 0)
+        .accessibilityLabel("Close \(title)")
+      }
+      .buttonStyle(.stashPlain)
+      .padding(.leading, 8).padding(.trailing, 5)
+      .frame(height: 34)
+      .tabTarget(selected, fill: hovered ? .strongFill : .fill, radius: CornerRadius.button)
+    }
+    .fixedSize()
   }
 }
 
@@ -132,48 +165,23 @@ struct TabRow: View {
       HStack(spacing: 4) {
         ForEach(app.pdfs.tabs, id: \.self) { id in
           if let item = app.pdfs.document(id) {
-            HStack(spacing: 6) {
-              Button { app.openPDF(item) } label: {
-                Label(item.name, icon: "file-text").font(.system(size: 14, weight: .semibold)).lineLimit(1).frame(maxWidth: 180)
-              }
-              Button { app.closePDF(id) } label: { Icon("x", size: 13).frame(width: 20, height: 20) }
-                .accessibilityLabel("Close \(item.name)")
+            DocumentTab(title: item.name, selected: app.pdfs.reader?.item.id == id,
+                        open: { app.openPDF(item) }, close: { app.closePDF(id) }) {
+              Icon("file-text")
             }
-            .buttonStyle(.plain).padding(.horizontal, 8).frame(height: 34)
-            .background(app.pdfs.reader?.item.id == id ? Color.strongFill : .fill, in: .rect(cornerRadius: 10))
           }
         }
         ForEach(app.tabs, id: \.self) { id in
-          let isOn = app.noteID == id
-          let title = app.library.note(id)?.displayTitle ?? "Untitled"
-          Hoverable { isHovered in
-            HStack(spacing: 4) {
-              Button { app.open(id) } label: {
-                HStack(spacing: 8) {
-                  Thumbnail(tint: app.library.note(id).map(app.tint) ?? .grey, seed: id, size: 18)
-                  Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                }
-                  .foregroundStyle(isOn ? Color.ink : .secondaryInk)
-                  .frame(maxWidth: 180, maxHeight: .infinity, alignment: .leading)
-                  .contentShape(.rect)
-              }
-              .buttonStyle(.plain)
-              .accessibilityAddTraits(isOn ? .isSelected : [])
-              Button { app.closeTab(id) } label: {
-                Icon("x", size: 13, stroke: 2.5).foregroundStyle(Color.secondaryInk)
-                  .frame(width: 20, height: 20).contentShape(.rect)
-              }
-              .buttonStyle(.plain)
-              .opacity(isOn || isHovered ? 1 : 0)
-              .accessibilityLabel("Close \(title)")
-            }
-            .padding(.leading, 8).padding(.trailing, 5)
-            .frame(height: 34)
-            .background(isOn ? Color.strongFill : isHovered ? .strongFill : .fill, in: .rect(cornerRadius: 10))
+          let note = app.library.note(id)
+          DocumentTab(title: note?.displayTitle ?? "Untitled", selected: app.noteID == id,
+                      open: { app.open(id) }, close: { app.closeTab(id) }) {
+            Thumbnail(tint: note.map(app.tint) ?? .grey, seed: id, size: 18)
           }
-          .fixedSize()
         }
         IconButton(title: app.commandHelp("New note", .newNote), symbol: "plus") { app.newNote() }
+      }
+      .slidingTab(selection: app.noteID ?? app.pdfs.reader?.item.id) {
+        RoundedRectangle(cornerRadius: CornerRadius.button).fill(Color.strongFill)
       }
       .padding(.horizontal, 14)
       .focusable(false)
@@ -194,9 +202,10 @@ private struct SideList: View {
           let isOn = app.noteID == note.id
           Button { app.openByClick(note) } label: {
             VStack(alignment: .leading, spacing: 3) {
-              Text(note.displayTitle).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-              Text(note.text.isEmpty ? "No text yet" : note.text).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).lineLimit(1)
-              Text(note.updated.ago()).font(.system(size: 12)).foregroundStyle(Color.secondaryInk).monospacedDigit()
+              Text(note.displayTitle).font(.interface(size: 15, weight: .semibold)).lineLimit(1)
+              let preview = app.library.preview(of: note)
+              Text(preview.isEmpty ? "No text yet" : preview).font(.interface(size: 13)).foregroundStyle(Color.secondaryInk).lineLimit(1)
+              Text(note.updated.ago()).font(InterfaceType.metadata).foregroundStyle(Color.secondaryInk).monospacedDigit()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 10)
@@ -211,7 +220,7 @@ private struct SideList: View {
     }
     .safeAreaInset(edge: .top, spacing: 0) {
       HStack {
-        Text(app.title(of: scope)).font(.system(size: 17, weight: .bold)).lineLimit(1)
+        Text(app.title(of: scope)).font(InterfaceType.panelHeading).lineLimit(1)
         Spacer()
         IconButton(title: app.commandHelp("New note", .newNote), symbol: "plus") { app.newNote() }
       }

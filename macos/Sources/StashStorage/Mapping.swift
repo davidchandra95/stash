@@ -33,16 +33,6 @@ extension Note {
     (tags, status) = (record.tags, record.status.flatMap(NoteStatus.init))
     (isPinned, isQuickAccess, isTrashed) = (record.pinned, record.quickAccess, record.trashed)
   }
-  /// Turns every run of spaces and line breaks into one space. By bytes, since a library has megabytes of text.
-  static func oneLine(_ text: String) -> String {
-    var bytes: [UInt8] = []
-    bytes.reserveCapacity(text.utf8.count)
-    for byte in text.utf8 {
-      if byte > 0x20 { bytes.append(byte) } else if let last = bytes.last, last != 0x20 { bytes.append(0x20) }
-    }
-    if bytes.last == 0x20 { bytes.removeLast() }
-    return String(decoding: bytes, as: UTF8.self)
-  }
 }
 
 extension Project {

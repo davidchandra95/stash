@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -86,7 +85,7 @@ fun FindBar(open: OpenNote, page: NoteScroll?, onClose: () -> Unit) {
 
     Row(
         Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
-            .background(colors.fill, RoundedCornerShape(14.dp)).padding(start = 14.dp, end = 4.dp),
+            .background(colors.fill, StashShape.control).padding(start = StashSize.fieldInset, end = 4.dp),
         Arrangement.spacedBy(4.dp), Alignment.CenterVertically,
     ) {
         Field(query, "Find in note", Modifier.weight(1f).focusRequester(focus).onFocusChanged { focused = it.isFocused }, ImeAction.Search, ::next) { query = it }
@@ -97,7 +96,7 @@ fun FindBar(open: OpenNote, page: NoteScroll?, onClose: () -> Unit) {
                 else -> "${index + 1} of $count"
             },
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            style = StashType.small.copy(color = colors.secondary),
+            style = StashType.supporting.copy(color = colors.secondary),
         )
         IconButton(R.drawable.ic_chevron_right, "Next match", onClick = ::next)
         IconButton(R.drawable.ic_x, "Close find", onClick = onClose)

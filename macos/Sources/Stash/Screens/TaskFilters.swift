@@ -111,9 +111,9 @@ struct FilterForm: View {
             CreationValue(summary)
             CreationValue(count).help(summary)
           }
-        } else { CreationValue(summary) }
+        } else { CreationValue(labels.first, placeholder: any) }
       }
-      .disabled(options.isEmpty).opacity(options.isEmpty ? 0.55 : 1)
+      .disabled(options.isEmpty)
       .accessibilityLabel("\(title), \(summary)")
     }
   }

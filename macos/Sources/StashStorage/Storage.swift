@@ -105,9 +105,11 @@ public final class Storage {
   struct Loaded {
     var notebooks: [Notebook], notes: [Note], projects: [Project], tasks: [TaskItem], habits: [Habit]
     var checkIns: [String: [Day: CheckIn]], days: [Day: Int]
+    var deletedTaskTitles: [String: String]
     @MainActor func library() -> Library {
       let library = Library(notebooks: notebooks, notes: notes, projects: projects, tasks: tasks, habits: habits, checkIns: checkIns)
       library.noteDays = days
+      library.deletedTaskTitles = deletedTaskTitles
       library.storedNotes = Set(notes.map(\.id))
       return library
     }
@@ -147,7 +149,8 @@ public final class Storage {
     let loaded = Loaded(
       notebooks: main.notebooks.map(Notebook.init), notes: notes, projects: projects.projects.filter { $0.deletedAt == nil }.map(Project.init),
       tasks: tasks, habits: habits.habits.filter { $0.deletedAt == nil }.compactMap(Habit.init), checkIns: checkIns,
-      days: Dictionary(days.map { ($0.date, $0.notes) }, uniquingKeysWith: +))
+      days: Dictionary(days.map { ($0.date, $0.notes) }, uniquingKeysWith: +),
+      deletedTaskTitles: Dictionary(uniqueKeysWithValues: projects.tasks.filter { $0.deletedAt != nil }.map { ($0.id, $0.title) }))
     return (stored, loaded)
   }
 
@@ -283,6 +286,7 @@ public final class Storage {
 
   private struct NoteInput {
     let note: Note, changedContent: Node?, revision: Int64
+    let titles: ReferenceTitle
     let linked: Bool, source: NoteRecord.Source?
     var markdown: MarkdownSource?
     let operation = newID()
@@ -293,7 +297,7 @@ public final class Storage {
         "pinned": .bool(note.isPinned), "trashed": .bool(note.isTrashed), "status": note.status.map { .string($0.rawValue) } ?? .null,
         "expectedRevision": .int(Int(revision)), "operationId": .string(operation),
       ]
-      if let content = changedContent { (input["content"], input["text"]) = (content.json, .string(content.plainText)) }
+      if let content = changedContent { (input["content"], input["text"]) = (content.json, .string(content.plainText(titles: titles))) }
       if let source { input["expectedFingerprint"] = .string(source.fingerprint) }
       if linked {
         if note.title.isEmpty { input["title"] = .string("Untitled") }
@@ -330,7 +334,7 @@ public final class Storage {
       }
       let linked = old?.source != nil || note.notebookIDs.contains { library.notebook($0)?.rootID != nil }
       attempt.input = NoteInput(note: note, changedContent: changedContent, revision: old?.revision ?? 0,
-        linked: linked, source: old?.source, markdown: old?.markdown)
+        titles: library.referenceTitles, linked: linked, source: old?.source, markdown: old?.markdown)
     }
     var input = attempt.input as! NoteInput
     try await self.attempt([.note(id)], "“\(input.note.displayTitle)”") {

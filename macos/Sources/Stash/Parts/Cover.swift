@@ -57,18 +57,22 @@ struct Badge: View {
   let tint: Tint
   /// On a cover the badge is white, so it stands out.
   var isOnCover = false
+  var showsChevron = false
   var maxWidth: CGFloat = 150
   @Environment(\.colorScheme) private var scheme
   var body: some View {
-    Text(title)
-      .font(.system(size: 13, weight: .semibold))
-      .lineLimit(1)
-      .foregroundStyle(isOnCover ? tint.coverInk : tint.badgeInk(scheme))
-      .padding(.horizontal, 10)
-      .frame(height: 25)
-      .background(isOnCover ? .white.opacity(0.91) : tint.badgeFill(scheme), in: .capsule)
-      .frame(maxWidth: maxWidth, alignment: .trailing)
-      .fixedSize(horizontal: true, vertical: false)
-      .help(title)
+    HStack(spacing: 4) {
+      Text(title)
+      if showsChevron { Icon("chevron-down", size: 13) }
+    }
+    .font(.interface(size: 13, weight: .semibold))
+    .lineLimit(1)
+    .foregroundStyle(isOnCover ? tint.coverInk : tint.badgeInk(scheme))
+    .padding(.horizontal, 10)
+    .frame(height: 25)
+    .background(isOnCover ? .white.opacity(0.91) : tint.badgeFill(scheme), in: .capsule)
+    .frame(maxWidth: maxWidth, alignment: .trailing)
+    .fixedSize(horizontal: true, vertical: false)
+    .help(title)
   }
 }

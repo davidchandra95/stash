@@ -2,9 +2,9 @@ import Foundation
 
 /// What the user chose in Settings. It belongs to this Mac and doesn't sync.
 public struct Preferences: Equatable, Sendable {
-  public enum Mode: String, CaseIterable, Sendable { case system, light, dark }
+  public enum Mode: String, CaseIterable, Sendable { case system, light, dark, paper = "sepia" }
   public enum Accent: String, CaseIterable, Sendable { case blue, violet, teal, coral, pink }
-  public enum NoteFont: Sendable { case sans, serif, mono }
+  public enum NoteFont: String, Sendable { case sans, serif, mono }
   public enum TextSize: Sendable { case small, medium, large }
   public enum WritingWidth: Sendable { case narrow, normal, wide }
   public enum LineSpacing: Sendable { case tight, normal, airy }
@@ -21,6 +21,17 @@ public struct Preferences: Equatable, Sendable {
   public var showsMenuBarIcon = true
 
   public var noteFont = NoteFont.sans
+  /// Paper starts with its own accent and type without replacing the usual choices.
+  public var paperAccent = Accent.coral
+  public var paperNoteFont = NoteFont.serif
+  public var activeAccent: Accent {
+    get { mode == .paper ? paperAccent : accent }
+    set { if mode == .paper { paperAccent = newValue } else { accent = newValue } }
+  }
+  public var activeNoteFont: NoteFont {
+    get { mode == .paper ? paperNoteFont : noteFont }
+    set { if mode == .paper { paperNoteFont = newValue } else { noteFont = newValue } }
+  }
   public var textSize = TextSize.medium
   public var writingWidth = WritingWidth.normal
   public var lineSpacing = LineSpacing.normal

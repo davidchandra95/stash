@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - Round page tabs</title>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <path fill="#000000" d="M0 84H133A32 32 0 0 1 165 116V139H142A34 34 0 0 0 108 108H0Z
+    M0 117H108A25 25 0 0 1 133 142V182H110V175A34 34 0 0 0 76 141H0Z
+    M0 150H76A25 25 0 0 1 101 175V256H0Z"/>
+  <g stroke="#ffffff" stroke-width="7">
+    <circle fill="#f4623a" cx="188" cy="113" r="19"/>
+    <circle fill="#7fbb3c" cx="156" cy="156" r="19"/>
+    <circle fill="#4f86f7" cx="124" cy="199" r="19"/>
+  </g>
+</svg>

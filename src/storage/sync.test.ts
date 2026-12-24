@@ -36,6 +36,17 @@ function setup(command: (name: string, args: Record<string, unknown>) => Promise
   return { store: new LibraryStore(transport), transport }
 }
 describe('manual sync', () => {
+  it('passes the API key to native storage and only publishes the connection status', async () => {
+    const url = 'https://stash.example.com'
+    const status = { configured: true, url, pending: 0, warnings: [], lastSuccess: null }
+    const command = vi.fn(async () => status)
+    const { store } = setup(command)
+    await store.open()
+    await store.configureSync(url, 'test-key')
+    expect(command).toHaveBeenCalledWith('configure_sync', { url, apiKey: 'test-key' })
+    expect(store.getSnapshot().syncStatus).toEqual(status)
+    expect(JSON.stringify(store.getSnapshot())).not.toContain('test-key')
+  })
   it('uploads queued task saves and reloads tasks after the download', async () => {
     const order: string[] = []
     const settle = vi.spyOn(projectStore, 'settle').mockImplementation(async () => {

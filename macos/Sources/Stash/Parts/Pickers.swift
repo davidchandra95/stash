@@ -10,12 +10,12 @@ struct DayPill: View {
   var isRaised = false
   @State private var isOpen = false
   var body: some View {
-    let date = day.map { Day.format($0, inForm || $0.year != Day.today.year ? "d MMM yyyy" : "d MMM") } ?? "None"
+    let date = day.map { Day.format($0, inForm || $0.year != Day.today.year ? "d MMM yyyy" : "d MMM") }
     Group {
       if inForm {
-        Button(action: show) { CreationValue(date, icon: "calendar-days") }.buttonStyle(.plain)
+        Button(action: show) { CreationValue(date, icon: "calendar-days") }.buttonStyle(.stashPlain)
       } else {
-        Button(date, action: show).buttonStyle(PillStyle(isRaised: isRaised))
+        Button(date ?? "None", action: show).buttonStyle(PillStyle(isRaised: isRaised))
       }
     }
     .accessibilityLabel("\(title) date, \(day.map { Day.format($0, "d MMMM yyyy") } ?? "none")")
@@ -30,13 +30,13 @@ struct DayPill: View {
             day = nil
             isOpen = false
           } label: { Text("Clear").frame(maxWidth: .infinity) }
-          .buttonStyle(BlockButtonStyle(isRaised: true)).focusable(false).disabled(day == nil).opacity(day == nil ? 0.4 : 1)
+          .buttonStyle(BlockButtonStyle(isRaised: true)).focusable(false).disabled(day == nil)
         }
       }
       .foregroundStyle(Color.ink)
       .frame(width: 292)
       .padding(16)
-      .background(Color.raised)
+      .background(Color.raised).dropdownPresentation()
     }
   }
   private func show() {
@@ -56,10 +56,10 @@ struct TintPicker: View {
           let size: CGFloat = large ? 26 : 22
           Circle().fill(tint.waves[0]).frame(width: size, height: size)
             .overlay(Circle().strokeBorder(Color.raised, lineWidth: isOn && !large ? 2 : 0).padding(1.5))
-            .overlay(Circle().strokeBorder(isOn ? Color.ink : .clear, lineWidth: 2).padding(large ? -4 : 0))
+            .overlay(Circle().strokeBorder(isOn ? Color.selectionOutline : .clear, lineWidth: 1).padding(large ? -3 : 0))
             .frame(minWidth: 24, maxWidth: 36, minHeight: large ? 34 : 32).contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.stashPlain)
         .accessibilityLabel(tint.label)
         .accessibilityAddTraits(isOn ? .isSelected : [])
       }
@@ -80,11 +80,11 @@ struct WeekdayPicker: View {
         Button {
           if !isOn { set(days.union([weekday])) } else if days.count > 1 { set(days.subtracting([weekday])) }
         } label: {
-          Text(name.prefix(2)).font(.system(size: 13, weight: .semibold)).foregroundStyle(isOn ? Color.paper : .ink)
+          Text(name.prefix(2)).font(.interface(size: 13, weight: .semibold)).foregroundStyle(isOn ? Color.paper : .ink)
             .frame(width: 32, height: 32).background(isOn ? Color.accent : .raisedFill, in: .circle)
             .frame(maxWidth: .infinity).contentShape(.rect)
         }
-        .buttonStyle(.plain).focusable(false).accessibilityLabel(name).accessibilityAddTraits(isOn ? .isSelected : [])
+        .buttonStyle(.stashPlain).focusable(false).accessibilityLabel(name).accessibilityAddTraits(isOn ? .isSelected : [])
       }
     }
   }

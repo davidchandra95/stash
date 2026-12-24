@@ -26,8 +26,8 @@ final class SyncTests {
     let library = Library(), folder = folder.appending(path: name)
     let storage = try await Storage.open(folder, in: library, idle: .milliseconds(20), longest: .milliseconds(50))
     if isConnected {
-      let login = try String(contentsOf: place.appending(path: "login"), encoding: .utf8).split(separator: "\n").map(String.init)
-      try await storage.signIn(server: server, username: login[0], password: login[1])
+      let key = try String(contentsOf: place.appending(path: "\(name).key"), encoding: .utf8)
+      try await storage.connect(server: server, apiKey: key)
     }
     return Device(library: library, storage: storage, folder: folder)
   }
@@ -193,11 +193,18 @@ final class SyncTests {
   @Test func saysWhatIsWrong() async throws {
     let a = try await device("a", isConnected: false)
     #expect(!a.storage.sync.isConnected)
-    await #expect(throws: StorageError(message: "Wrong username or password.")) {
-      try await a.storage.signIn(server: self.server, username: "tester", password: "not the password")
+    let wrong = String(repeating: "0", count: 64)
+    await #expect(throws: StorageError(message: "The sync API key is invalid or revoked. Enter a valid key in Sync settings.", code: "signedOut")) {
+      try await a.storage.connect(server: self.server, apiKey: wrong)
     }
-    await #expect(throws: StorageError.self) { try await a.storage.signIn(server: "http://localhost", username: "tester", password: "x") }
+    await #expect(throws: StorageError.self) { try await a.storage.connect(server: "http://localhost", apiKey: wrong) }
     #expect(!a.storage.sync.isConnected)
+
+    // A rejected replacement must leave the working connection intact.
+    let key = try String(contentsOf: place.appending(path: "a.key"), encoding: .utf8)
+    try await a.storage.connect(server: server, apiKey: key)
+    await #expect(throws: StorageError.self) { try await a.storage.connect(server: self.server, apiKey: wrong) }
+    await a.sync()
 
     // Start a fresh session so it must fetch the replaced token.
     let token = try await device("b").folder.appending(path: "test-token")
@@ -210,7 +217,7 @@ final class SyncTests {
     #expect(b.storage.sync.isPaused && b.storage.automaticSync == nil)
     try FileManager.default.removeItem(at: token)
     try FileManager.default.moveItem(at: valid, to: token)
-    #expect(b.storage.sync.problem?.contains("signed out") == true, "\(b.storage.sync.problem ?? "")")
+    #expect(b.storage.sync.problem?.contains("API key") == true, "\(b.storage.sync.problem ?? "")")
     b.storage.setAutomaticSync(minutes: 0)
     await b.sync()
     #expect(!b.storage.sync.needsCredentials && b.storage.automaticSync == nil)

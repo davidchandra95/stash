@@ -31,6 +31,11 @@ HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTIO
 CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
 OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+## Interface font
+
+[Inter](https://github.com/rsms/inter) is bundled under the SIL Open
+Font License 1.1. The app includes `Sources/Stash/Resources/Inter-OFL.txt`.
+
 ## Icons
 
 `Sources/Stash/Resources/icons.json` has the shapes of icons from

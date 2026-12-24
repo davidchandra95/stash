@@ -28,6 +28,10 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
+xcrun actool --compile "$PWD/$app/Contents/Resources" --platform macosx \
+  --minimum-deployment-target 27.0 --app-icon Stash \
+  --output-partial-info-plist "$PWD/build/icon.plist" "$PWD/Stash.icon"
+/usr/libexec/PlistBuddy -c 'Merge build/icon.plist' "$app/Contents/Info.plist"
 # A consistent development identity lets Keychain recognize subsequent builds.
 # Distribution certificates are only used when explicitly selected on this Mac.
 identity=${STASH_CODESIGN_IDENTITY:-}

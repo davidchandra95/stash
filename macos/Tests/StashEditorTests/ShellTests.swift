@@ -77,6 +77,103 @@ struct ShellTests {
     try await settle(0.12)
   }
 
+  /// This check briefly installs a real status item for the sample library.
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_TEST_PANEL"] != nil))
+  func capturesFromTheMenuBar() async throws {
+    if NSApp.activationPolicy() == .prohibited { NSApp.setActivationPolicy(.accessory) }
+    let bar = MenuBar(app)
+    app.bringForward = { _ in }
+    app.menuBar = bar
+    defer {
+      bar.hide()
+      app.preferences.showsMenuBarIcon = false
+      app.menuBar = nil
+    }
+    app.preferences.showsMenuBarIcon = true
+    bar.update()
+    try await settle(0.3)
+    app.closeMain()
+    try #require(bar.isInstalled && app.isMainClosed)
+    bar.show()
+    try await settle(0.4)
+    let panel = bar.panel, content = try #require(panel.contentView)
+    try #require(bar.isShown && panel.isVisible)
+    func snapshot(_ name: String) throws {
+      guard let folder = ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] else { return }
+      let image = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+      content.cacheDisplay(in: content.bounds, to: image)
+      try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: name + ".png"))
+    }
+    let task = try #require(fields(content).first)
+    panel.makeFirstResponder(task)
+    task.insertText("Book train", replacementRange: NSRange(location: NSNotFound, length: 0))
+    try await settle(0.4)
+    try snapshot("capture-task")
+    try await click(panel, CGPoint(x: 180, y: 110))
+    let picker = try #require(panel.childWindows?.first { $0.isVisible })
+    try await press(picker, "\u{f703}", 124)
+    try await press(picker, "\r", 36)
+    try await settle(0.3)
+    for _ in 0..<20 where picker.isVisible { try await settle(0.05) }
+    #expect(!app.library.tasks.contains { $0.title == "Book train" }, "Return must confirm the date before submitting the task")
+    try #require(bar.isShown && panel.isVisible && !picker.isVisible)
+    panel.makeFirstResponder(task)
+    task.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    try await settle(0.3)
+    let saved = try #require(app.library.tasks.first { $0.title == "Book train" })
+    #expect(saved.due == app.calendar.today.adding(days: 1))
+    try await click(panel, CGPoint(x: 116, y: 452))
+    try snapshot("capture-notes")
+    let note = try #require(fields(content).first { $0.owner.placeholder == "Write a quick note" })
+    panel.makeFirstResponder(note)
+    note.insertText("Tickets", replacementRange: NSRange(location: NSNotFound, length: 0))
+    note.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+    try await settle(0.3)
+    try snapshot("capture-added")
+    #expect(app.library.notes.last?.title == "Tickets" && app.isMainClosed)
+    let firstPinnedY: CGFloat = 150
+    let firstRecentY = firstPinnedY + 3 * DropdownList.rowHeight + 36 // Three pinned notes and the Recent heading.
+    try await click(panel, CGPoint(x: 106, y: firstRecentY))
+    #expect(!bar.isShown && !app.isMainClosed && app.note?.title == "Tickets")
+    app.closeMain()
+    bar.show()
+    try await settle(0.3)
+    try await click(panel, CGPoint(x: 106, y: firstPinnedY))
+    #expect(!bar.isShown && !app.isMainClosed && app.noteID == "garden")
+    let menu = bar.contextMenu()
+    #expect(menu.items.map(\.title) == ["Show Stash", "Settings…", "", "Hide Menu Bar Icon", "Quit Stash"])
+    menu.performActionForItem(at: 1)
+    #expect(app.overlay == .settings && !app.isMainClosed)
+    app.dismissOverlay()
+    app.closeMain()
+    menu.performActionForItem(at: 3)
+    #expect(!bar.isInstalled && !app.isMainClosed)
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_TEST_PANEL"] != nil))
+  func recordsShortcutInNarrowSettings() async throws {
+    if NSApp.activationPolicy() == .prohibited { NSApp.setActivationPolicy(.accessory) }
+    window.setContentSize(NSSize(width: 760, height: 560))
+    window.orderFrontRegardless()
+    defer { window.orderOut(nil) }
+    window.makeKey()
+    app.showSettings(.shortcuts)
+    try await settle(0.4)
+    try await click(window, CGPoint(x: 684, y: 160))
+    let picker = try #require(window.childWindows?.first { $0.isVisible })
+    func combination(_ key: String, _ code: UInt16) async throws {
+      let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: picker.windowNumber, context: nil,
+        characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+      NSApp.sendEvent(event)
+      try await settle(0.3)
+    }
+    try await combination("k", 40)
+    #expect(picker.isVisible && app.keyLabel(.newNote) == "⌘N", "Search already owns this shortcut")
+    try await combination("p", 35)
+    #expect(!picker.isVisible && app.keyLabel(.newNote) == "⌘P")
+  }
+
   @Test func givesTheTopBarItsClicks() async throws {
     let frame = try #require(window.contentView?.superview)
     for area in Area.allCases {
@@ -189,7 +286,18 @@ struct ShellTests {
     var stage = TaskStage.toDo
     let stages = MenuChoice.stages(stage) { stage = $0 }
     #expect(stages.map(\.title) == ["To do", "Doing", "Done", "Won't do"])
-    #expect(stages.map(\.icon) == ["circle", "circle-play", "circle-check", "circle-x"])
+    #expect(stages.map(\.icon) == ["circle.dotted", "circle-play", "circle-check", "circle-x"])
+    #expect(stages.compactMap(\.taskStage) == TaskStage.allCases)
+    #expect(stages.allSatisfy { $0.taskStage?.mark != nil })
+    #expect(stages.allSatisfy { $0.taskStage?.menuImage?.size.width == IconSize.compact })
+    for scheme in [ColorScheme.light, .dark] {
+      var environment = EnvironmentValues()
+      environment.colorScheme = scheme
+      for (choice, status) in zip(stages, TaskStage.allCases) {
+        #expect(choice.tint.resolve(in: environment) == status.color.resolve(in: environment))
+      }
+    }
+    #expect(priorities.allSatisfy { $0.taskStage == nil })
     #expect(stages.filter(\.selected).map(\.title) == ["To do"])
     stages[1].action()
     #expect(stage == .doing)
@@ -712,23 +820,51 @@ struct ShellTests {
   @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
   func creationCardPictures() async throws {
     let folder = URL(filePath: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"]!)
+    func capture(_ width: Int, _ height: Int, dark: Bool, file: String) async throws {
+      window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      window.setContentSize(NSSize(width: width, height: height))
+      try await settle(0.3)
+      let view = try #require(window.contentView)
+      let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      view.cacheDisplay(in: view.bounds, to: image)
+      try image.representation(using: .png, properties: [:])!.write(to: folder.appending(path: file))
+    }
     for area in [Area.projects, .habits] {
       app.show(area)
       try await settle()
       if area == .projects { app.newProject(from: .page) } else { app.newHabit(from: .page) }
       for (width, height, dark) in [(1280, 800, false), (1280, 800, true), (900, 650, false), (900, 650, true), (720, 480, false)] {
-        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        window.setContentSize(NSSize(width: width, height: height))
-        try await settle(0.3)
-        let view = try #require(window.contentView)
-        let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: image)
         let file = "\(area.title)-\(width)-\(dark ? "dark" : "light").png"
-        try image.representation(using: .png, properties: [:])!.write(to: folder.appending(path: file))
+        try await capture(width, height, dark: dark, file: file)
       }
       app.dismissOverlay()
       try await settle(0.25)
     }
+    app.openProject("shelf")
+    try await settle()
+    app.editProject("shelf")
+    try await capture(900, 650, dark: false, file: "edit-project-900.png")
+    try await capture(1280, 800, dark: true, file: "edit-project-1280.png")
+  }
+
+  @Test func editingMatchesProjectCreationAndCancelsCleanly() async throws {
+    let original = try #require(app.library.project("shelf"))
+    app.openProject(original.id)
+    app.newProject()
+    try await settle(0.3)
+    let creating = try #require(window.firstResponder as? LineView)
+    let size = creating.bounds.size
+    try await escape()
+    try await settle(0.25)
+    app.editProject(original.id)
+    try await settle(0.3)
+    let editing = try #require(window.firstResponder as? LineView)
+    #expect(editing.bounds.size == size)
+    #expect(editing.selectedRange() == NSRange(location: 0, length: original.name.utf16.count))
+    try await type("Draft only")
+    try await escape()
+    try await settle(0.25)
+    #expect(app.overlay == nil && app.library.project(original.id)?.name == original.name)
   }
 
   @Test func namesAProjectAtOnce() async throws {
@@ -1732,7 +1868,7 @@ struct ShellTests {
     #expect(app.library.task(original.id) == expected)
   }
 
-  @Test func calendarKeysRespectTypingAndOverlays() async throws {
+  @Test func calendarKeysRespectModifiersAndOverlays() async throws {
     app.show(.calendar)
     try await settle(0.25)
     func press(_ key: String, _ modifiers: NSEvent.ModifierFlags = []) -> Bool {
@@ -1752,17 +1888,79 @@ struct ShellTests {
     #expect(!press("m"))
     app.calendar.slot = nil
     try await settle()
-    let input = try field("Add to Inbox")
-    #expect(window.makeFirstResponder(input))
-    #expect(!press("w") && !press("t") && !press("\u{f703}"))
-    try await type("watch")
-    #expect(input.string == "watch")
-    window.makeFirstResponder(nil)
     app.present(.search)
     #expect(!press("d") && app.calendar.view == .week)
     app.dismissOverlay()
     app.show(.tasks)
     #expect(!press("d"))
+  }
+
+  @Test func calendarGridStaysInPlaceWhenTaskDetailsReplaceTheTray() async throws {
+    app.show(.calendar)
+    let task = try #require(app.library.unplanned().first)
+    let grid = app.calendar.drag
+    for width in [1060, 1280, 1512] {
+      window.setContentSize(NSSize(width: width, height: 800))
+      try await settle(0.3)
+      let hours = grid.hoursArea, allDay = grid.allDayArea
+      try #require(hours.width > 0 && allDay.width > 0)
+      app.selectTask(task.id)
+      try await settle(0.25)
+      #expect(grid.hoursArea.width == hours.width && grid.allDayArea.width == allDay.width)
+      app.selectedTaskID = nil
+      try await settle(0.25)
+      #expect(grid.hoursArea.width == hours.width && grid.allDayArea.width == allDay.width)
+    }
+  }
+
+  @Test func calendarTrayAddsUnscheduledTasksWithTheMonthOpenOrCollapsed() async throws {
+    defer { window.orderOut(nil) }
+    try await showCalendarForGestures()
+    let date = app.calendar.date
+    let content = try #require(window.contentView)
+    let width = content.bounds.width
+    let addButtonY: CGFloat = 353
+    #expect(!fields().contains { $0.owner.placeholder == "Add to Inbox" })
+
+    func capture(_ view: NSView, _ name: String, in rect: CGRect) throws {
+      guard let folder = ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] else { return }
+      let image = try #require(view.bitmapImageRepForCachingDisplay(in: rect))
+      view.cacheDisplay(in: rect, to: image)
+      try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: name + ".png"))
+    }
+
+    func openInbox(at y: CGFloat) async throws -> NSWindow {
+      try await click(window, CGPoint(x: width - 32, y: y))
+      let popup = try #require(window.childWindows?.first { $0.isVisible })
+      popup.alphaValue = 0
+      let panel = try #require(popup.contentView)
+      let input = try #require(fields(panel).first { $0.owner.placeholder == "Add to Inbox" })
+      #expect(popup.firstResponder === input && input.string.isEmpty)
+      #expect(popup.frame.width > TaskPanel.width)
+      try capture(panel, "tray-add", in: panel.bounds)
+      try await press(popup, "w", 13)
+      try await press(popup, "t", 17)
+      try await press(popup, "\u{f702}", 123)
+      #expect(input.string == "wt" && app.calendar.date == date && app.calendar.view == .week)
+      return popup
+    }
+
+    let tray = CGRect(x: width - TaskPanel.width, y: 56, width: TaskPanel.width, height: content.bounds.height - 56)
+    try capture(content, "tray-month", in: tray)
+    let first = try await openInbox(at: addButtonY)
+    defer { first.orderOut(nil) }
+    try await press(first, "\u{1b}", 53)
+    try await settle(0.3)
+    #expect(!first.isVisible && !app.library.tasks.contains { $0.title == "wt" })
+
+    try await click(window, CGPoint(x: tray.minX + 66, y: 84))
+    try capture(content, "tray-week", in: tray)
+    let second = try await openInbox(at: addButtonY - 5 * 32)
+    defer { second.orderOut(nil) }
+    try await press(second, "\r", 36)
+    try await settle(0.3)
+    let saved = try #require(app.library.unplanned(today: app.calendar.today).first { $0.title == "wt" })
+    #expect(!second.isVisible && saved.projectID == nil && saved.due == nil)
   }
 
   @Test func calendarPreviewAndUndoRespectWorkAndDeadline() throws {
@@ -1866,6 +2064,33 @@ struct ShellTests {
       context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
     NSApp.sendEvent(event)
     try await settle(0.05)
+  }
+
+  @Test func popoverMotionRespectsPreferencesAndClosesImmediately() throws {
+    var enabled = true
+    let motion = PopoverMotion { enabled }
+    defer { withExtendedLifetime(motion) {} }
+    let picker = NSPopover()
+    let controller = NSHostingController(rootView: Text("Picker"))
+    picker.contentViewController = controller
+    let panel = NSWindow(contentViewController: controller)
+    defer { panel.orderOut(nil) }
+    controller.view.wantsLayer = true
+    let layer = try #require(panel.contentView?.layer)
+    let center = NotificationCenter.default
+    center.post(name: NSPopover.willShowNotification, object: picker)
+    #expect(!picker.animates)
+    center.post(name: NSPopover.didShowNotification, object: picker)
+    if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+      #expect(layer.animation(forKey: "stash.popover")?.duration == 0.16)
+    }
+    picker.animates = true
+    center.post(name: NSPopover.willCloseNotification, object: picker)
+    #expect(!picker.animates)
+    layer.removeAnimation(forKey: "stash.popover")
+    enabled = false
+    center.post(name: NSPopover.didShowNotification, object: picker)
+    #expect(layer.animation(forKey: "stash.popover") == nil)
   }
 
   @Test func calendarDatePopoverOwnsArrowsAndEscape() async throws {
@@ -2388,21 +2613,22 @@ struct ShellTests {
 
   /// Only test-sync.sh starts a server for it.
   @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SYNC_TEST_URL"] != nil))
-  func signsInWithTheForm() async throws {
+  func connectsWithTheForm() async throws {
     let folder = Self.folder(), environment = ProcessInfo.processInfo.environment
     defer { try? FileManager.default.removeItem(at: folder) }
-    let login = try String(contentsOf: URL(filePath: environment["STASH_SYNC_TEST_DIR"]!).appending(path: "login"), encoding: .utf8).split(separator: "\n").map(String.init)
+    let keyURL = URL(filePath: environment["STASH_SYNC_TEST_DIR"]!).appending(path: "form.key")
+    let apiKey = try String(contentsOf: keyURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
     let app = AppModel(library: Library())
     try await app.open(folder)
     app.showSettings(.sync)
     let window = try await Self.window(app, NSSize(width: 1100, height: 700), dark: false)
     defer { window.close() }
     try await settle(0.5)
-    for (index, text) in [environment["STASH_SYNC_TEST_URL"]!, login[0], login[1]].enumerated() {
+    for (index, text) in [environment["STASH_SYNC_TEST_URL"]!, apiKey].enumerated() {
       let field = try #require(window.firstResponder as? NSTextView, "The field \(index) has the cursor")
       field.insertText(text, replacementRange: field.selectedRange())
       try await settle(0.1)
-      if index < 2 { field.insertTab(nil) } else { field.insertNewline(nil) }
+      if index == 0 { field.insertTab(nil) } else { field.insertNewline(nil) }
       try await settle(0.1)
     }
     for _ in 0..<50 where app.storage?.sync.isConnected != true { try await settle(0.05) }
@@ -2444,7 +2670,7 @@ struct ShellTests {
     var state = SyncState()
     (state.isConnected, state.server, state.minutes) = (true, "https://stash.example.com", 5)
     (state.needsCredentials, state.pending) = (true, 3)
-    state.problem = "Stash couldn’t access the sync token in Keychain. Click Sync now to allow access, or sign in again."
+    state.problem = "Stash couldn’t access the sync API key in Keychain. Click Sync now to allow access or update the key in Sync settings."
     storage.sync = state
     for (mode, appearance, width, height) in [("light", NSAppearance.Name.aqua, 900, 650), ("dark", .darkAqua, 1280, 800)] {
       window.setContentSize(NSSize(width: width, height: height))
@@ -2516,6 +2742,26 @@ struct ShellTests {
     try await draw("settings-problem", MainWindow(app: app), NSSize(width: 1240, height: 800), sync)
     app.showSettings(.shortcuts)
     try await draw("settings-shortcuts", MainWindow(app: app), NSSize(width: 760, height: 560))
+  }
+
+  @Test func settlingDoesNotRestartAutosave() async throws {
+    let folder = Self.folder()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let app = AppModel(library: Library())
+    try await app.open(folder)
+    let storage = try #require(app.storage)
+    app.newNote(titled: "Before")
+    let note = try #require(app.note)
+    try #require(await app.save())
+
+    note.title = "After"
+    note.view.insertText("Latest draft", replacementRange: NSRange(location: NSNotFound, length: 0))
+    // The list updates after 600 ms. The 750 ms deadline still starts at the last key.
+    try await Task.sleep(for: .seconds(1))
+    let saved = try await storage.file.loadedNote(note.id)
+    #expect(saved.record.title == note.title)
+    #expect(saved.content == note.doc)
+    #expect(await app.save())
   }
 
   @Test func opensAndSavesStoredNotes() async throws {
@@ -2902,7 +3148,16 @@ struct ShellTests {
       app.show(.tasks)
       app.newFilter()
     }
+    let long = { (app: AppModel) in
+      app.library.updateProject("shop") { $0.name = String(repeating: "Summer campaign ", count: 6) }
+      var filter = app.filter("work")!
+      filter.projects = ["shop"]
+      filter.tags = [String(repeating: "international", count: 5)]
+      app.save(filter)
+      app.editFilter(filter.id)
+    }
     for (name, dark, width, prepare) in [
+      ("filter-long", false, 720.0, long), ("filter-long-dark", true, 900, long),
       ("filter", false, 1240.0, work), ("filter-dark", true, 1240, work), ("filter-form", false, 1240, form), ("filter-form-dark", true, 1240, form),
       ("filter-many", false, 1240, many), ("filter-small", true, 720, many), ("narrow-filter", false, 720, { $0.openFilter("work"); $0.selectedTaskID = "task-1" }),
     ] as [(String, Bool, Double, (AppModel) -> Void)] {

@@ -302,19 +302,10 @@ pub async fn sync_status(service: tauri::State<'_, Arc<Service>>) -> Result<sync
 #[tauri::command]
 pub async fn configure_sync(
     url: String,
-    token: String,
+    api_key: String,
     service: tauri::State<'_, Arc<Service>>,
 ) -> Result<sync::Status> {
-    blocking(&service, move |s| s.configure_sync(&url, &token)).await
-}
-#[tauri::command]
-pub async fn sign_in_sync(
-    url: String,
-    username: String,
-    password: String,
-    service: tauri::State<'_, Arc<Service>>,
-) -> Result<sync::Status> {
-    blocking(&service, move |s| s.sign_in_sync(&url, &username, &password)).await
+    blocking(&service, move |s| s.configure_sync(&url, &api_key)).await
 }
 #[tauri::command]
 pub async fn sync_library(

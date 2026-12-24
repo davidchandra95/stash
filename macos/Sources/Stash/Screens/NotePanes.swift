@@ -20,7 +20,7 @@ struct InfoPane: View {
         let top = headings.map(\.level).min() ?? 1
         ForEach(headings) { heading in
           PaneRow(action: { note.jump(to: heading) }) {
-            Text((heading.number.map { "\($0). " } ?? "") + heading.title).font(.system(size: 15, weight: heading.level == top ? .semibold : .regular)).lineLimit(2)
+            Text((heading.number.map { "\($0). " } ?? "") + heading.title).font(.interface(size: 15, weight: heading.level == top ? .semibold : .regular)).lineLimit(2)
               .multilineTextAlignment(.leading)
           }
           .padding(.leading, CGFloat(min(heading.level - top, 4)) * 14)
@@ -31,9 +31,8 @@ struct InfoPane: View {
           let notes = backlinks.compactMap { app.library.note($0) }.filter { !$0.isTrashed }
           if notes.isEmpty, unreadable == 0 { hint("No other note links here yet.") }
           ForEach(notes) { other in
-            PaneRow(action: { app.open(other.id, inNewTab: NSEvent.modifierFlags.contains(.command), followedFrom: note.id) }) {
-              Thumbnail(tint: app.tint(of: other), seed: other.id, size: 24)
-              Text(other.displayTitle).font(.system(size: 15)).lineLimit(1)
+            LinkedNoteRow(app: app, note: other) {
+              app.open(other.id, inNewTab: NSEvent.modifierFlags.contains(.command), followedFrom: note.id)
             }
             .contextMenu { NoteItems(app: app, note: other) }
           }
@@ -45,8 +44,8 @@ struct InfoPane: View {
         section("Tasks") {
           ForEach(tasks) { task in
             PaneRow(action: { app.reveal(task) }) {
-              Icon(task.stage.menuIcon).foregroundStyle(Color.secondaryInk)
-              Text(task.title).font(.system(size: 15)).strikethrough(task.isCancelled).lineLimit(1)
+              TaskStageMark(stage: task.stage).accessibilityHidden(true)
+              Text(task.title).font(InterfaceType.listTitle).strikethrough(task.isCancelled).lineLimit(1)
                 .accessibilityLabel("\(task.title), \(task.stage.label)")
             }
           }
@@ -73,11 +72,11 @@ struct InfoPane: View {
     } catch is CancellationError {} catch { problem = "Links to this note could not be read. \(error.localizedDescription)" }
   }
   private func hint(_ text: String) -> some View {
-    Text(text).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
+    Text(text).font(InterfaceType.message).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
   }
   private func section(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text(title).font(.system(size: 17, weight: .bold)).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
+      SectionHeading(title: title, inPanel: true).padding(.bottom, 6)
       content()
     }
     .padding(.top, 22)
@@ -96,16 +95,16 @@ struct HistoryPane: View {
   var body: some View {
     PaneFrame(title: "Version history", close: { app.notePane = nil }) {
       VStack(alignment: .leading, spacing: 0) {
-        PaneRow(isSelected: chosen == nil, action: { chosen = nil }) { Text("Current version").font(.system(size: 15, weight: .medium)) }
+        PaneRow(isSelected: chosen == nil, action: { chosen = nil }) { Text("Current version").font(.interface(size: 15, weight: .medium)) }
           .padding(.top, 12)
         ForEach(days, id: \.day) { group in
-          Text(group.day.name(today: app.today)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.secondaryInk).padding(.top, 14).padding(.bottom, 2)
+          Text(group.day.name(today: app.today)).font(.interface(size: 13, weight: .semibold)).foregroundStyle(Color.secondaryInk).padding(.top, 14).padding(.bottom, 2)
           ForEach(group.versions) { version in
             PaneRow(isSelected: chosen == version, action: { chosen = version }) {
               VStack(alignment: .leading, spacing: 2) {
-                Text(version.date.formatted(date: .omitted, time: .shortened)).font(.system(size: 15, weight: .medium)).monospacedDigit()
+                Text(version.date.formatted(date: .omitted, time: .shortened)).font(.interface(size: 15, weight: .medium)).monospacedDigit()
                 Text((version.title == note.title ? "" : "“\(version.title.isEmpty ? "Untitled" : version.title)” ") + (version.preview.isEmpty ? "No text" : version.preview.split(whereSeparator: \.isWhitespace).joined(separator: " ")))
-                  .font(.system(size: 13)).foregroundStyle(Color.secondaryInk).lineLimit(2).multilineTextAlignment(.leading)
+                  .font(.interface(size: 13)).foregroundStyle(Color.secondaryInk).lineLimit(2).multilineTextAlignment(.leading)
               }
               .padding(.vertical, 3)
             }
@@ -120,13 +119,13 @@ struct HistoryPane: View {
     .safeAreaInset(edge: .bottom, spacing: 0) {
       if let chosen {
         VStack(alignment: .leading, spacing: 12) {
-          Text(content?.plainText ?? "").font(.system(size: 14)).lineSpacing(3).lineLimit(nil).textSelection(.enabled)
+          Text(content?.plainText ?? "").font(.interface(size: 14)).lineSpacing(3).lineLimit(nil).textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .topLeading).padding(14)
             .inScroll(height: 220)
             .background(Color.fill, in: .rect(cornerRadius: 12))
           Button("Restore this version") { restore(chosen) }.buttonStyle(BlockButtonStyle(isPrimary: true)).focusable(false).disabled(content == nil)
         }
-        .padding(18)
+        .padding(Spacing.panelInset)
         .background(Color.paper)
         .overlay(alignment: .top) { Divider().overlay(Color.line) }
       }
@@ -150,7 +149,7 @@ struct HistoryPane: View {
     return days
   }
   private func hint(_ text: String) -> some View {
-    Text(text).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true).padding(.top, 14)
+    Text(text).font(InterfaceType.message).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true).padding(.top, 14)
   }
   private func read() async {
     guard let storage = app.storage else { return versions = [] }
@@ -181,13 +180,15 @@ struct BesidePane: View {
       HStack(spacing: 10) {
         if let entry = app.library.note(note.id) {
           Thumbnail(tint: app.tint(of: entry), seed: entry.id, size: 22)
-          Text(entry.displayTitle).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+          Text(entry.displayTitle).font(InterfaceType.documentTitle).lineLimit(1)
         }
         Spacer(minLength: 0)
-        IconButton(title: "Open on its own", symbol: "maximize-2") { app.open(note.id) }
-        IconButton(title: "Close", symbol: "x") { app.notePane = nil }
+        HStack(spacing: Spacing.toolbar) {
+          IconButton(title: "Open on its own", symbol: "maximize-2") { app.open(note.id) }
+          IconButton(title: "Close", symbol: "x") { app.notePane = nil }
+        }
       }
-      .padding(.leading, 18).padding(.trailing, 10)
+      .padding(.leading, Spacing.panelInset).padding(.trailing, 10)
       .frame(height: 48)
       Divider().overlay(Color.line)
       NoteScreen(app: app, note: note)
@@ -204,20 +205,40 @@ private struct PaneFrame<Content: View>: View {
     StashScrollView {
       VStack(alignment: .leading, spacing: 0) { content }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 18).padding(.bottom, 28)
+        .padding(.horizontal, Spacing.panelInset).padding(.bottom, 28)
     }
     .safeAreaInset(edge: .top, spacing: 0) {
       HStack {
-        Text(title).font(.system(size: 17, weight: .bold)).accessibilityAddTraits(.isHeader)
+        Text(title).font(InterfaceType.panelHeading).accessibilityAddTraits(.isHeader)
         Spacer()
         IconButton(title: "Close", symbol: "x", action: close)
       }
-      .padding(.leading, 18).padding(.trailing, 10)
+      .padding(.leading, Spacing.panelInset).padding(.trailing, 10)
       .frame(height: 52)
       .background(Color.paper)
     }
   }
 }
+/// Backlinks and task mentions open the same kind of note.
+struct LinkedNoteRow: View {
+  let app: AppModel
+  let note: Note
+  let open: () -> Void
+
+  var body: some View {
+    Button(action: open) {
+      HStack(spacing: 10) {
+        Thumbnail(tint: app.tint(of: note), seed: note.id, size: 24)
+        Text(note.displayTitle).font(InterfaceType.listTitle).lineLimit(1)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .frame(height: 36).padding(.horizontal, 8)
+    }
+    .buttonStyle(RowButtonStyle()).focusable(false)
+    .help(note.displayTitle).padding(.horizontal, -8)
+  }
+}
+
 private struct PaneRow<Content: View>: View {
   var isSelected = false
   let action: () -> Void
@@ -228,7 +249,7 @@ private struct PaneRow<Content: View>: View {
         .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
         .padding(.horizontal, 8)
     }
-    .buttonStyle(RowButtonStyle(isSelected: isSelected, radius: 9))
+    .buttonStyle(RowButtonStyle(isSelected: isSelected))
     .focusable(false)
     .padding(.horizontal, -8)
     .accessibilityAddTraits(isSelected ? .isSelected : [])

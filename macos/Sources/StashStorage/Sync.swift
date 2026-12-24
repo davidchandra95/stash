@@ -6,7 +6,7 @@ import StashModel
 public struct SyncState: Equatable, Sendable {
   public internal(set) var isConnected = false
   public internal(set) var isRunning = false
-  /// The address of the server, kept after signing out of it.
+  /// The saved server URL.
   public internal(set) var server = ""
   public internal(set) var lastSync: Date?
   /// Changes made here that the server doesn't have yet.
@@ -29,15 +29,9 @@ struct SyncRecord: Decodable {
 extension Storage {
   // MARK: Connecting
 
-  /// Connects this library to a server. The password is only sent to it, never kept.
-  /// Nothing syncs yet.
-  public func signIn(server: String, username: String, password: String) async throws {
-    try await connect("sign_in_sync", ["url": server, "username": username, "password": password])
-  }
-  /// Connects with a token made on the server.
-  public func connect(server: String, token: String) async throws { try await connect("configure_sync", ["url": server, "token": token]) }
-  private func connect(_ call: String, _ input: [String: String]) async throws {
-    let status: SyncRecord = try await file.call(call, input, usesNetwork: true)
+  /// Verifies the key and library before saving the connection. No notes are sent.
+  public func connect(server: String, apiKey: String) async throws {
+    let status: SyncRecord = try await file.call("configure_sync", ["url": server, "apiKey": apiKey], usesNetwork: true)
     sync.problem = nil
     sync.needsCredentials = false
     showSync(status)

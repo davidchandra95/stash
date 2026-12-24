@@ -8,7 +8,7 @@ struct PDFShelf: View {
   var body: some View {
     StashScrollView {
       VStack(alignment: .leading, spacing: 16) {
-        HStack(spacing: 10) {
+        HStack(spacing: Spacing.pageActions) {
           IconButton(title: "Back to notes", symbol: "arrow-left") { app.pdfs.showingLibrary = false }
           PageTitle("PDFs")
           Spacer()
@@ -18,9 +18,9 @@ struct PDFShelf: View {
           .buttonStyle(BlockButtonStyle(isPrimary: true)).disabled(app.pdfs.importing)
         }
         Text("PDFs stay on this Mac. Companion notes sync like other notes.")
-          .font(.system(size: 14)).foregroundStyle(Color.secondaryInk)
+          .font(.interface(size: 14)).foregroundStyle(Color.secondaryInk)
         if let problem = app.pdfs.problem {
-          Text(problem).foregroundStyle(Color.late)
+          Text(problem).font(InterfaceType.message).foregroundStyle(Color.late)
           Button("Retry") { Task { await app.refreshPDFs() } }.buttonStyle(BlockButtonStyle())
         } else if app.pdfs.library.documents.isEmpty {
           EmptyMessage(title: "No PDFs yet", message: "Import a PDF to read it and take notes alongside it.")
@@ -31,16 +31,16 @@ struct PDFShelf: View {
                 HStack(spacing: 14) {
                   Icon("file-text", size: 22).frame(width: 42, height: 48).background(Color.fill, in: .rect(cornerRadius: 9))
                   VStack(alignment: .leading, spacing: 5) {
-                    Text(item.name).font(.system(size: 16, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                    Text(item.name).font(.interface(size: 16, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                     Text(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))
-                      .font(.system(size: 13)).foregroundStyle(Color.secondaryInk)
+                      .font(.interface(size: 13)).foregroundStyle(Color.secondaryInk)
                   }
                   Spacer()
                   if let id = app.pdfs.library.companions[item.id], app.library.note(id)?.isTrashed == false {
                     Icon("notebook-pen", size: 16).help("Has a companion note")
                   }
                   Text(item.unavailable ? "File unavailable" : "Page \(item.reading.page)")
-                    .font(.system(size: 14)).monospacedDigit().foregroundStyle(item.unavailable ? Color.late : .secondaryInk)
+                    .font(.interface(size: 14)).monospacedDigit().foregroundStyle(item.unavailable ? Color.late : .secondaryInk)
                   Icon("chevron-right", size: 15).foregroundStyle(Color.secondaryInk)
                 }
                 .padding(12)
@@ -51,8 +51,70 @@ struct PDFShelf: View {
           }
         }
       }
-      .padding(28).frame(maxWidth: 1100).frame(maxWidth: .infinity)
+      .pageFrame(.library).frame(maxWidth: .infinity)
     }
+  }
+}
+
+private extension AppModel {
+  var pdfActionsBusy: Bool { pdfs.busy || storage?.sync.isRunning == true }
+  func compactPDF(width: CGFloat) -> Bool { width < 728 && pdfNote != nil }
+}
+
+struct PDFBar: View {
+  let app: AppModel
+  let reader: PDFReader
+
+  var body: some View {
+    GeometryReader { geometry in
+      let compact = app.compactPDF(width: geometry.size.width)
+      if app.isFocusMode && !compact { FocusBar(app: app) }
+      else { header(compact, width: geometry.size.width) }
+    }
+    .frame(height: 56)
+  }
+
+  private func header(_ compact: Bool, width: CGFloat) -> some View {
+    @Bindable var desk = app.pdfs
+    let noteOnly = compact && desk.compactNote
+    return HStack(spacing: Spacing.toolbar) {
+      Color.clear.frame(width: 70, height: 1)
+      IconButton(title: app.commandHelp("Back to PDFs", .back), symbol: "arrow-left") { app.leavePDF() }
+      IconButton(title: app.commandHelp(reader.showsContents ? "Hide contents" : "Show contents", .sidebar),
+                 symbol: "panel-left", isOn: reader.showsContents && !noteOnly) {
+        if noteOnly { desk.compactNote = false; reader.showsContents = true }
+        else { reader.showsContents.toggle() }
+      }
+      .disabled(reader.count == 0)
+      Spacer(minLength: 0)
+      if compact {
+        Tabs("Pane", selection: $desk.compactNote, [false: "PDF", true: "Notes"])
+        IconButton(title: "Hide companion note", symbol: "panel-right", isOn: true) { app.hidePDFNote() }
+      } else if reader.count > 0 || desk.library.companions[reader.item.id] != nil {
+        let paired = app.pdfNote != nil
+        Button {
+          if paired { app.hidePDFNote() } else { Task { await app.pdfAction(.takeNotes) } }
+        } label: {
+          Label(companionTitle, icon: "columns-2")
+        }
+        .buttonStyle(BlockButtonStyle(isRaised: !paired)).fixedSize().disabled(!paired && app.pdfActionsBusy)
+        .accessibilityAddTraits(paired ? .isSelected : [])
+        .help(paired ? "Hide companion note" : "Open a note beside this PDF")
+      }
+      IconButton(title: app.commandHelp(app.isFocusMode ? "Leave focus mode" : "Focus mode", .focus),
+                 symbol: app.isFocusMode ? "minimize-2" : "maximize-2") { app.isFocusMode.toggle() }
+    }
+    .padding(.horizontal, 14).frame(height: 56)
+    .overlay {
+      Text(reader.item.name).font(InterfaceType.documentTitle).lineLimit(1).truncationMode(.middle)
+        .frame(maxWidth: max(60, width - (compact ? 488 : 424))).help(reader.item.name)
+    }
+    .background { WindowHandle().background(Color.paper) }
+  }
+
+  private var companionTitle: String {
+    if let id = app.pdfs.library.companions[reader.item.id], app.library.note(id)?.isTrashed == true { return "Note in Trash" }
+    return "Note beside"
   }
 }
 
@@ -68,13 +130,9 @@ struct PDFWorkspace: View {
   var body: some View {
     GeometryReader { geometry in
       let width = geometry.size.width
-      let compact = width < 728 && app.pdfNote != nil
+      let compact = app.compactPDF(width: width)
       let noteOnly = compact && app.pdfs.compactNote
       VStack(spacing: 0) {
-        if app.isFocusMode && !compact { FocusBar(app: app).zIndex(1) }
-        else { header(compact, width: width).zIndex(1) }
-        if !app.isFocusMode, app.tabs.count + app.pdfs.tabs.count > 1 { TabRow(app: app) }
-        Divider().overlay(Color.line)
         if reader.showsFind { findBar }
         HStack(spacing: 0) {
           let split = min(max(360, (width - 8) * app.pdfs.fraction), max(360, width - 368))
@@ -90,6 +148,7 @@ struct PDFWorkspace: View {
           }
         }
         .frame(maxHeight: .infinity)
+        .pageReveal(on: app.pdfs.compactNote)
       }
     }
     .onChange(of: reader.position.page, initial: true) { if !editingPage { page = "\(reader.position.page)" } }
@@ -113,7 +172,7 @@ struct PDFWorkspace: View {
         if sidebar > 0 { PDFContents(reader: reader).frame(width: sidebar) }
         PDFCanvas(reader: reader).clipped()
           .overlay(alignment: .bottom) {
-            if reader.count > 0 { tools(width: width - sidebar).padding(.bottom, 20) }
+            if reader.count > 0 { tools(width: width - sidebar).padding(.bottom, Spacing.dockBottom) }
           }
           .overlay { if reader.count == 0 { ProgressView().controlSize(.small) } }
       }
@@ -121,7 +180,7 @@ struct PDFWorkspace: View {
         if reader.showsContents && floating {
           ZStack(alignment: .leading) {
             Button { reader.showsContents = false } label: { Color.clear.contentShape(.rect) }
-              .buttonStyle(.plain).focusable(false).accessibilityLabel("Close contents")
+              .buttonStyle(.stashPlain).focusable(false).accessibilityLabel("Close contents")
             PDFContents(reader: reader, dismissOnJump: true).frame(width: 260)
           }
         }
@@ -129,49 +188,6 @@ struct PDFWorkspace: View {
     }
   }
 
-  private func header(_ compact: Bool, width: CGFloat) -> some View {
-    @Bindable var desk = app.pdfs
-    let noteOnly = compact && desk.compactNote
-    return HStack(spacing: 6) {
-      Color.clear.frame(width: 70, height: 1)
-      IconButton(title: app.commandHelp("Back to PDFs", .back), symbol: "arrow-left") { app.leavePDF() }
-      IconButton(title: app.commandHelp(reader.showsContents ? "Hide contents" : "Show contents", .sidebar),
-                 symbol: "panel-left", isOn: reader.showsContents && !noteOnly) {
-        if noteOnly { desk.compactNote = false; reader.showsContents = true }
-        else { reader.showsContents.toggle() }
-      }
-      .disabled(reader.count == 0)
-      Spacer(minLength: 0)
-      if compact {
-        Tabs("Pane", selection: $desk.compactNote, [false: "PDF", true: "Notes"])
-        IconButton(title: "Hide companion note", symbol: "panel-right", isOn: true) { app.hidePDFNote() }
-      } else if reader.count > 0 || desk.library.companions[reader.item.id] != nil {
-        let paired = app.pdfNote != nil
-        Button {
-          if paired { app.hidePDFNote() } else { Task { await app.pdfAction(.takeNotes) } }
-        } label: {
-          Label(companionTitle, icon: "columns-2")
-        }
-        .buttonStyle(BlockButtonStyle(isRaised: !paired)).fixedSize().disabled(!paired && busy)
-        .accessibilityAddTraits(paired ? .isSelected : [])
-        .help(paired ? "Hide companion note" : "Open a note beside this PDF")
-      }
-      IconButton(title: app.commandHelp(app.isFocusMode ? "Leave focus mode" : "Focus mode", .focus),
-                 symbol: app.isFocusMode ? "minimize-2" : "maximize-2") { app.isFocusMode.toggle() }
-    }
-    .padding(.horizontal, 14).frame(height: 56)
-    .overlay {
-      Text(reader.item.name).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-        .frame(maxWidth: max(60, width - (compact ? 488 : 424))).help(reader.item.name)
-    }
-    .background { WindowHandle().background(Color.paper) }
-  }
-
-  private var busy: Bool { app.pdfs.busy || app.storage?.sync.isRunning == true }
-  private var companionTitle: String {
-    if let id = app.pdfs.library.companions[reader.item.id], app.library.note(id)?.isTrashed == true { return "Note in Trash" }
-    return "Note beside"
-  }
 
   private func tools(width: CGFloat) -> some View {
     let wide = width >= 550
@@ -198,14 +214,14 @@ struct PDFWorkspace: View {
       tool(app.commandHelp("Find in PDF", .find), "search", selected: reader.showsFind) {
         if reader.showsFind { dismissFind() } else { reader.showsFind = true }
       }
-      tool("Add page reference", "bookmark", enabled: !busy) { Task { await app.pdfAction(.reference) } }
+      tool("Add page reference", "bookmark", enabled: !app.pdfActionsBusy) { Task { await app.pdfAction(.reference) } }
       tool("Add selected quote to note", "quote", label: wide ? "Add to note" : nil,
-           enabled: !busy && reader.hasSelection) { Task { await app.pdfAction(.quote) } }
+           enabled: !app.pdfActionsBusy && reader.hasSelection) { Task { await app.pdfAction(.quote) } }
     }
-    .font(.system(size: 14, weight: .medium)).monospacedDigit().foregroundStyle(.white)
+    .font(.interface(size: 14, weight: .medium)).monospacedDigit().foregroundStyle(.white)
     .padding(6)
     .background {
-      Capsule().fill(Color(nsColor: .adaptive(0x0c0c0d, 0x2d2d31)))
+      Capsule().fill(Color.dock)
         .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
     }
     .accessibilityElement(children: .contain).accessibilityLabel("PDF tools")
@@ -223,13 +239,13 @@ struct PDFWorkspace: View {
           Icon(icon, size: 16)
           if let label { Text(label).fontWeight(.semibold) }
         }
-        .foregroundStyle(.white.opacity(enabled ? 1 : 0.45))
+        .foregroundStyle(.white)
         .padding(.horizontal, label == nil ? 0 : 10).frame(minWidth: 31, minHeight: 34)
         .background(.white.opacity(selected || hovered && enabled ? 0.16 : 0), in: .capsule)
         .contentShape(.rect)
       }
     }
-    .buttonStyle(.plain).focusable(false).fixedSize().disabled(!enabled).help(title).accessibilityLabel(title)
+    .buttonStyle(.stashPlain).focusable(false).fixedSize().disabled(!enabled).help(title).accessibilityLabel(title)
   }
 
   private func changeZoom(_ factor: Double) {
@@ -257,19 +273,22 @@ struct PDFWorkspace: View {
     @Bindable var reader = reader
     return HStack(spacing: 8) {
       Icon("search", size: 16)
-      TextField("Find in PDF", text: $reader.query).textFieldStyle(.plain).focused($finding)
+      TextField("Find in PDF", text: $reader.query).textFieldStyle(.plain).font(InterfaceType.field).focused($finding)
+        .padding(.horizontal, 8).frame(height: 32).fieldOutline(isFocused: finding)
         .onSubmit { reader.moveMatch(NSEvent.modifierFlags.contains(.shift) ? -1 : 1) }
         .onExitCommand { dismissFind() }
       if reader.searching { ProgressView().controlSize(.small) }
       if !reader.query.isEmpty {
         Text(reader.matches.isEmpty ? (reader.searching ? "Searching…" : "No matches") : "\(reader.match + 1) of \(reader.matches.count)")
-          .foregroundStyle(Color.secondaryInk).monospacedDigit()
+          .font(InterfaceType.supporting).foregroundStyle(Color.secondaryInk).monospacedDigit()
       }
-      IconButton(title: "Previous match", symbol: "chevron-up") { reader.moveMatch(-1) }
-      IconButton(title: "Next match", symbol: "chevron-down") { reader.moveMatch(1) }
-      IconButton(title: "Close search", symbol: "x", action: dismissFind)
+      HStack(spacing: Spacing.findActions) {
+        IconButton(title: "Previous match", symbol: "chevron-up") { reader.moveMatch(-1) }
+        IconButton(title: "Next match", symbol: "chevron-down") { reader.moveMatch(1) }
+        IconButton(title: "Close search", symbol: "x", action: dismissFind)
+      }
     }
-    .font(.system(size: 14)).padding(.horizontal, 16).frame(height: 42)
+    .padding(.horizontal, 16).frame(height: 42)
     .overlay(alignment: .bottom) { Divider().overlay(Color.line) }
   }
   private func dismissFind() { reader.query = ""; reader.showsFind = false }
@@ -280,7 +299,7 @@ struct PDFWorkspace: View {
       UserDefaults.standard.set(app.pdfs.fraction, forKey: "pdf.split." + reader.item.id)
     }
     return Rectangle().fill(resizing ? Color.accent : .line).frame(width: 1)
-      .frame(width: 8).contentShape(.rect).pointerStyle(.frameResize(position: .trailing))
+      .frame(width: 8).contentShape(.rect).pointerStyle(.columnResize)
       .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { drag in
         if initial == nil { initial = split }
         move((initial ?? split) + drag.translation.width)

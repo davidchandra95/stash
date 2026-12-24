@@ -8,7 +8,7 @@ struct HomeScreen: View {
   var body: some View {
     StashScrollView {
       VStack(alignment: .leading, spacing: 0) {
-        Text("What’s on your mind?").font(.system(size: 46, weight: .heavy)).tracking(-1.2)
+        Text("What’s on your mind?").font(.interface(size: 46, weight: .heavy)).tracking(-1.2)
           .accessibilityAddTraits(.isHeader)
           .padding(.bottom, 20)
         AskBox(app: app).zIndex(1)
@@ -30,7 +30,7 @@ struct HomeScreen: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
-      .padding(.horizontal, 32)
+      .padding(.horizontal, Spacing.pageInset)
       .padding(.top, 48)
       .padding(.bottom, 60)
       .frame(maxWidth: 1184)
@@ -82,7 +82,7 @@ struct HomeScreen: View {
         Divider().overlay(Color.line)
       }
       if tasks.isEmpty {
-        Text("Nothing planned. Enjoy it.").font(.system(size: 15)).foregroundStyle(Color.secondaryInk).padding(.vertical, 14)
+        Text("Nothing planned. Enjoy it.").font(.interface(size: 15)).foregroundStyle(Color.secondaryInk).padding(.vertical, 14)
       }
       TodaysHabits(app: app).padding(.top, 32)
     }
@@ -94,7 +94,7 @@ private struct AskBox: View {
   let app: AppModel
   @State private var text = ""
   @State private var highlighted = 0
-  @State private var isFocused = false
+  @State private var focus: FieldFocus = .none
 
   private struct Choice: Identifiable {
     let id: String
@@ -126,7 +126,7 @@ private struct AskBox: View {
     let choices = choices
     HStack(spacing: 10) {
       InputField(
-        text: $text, placeholder: "Write a note, add a task, or search", size: 18, onFocus: { isFocused = $0 }
+        text: $text, placeholder: "Write a note, add a task, or search", size: 18, onFocus: { focus = $0 }
       ) { key, _ in
         switch key {
         case .up where !choices.isEmpty: highlighted = (highlighted + choices.count - 1) % choices.count
@@ -143,17 +143,17 @@ private struct AskBox: View {
           .frame(width: 46, height: 46)
           .background(Color.ink, in: .rect(cornerRadius: 13))
       }
-      .buttonStyle(.plain)
+      .buttonStyle(.stashPlain)
       .help("Continue")
       .accessibilityLabel("Continue")
     }
     .padding(.leading, 20)
     .padding(.trailing, 8)
     .frame(height: 62)
-    .background(isFocused ? Color.raised : .fill, in: .rect(cornerRadius: 18))
-    .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(isFocused ? Color.ink : .clear, lineWidth: 2))
+    .background(focus != .none ? Color.raised : .fill, in: .rect(cornerRadius: 18))
+    .overlay(FieldOutline(focus: focus, radius: 18))
     .overlay(alignment: .top) {
-      if isFocused, !choices.isEmpty { list(choices).offset(y: 70) }
+      if focus != .none, !choices.isEmpty { list(choices).offset(y: 70) }
     }
     .onChange(of: text) { highlighted = 0 }
   }
@@ -163,11 +163,10 @@ private struct AskBox: View {
         Button { run(choices, index) } label: {
           HStack(spacing: 12) {
             Icon(choice.symbol).foregroundStyle(Color.secondaryInk).frame(width: 20)
-            Text(choice.title).fontWeight(.medium).lineLimit(1)
+            Text(choice.title).font(InterfaceType.listTitle).lineLimit(1)
             Spacer()
-            Text(choice.detail).foregroundStyle(Color.secondaryInk).fixedSize()
+            Text(choice.detail).font(InterfaceType.supporting).foregroundStyle(Color.secondaryInk).fixedSize()
           }
-          .font(.system(size: 15))
           .padding(.horizontal, 12)
           .frame(height: 42)
         }
@@ -220,14 +219,14 @@ private struct LeadCover: View {
       ZStack(alignment: .topLeading) {
         Cover(tint: tint, seed: note.id)
         VStack(alignment: .leading, spacing: 8) {
-          Text(note.displayTitle).font(.system(size: 31, weight: .heavy)).tracking(-0.6).lineLimit(2)
-          Text(note.text).font(.system(size: 15, weight: .medium)).lineLimit(2).lineSpacing(3).frame(maxWidth: 460, alignment: .leading)
+          Text(note.displayTitle).font(.interface(size: 31, weight: .heavy)).tracking(-0.6).lineLimit(2)
+          Text(app.library.preview(of: note)).font(.interface(size: 15, weight: .medium)).lineLimit(2).lineSpacing(3).frame(maxWidth: 460, alignment: .leading)
         }
         .foregroundStyle(tint.coverInk)
         .multilineTextAlignment(.leading)
         .padding(22)
         Text([app.library.notebook(of: note)?.name, note.updated.ago().lowercasedStart].compactMap { $0 }.joined(separator: ", "))
-          .font(.system(size: 14, weight: .semibold))
+          .font(.interface(size: 14, weight: .semibold))
           .foregroundStyle(.white)
           .padding(18)
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -236,7 +235,7 @@ private struct LeadCover: View {
       .clipShape(.rect(cornerRadius: 18))
       .contentShape(.rect(cornerRadius: 18))
     }
-    .buttonStyle(.plain)
+    .buttonStyle(.stashPlain)
     .contextMenu { NoteItems(app: app, note: note) }
     .accessibilityLabel(note.displayTitle)
   }

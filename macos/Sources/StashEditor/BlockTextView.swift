@@ -567,46 +567,70 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
 
   // MARK: Clicking
 
+  public override func flagsChanged(with event: NSEvent) {
+    super.flagsChanged(with: event)
+    if let window { root.updatePointer(at: window.mouseLocationOutsideOfEventStream, modifiers: event.modifierFlags) }
+  }
+
   public override func mouseDown(with event: NSEvent) {
     if event.clickCount == 1, !event.modifierFlags.contains(.shift), click(at: convert(event.locationInWindow, from: nil), withCommand: event.modifierFlags.contains(.command)) {
       return
     }
     super.mouseDown(with: event)
   }
-  /// Handles clicks on checkboxes, section arrows, images and links.
-  func click(at point: NSPoint, withCommand: Bool = false) -> Bool {
-    if withCommand, let mark = mark(at: point) {
-      if let tag = mark.attrs["tag"]?.string { root.onOpen?(.tag(tag), false) } else { root.open(mark.attrs["href"]?.string ?? "") }
-      return true
-    }
+  private enum ClickTarget {
+    case mark(Mark)
+    case task(Int, Bool)
+    case section(Int, Bool)
+    case reference(Int, InlineAttachment)
+    case image(Int)
+  }
+
+  func pointer(at point: NSPoint, modifiers: NSEvent.ModifierFlags) -> NSCursor {
+    // CellTextView handles selection itself and passes an ordinary click.
+    let command = self === root && modifiers.contains(.command)
+    guard !modifiers.contains(.shift), target(at: point, withCommand: command) != nil else { return .iBeam }
+    return .pointingHand
+  }
+
+  private func target(at point: NSPoint, withCommand: Bool) -> ClickTarget? {
+    if withCommand, let mark = mark(at: point) { return .mark(mark) }
     let origin = textContainerOrigin
     let local = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
     guard let layout = textLayoutManager,
       let fragment = layout.textLayoutFragment(for: CGPoint(x: max(0, local.x), y: local.y)) as? BlockFragment
-    else { return false }
+    else { return nil }
     let frame = fragment.layoutFragmentFrame
-    let start = layout.offset(from: layout.documentRange.location, to: fragment.rangeInElement.location)
-    let markerPos = base + projection.blocks[projection.index(atText: start)].markerPos
     if let marker = fragment.markerRect?.offsetBy(dx: 0, dy: frame.minY).insetBy(dx: -5, dy: -5), marker.contains(local) {
+      let start = layout.offset(from: layout.documentRange.location, to: fragment.rangeInElement.location)
+      let markerPos = base + projection.blocks[projection.index(atText: start)].markerPos
       switch fragment.style.marker {
-      case .task(let done, _):
-        return perform {
-          try $0.setAttributes(at: markerPos, ["checked": .bool(!done), "doing": .bool(false)])
-        }
-      case .section(let open):
-        if root.closeAgain(markerPos) { return true }
-        return perform { try $0.setAttributes(at: markerPos, ["collapsed": .bool(open)]) }
+      case .task(let done, _): return .task(markerPos, done)
+      case .section(let open): return .section(markerPos, open)
       default: break
       }
     }
-    guard let (location, attachment) = attachment(at: point) else { return false }
-    if let checkbox = attachment as? InlineAttachment, checkbox.node.type.name == "inlineCheckbox" {
-      let done = checkbox.node.attrs["checked"]?.bool == true
-      return perform {
-        try $0.setAttributes(at: docPosition(location), ["checked": .bool(!done), "doing": .bool(false)])
+    guard let (location, attachment) = attachment(at: point) else { return nil }
+    if let inline = attachment as? InlineAttachment {
+      if inline.node.type.name == "inlineCheckbox" {
+        return .task(docPosition(location), inline.node.attrs["checked"]?.bool == true)
       }
+      if inline.node.referenceID != nil { return .reference(location, inline) }
     }
-    if let link = attachment as? InlineAttachment, link.node.referenceID != nil {
+    return attachment is ImageAttachment ? .image(location) : nil
+  }
+
+  func click(at point: NSPoint, withCommand: Bool = false) -> Bool {
+    switch target(at: point, withCommand: withCommand) {
+    case .mark(let mark):
+      if let tag = mark.attrs["tag"]?.string { root.onOpen?(.tag(tag), false) } else { root.open(mark.attrs["href"]?.string ?? "") }
+      return true
+    case .task(let position, let done):
+      return perform { try $0.setAttributes(at: position, ["checked": .bool(!done), "doing": .bool(false)]) }
+    case .section(let position, let open):
+      if root.closeAgain(position) { return true }
+      return perform { try $0.setAttributes(at: position, ["collapsed": .bool(open)]) }
+    case .reference(let location, let link):
       if let id = link.node.attrs["taskId"]?.string, link.task != nil, let rect = attachmentRect(at: location),
         point.x < rect.minX + rect.height, let toggle = root.toggleTask {
         toggle(id)
@@ -614,14 +638,13 @@ public class BlockTextView: NSTextView, NSTextLayoutManagerDelegate {
       }
       root.open(link.node, inNewTab: withCommand)
       return true
-    }
-    if attachment is ImageAttachment {
+    case .image(let location):
       window?.makeFirstResponder(self)
       root.select(.node(editor.state.doc, docPosition(location)))
       root.showSelection()
       return true
+    case nil: return false
     }
-    return false
   }
   /// The tag or link at a point.
   private func mark(at point: NSPoint) -> Mark? {

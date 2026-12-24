@@ -5,11 +5,20 @@ import SwiftUI
 /// Keys a field can hand to its owner before using them itself.
 enum FieldKey { case up, down, left, right, submit, escape, tab, deleteBackward, deleteForward }
 
+enum FieldFocus {
+  case none, direct, keyboard
+
+  @MainActor static var isTabEvent: Bool {
+    guard let event = NSApp.currentEvent else { return false }
+    return event.type == .keyDown && event.keyCode == 48
+  }
+}
+
 /// One line of text that can mark the words it understood. Used wherever a task or search is typed.
 struct InputField: NSViewRepresentable {
   @Binding var text: String
   let placeholder: String
-  var size: CGFloat = 15
+  var size: CGFloat = InterfaceType.fieldSize
   var weight = NSFont.Weight.regular
   /// Words to mark, in UTF-16 positions.
   var marks: [NSRange] = []
@@ -19,7 +28,7 @@ struct InputField: NSViewRepresentable {
   var cursor: Binding<Int?> = .constant(nil)
   static let leave = -1
   var onCursor: (NSRange) -> Void = { _ in }
-  var onFocus: (Bool) -> Void = { _ in }
+  var onFocus: (FieldFocus) -> Void = { _ in }
   /// Returns whether the key was used.
   var onKey: (FieldKey, NSRange) -> Bool = { _, _ in false }
 
@@ -34,6 +43,7 @@ struct InputField: NSViewRepresentable {
   func updateNSView(_ scroll: LineScroll, context: Context) {
     let view = scroll.line
     view.owner = self
+    if view.textColor != Theme.ink { view.textColor = Theme.ink }
     (view.insertionPointColor, view.selectedTextAttributes) = (Theme.accent, [.backgroundColor: Theme.selection])
     // Text that is still being composed belongs to the input method.
     if view.string != text, !view.hasMarkedText() { view.replaceAll(text) }
@@ -86,7 +96,7 @@ final class LineView: NSTextView {
   private let textFont: NSFont
 
   init(size: CGFloat, weight: NSFont.Weight) {
-    textFont = .systemFont(ofSize: size, weight: weight)
+    textFont = .interface(size: size, weight: weight)
     lineHeight = ceil(size * 1.5)
     let layout = NSTextLayoutManager()
     let content = NSTextContentStorage()
@@ -118,8 +128,7 @@ final class LineView: NSTextView {
   /// When a popover closes and nothing has the cursor, the window looks for a field to put it in.
   /// It must not be one that waits on a page, unless the Tab key was pressed.
   override var canBecomeKeyView: Bool {
-    let isTab = NSApp.currentEvent.map { $0.type == .keyDown && $0.keyCode == 48 } ?? false
-    return (owner.takesFocus || isTab || window?.firstResponder is NSText) && super.canBecomeKeyView
+    (owner.takesFocus || FieldFocus.isTabEvent || window?.firstResponder is NSText) && super.canBecomeKeyView
   }
 
   override func viewDidMoveToWindow() {
@@ -134,14 +143,23 @@ final class LineView: NSTextView {
   }
   override func becomeFirstResponder() -> Bool {
     let became = super.becomeFirstResponder()
-    if became { DispatchQueue.main.async { [weak self] in self?.owner.onFocus(true) } }
+    if became {
+      // AppKit only reports the direction while moving through the key view loop.
+      let direction = window?.keyViewSelectionDirection ?? .directSelection
+      let focus: FieldFocus = direction == .directSelection ? .direct : .keyboard
+      DispatchQueue.main.async { [weak self] in self?.owner.onFocus(focus) }
+    }
     return became
+  }
+  override func mouseDown(with event: NSEvent) {
+    if window?.firstResponder === self { owner.onFocus(.direct) }
+    super.mouseDown(with: event)
   }
   override func resignFirstResponder() -> Bool {
     let resigned = super.resignFirstResponder()
     if resigned {
       needsDisplay = true
-      DispatchQueue.main.async { [weak self] in self?.owner.onFocus(false) }
+      DispatchQueue.main.async { [weak self] in self?.owner.onFocus(.none) }
     }
     return resigned
   }

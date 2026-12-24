@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - Project folder</title>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <path fill="#000000" d="M38 119V69A19 19 0 0 1 57 50H99Q109 50 115 59L121 68Q124 72 130 72H199A19 19 0 0 1 218 91V93H73Q49 93 38 119Z"/>
+  <path fill="#000000" d="M38 134L47 116Q55 100 73 100H206Q218 100 218 112V187A19 19 0 0 1 199 206H57A19 19 0 0 1 38 187Z"/>
+  <circle fill="#f4623a" cx="129" cy="173" r="11.5"/>
+  <circle fill="#7fbb3c" cx="159" cy="173" r="11.5"/>
+  <circle fill="#4f86f7" cx="189" cy="173" r="11.5"/>
+</svg>

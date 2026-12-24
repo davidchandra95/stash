@@ -37,7 +37,7 @@ internal fun HabitForm(app: AppState, state: LibraryState, existing: Habit?, clo
     TaskSheet(if (existing == null) "New habit" else "Edit habit", close, form = true) {
         FormEntry("Name", "Stretch in the morning", nameField, Habit.MAX_NAME, focusOnOpen = true)
         if (existing == null) {
-            Pick("Notebook", book?.name ?: "None") { dismiss ->
+            Pick("Notebook", book?.name ?: "None", empty = book == null) { dismiss ->
                 NotebookChoices(state, book) { bookId = it?.id; dismiss() }
             }
             Pick("Repeat", habitRepeats[repeatIndex].label) { dismiss ->
@@ -63,7 +63,7 @@ internal fun HabitForm(app: AppState, state: LibraryState, existing: Habit?, clo
 private fun NotebookChoices(state: LibraryState, current: Notebook?, choose: (Notebook?) -> Unit) {
     MenuItem("None", isChosen = current == null) { choose(null) }
     for ((item, depth) in state.notebooksInOrder) MenuItem(item.name, isChosen = current == item, indent = depth,
-        thumb = { Thumb(item.tint, item.id, 24.dp) }) { choose(item) }
+        thumb = { Thumb(item.tint, item.id, StashSize.menuThumb) }) { choose(item) }
 }
 
 @Composable
@@ -97,7 +97,7 @@ internal fun HabitPage(app: AppState, state: LibraryState, id: String) {
             }
         }
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(start = 18.dp, end = 18.dp, bottom = 40.dp)) {
+            .padding(start = StashSize.pageInset, end = StashSize.pageInset, bottom = 40.dp)) {
             val unit = if (stats.unit == HabitStats.Unit.WEEK) "weeks" else "days"
             StatPair(stats.current, "current streak ($unit)", stats.best, "longest streak ($unit)")
             HabitMonth(habit, days, (book?.tint ?: habit.tint).shades, day, today, app.sundayFirst) {
@@ -108,9 +108,9 @@ internal fun HabitPage(app: AppState, state: LibraryState, id: String) {
             val enabled = habit.canCheck(day, today)
             val label = if (day == today) "today" else day.shortDate
             if (enabled) {
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(15.dp))
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp).clip(StashShape.control)
                     .background(if (entry.isDone) colors.fill else colors.ink)
-                    .clickable(role = Role.Button) { app.toggleHabit(habit, day) }.heightIn(min = 50.dp),
+                    .clickable(role = Role.Button) { app.toggleHabit(habit, day) }.heightIn(min = StashSize.primaryAction),
                     Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
                     val ink = if (entry.isDone) colors.ink else colors.background
                     Icon(R.drawable.ic_check, 20.dp, ink)
@@ -119,7 +119,7 @@ internal fun HabitPage(app: AppState, state: LibraryState, id: String) {
                 key(day) {
                     BasicTextField(entry.note, { value ->
                         if (value.codePointCount(0, value.length) <= Habit.MAX_NOTE) app.library.setCheckIn(id, day, today) { it.copy(note = value) }
-                    }, Modifier.fillMaxWidth().padding(vertical = 8.dp).heightIn(min = 48.dp).semantics {
+                    }, Modifier.fillMaxWidth().padding(vertical = 8.dp).heightIn(min = StashSize.control).semantics {
                         contentDescription = "Note for $label"
                     }, textStyle = StashType.body.copy(color = colors.ink), cursorBrush = SolidColor(colors.accent),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -155,7 +155,7 @@ private fun HabitMonth(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         val title = if (month.year == today.year) month.month.getDisplayName(TextStyle.FULL, Locale.US)
             else month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US))
-        BasicText(title, Modifier.weight(1f).semantics { heading() }, StashType.section.copy(color = colors.ink))
+        BasicText(title, Modifier.weight(1f).semantics { heading() }, StashType.panelHeading.copy(color = colors.ink))
         if (day != today) Pill("Today") { select(today) }
         if (month > start) IconButton(R.drawable.ic_chevron_left, "Earlier month") { select(day.minusMonths(1).coerceAtLeast(habit.start)) }
         if (month < current) IconButton(R.drawable.ic_chevron_right, "Later month") { select(minOf(day.plusMonths(1), today)) }
@@ -181,7 +181,7 @@ private fun HabitMonth(
                     else -> colors.fill
                 }, shape).then(if (date == day) Modifier.border(1.5.dp, colors.ink, shape) else Modifier)
                 .heightIn(min = 38.dp), Alignment.Center) {
-                BasicText(date.dayOfMonth.toString(), style = StashType.button.copy(fontSize = 15.sp,
+                BasicText(date.dayOfMonth.toString(), style = StashType.calendarDay(date == today || date == day).copy(fontSize = 15.sp,
                     color = if (done) shades.ink else if (enabled) colors.ink else colors.secondary), maxLines = 1)
                 if (!entry?.note.isNullOrBlank()) Spacer(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
                     .size(4.dp).background(if (done) shades.ink else colors.ink, shape))

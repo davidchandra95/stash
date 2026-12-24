@@ -46,13 +46,13 @@ private struct NoteWindowView: View {
     VStack(spacing: 0) {
       HStack(spacing: 0) {
         Color.clear.frame(width: 84, height: 1)
-        Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.secondaryInk).lineLimit(1)
+        Text(title).font(InterfaceType.documentTitle).foregroundStyle(Color.secondaryInk).lineLimit(1)
           .frame(maxWidth: .infinity).allowsHitTesting(false)
         HStack(spacing: 0) {
           Spacer(minLength: 0)
           if let note {
             Dropdown(width: 264) { NoteItems(app: app, note: note, place: .window).choices } label: {
-              Icon("ellipsis").frame(width: 36, height: 36).contentShape(.rect)
+              ToolbarIcon(symbol: "ellipsis")
             }
             .fixedSize().accessibilityLabel("More")
           }
@@ -68,6 +68,7 @@ private struct NoteWindowView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .overlay(alignment: .bottom) { Messages(app: app, place: .note(id)).padding(.bottom, 84) }
     .messageMotion(app, isOff: !app.preferences.hasMotion || reducesMotion)
+    .font(.interface(size: NSFont.systemFontSize))
     .environment(app.reminders)
     .environment(\.calendarFirstWeekday, app.calendar.options.firstWeekday)
     .foregroundStyle(Color.ink)

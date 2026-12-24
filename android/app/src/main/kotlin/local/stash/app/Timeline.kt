@@ -38,7 +38,7 @@ internal fun Timeline(app: AppState, state: LibraryState, today: LocalDate) {
     val colors = LocalStashColors.current
     val bounds = remember(state.projects, today) { ProjectTimeline.of(state.projects, today) }
     fun day(date: LocalDate) = ChronoUnit.DAYS.between(today, date).toFloat()
-    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 18.dp).clipToBounds()) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = StashSize.pageInset).clipToBounds()) {
         // Eight weeks occupy 640 dp. Continue that scale for longer projects.
         val unit = (640f / 56).dp
         val px = with(LocalDensity.current) { unit.toPx() }

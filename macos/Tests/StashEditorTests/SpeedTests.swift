@@ -102,8 +102,21 @@ func typingSpeed(characters: Int) async throws {
   window.close()
 }
 
+private func withoutAttachments(_ doc: Node) -> Node {
+  let blocks = doc.content.children.map { block -> Node in
+    guard block.type.name == "table" || block.content.children.contains(where: { $0.type.name == "image" })
+    else { return block }
+    let text = block.textContent
+    return Schema.notes.nodes["paragraph"]!.create(nil, text.isEmpty ? .empty : Fragment(Schema.notes.text(text)))
+  }
+  let plain = doc.type.create(nil, Fragment(blocks))
+  #expect(plain.textContent == doc.textContent)
+  return plain
+}
+
 /// The app's normal window, note loading, autosave and deferred updates. No forced bitmap
-/// capture. A hidden window measures main-thread work, not the time to a displayed frame.
+/// capture. Set STASH_VISIBLE_SPEED to rich or text for CPU, or frames for display latency.
+/// The text variant keeps the sample's words but flattens tables and removes pictures.
 @MainActor
 @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SPEED"] != nil), arguments: [17_185, 149_481])
 func storedEditorSpeed(characters: Int) async throws {
@@ -112,12 +125,30 @@ func storedEditorSpeed(characters: Int) async throws {
   let app = AppModel(library: Library())
   try await app.open(folder)
   let storage = try #require(app.storage)
-  let sample = Note(title: "Harbour weekend", notebookIDs: [], content: try speedDocument(characters))
+  let mode = ProcessInfo.processInfo.environment["STASH_VISIBLE_SPEED"]
+  let visible = mode != nil
+  let rich = try speedDocument(characters)
+  let doc = mode == "text" ? withoutAttachments(rich) : rich
+  let sample = Note(title: "Harbour weekend", notebookIDs: [], content: doc)
   app.library.add(sample)
   try #require(await app.save())
   app.library.adopt(sample.id) { $0.content = nil }
-  let window = try await ShellTests.window(app, NSSize(width: 1800, height: 1129))
+  if visible && NSApplication.shared.activationPolicy() == .prohibited {
+    NSApp.setActivationPolicy(.accessory)
+  }
+  let target = NSSize(width: 1800, height: 1129)
+  let window = try await ShellTests.window(app, target)
   defer { window.close() }
+  if let mode {
+    let screen = try #require(NSScreen.main)
+    let available = window.contentRect(forFrameRect: screen.visibleFrame).size
+    let size = NSSize(width: min(target.width, available.width), height: min(target.height, available.height))
+    window.setContentSize(size)
+    window.layoutIfNeeded()
+    window.center()
+    window.orderFrontRegardless()
+    print("Visible \(mode) content \(window.contentView!.bounds.size)")
+  }
   let clock = ContinuousClock()
   let start = clock.now
   app.open(sample.id)
@@ -138,29 +169,60 @@ func storedEditorSpeed(characters: Int) async throws {
   let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
     windowNumber: window.windowNumber, context: nil, characters: "x", charactersIgnoringModifiers: "x",
     isARepeat: false, keyCode: 7))
+  let frames = mode == "frames" ? TypingFrames() : nil
+  let stream = try await frames?.start(window)
+  if visible { try await TypingFrames.checkVisible(window) }
   var keys: [Double] = []
   let typing = clock.now, cpu = Darwin.clock()
   for i in 1...54 {
     let before = clock.now
+    let timestamp = mach_absolute_time()
     view.keyDown(with: event)
-    window.contentView!.layoutSubtreeIfNeeded()
-    window.displayIfNeeded()
+    frames?.expectCharacter(in: view, since: timestamp)
+    if !visible {
+      window.contentView!.layoutSubtreeIfNeeded()
+      window.displayIfNeeded()
+    }
     keys.append((clock.now - before) / .milliseconds(1))
     try await Task.sleep(until: typing + .milliseconds(100 * i), clock: .continuous)
   }
   let elapsed = (clock.now - typing) / .seconds(1)
   let percent = 100 * Double(Darwin.clock() - cpu) / Double(CLOCKS_PER_SEC) / elapsed
+  if let stream, let frames {
+    try await stream.stopCapture()
+    let times = frames.times.sorted()
+    print("Observed \(times.count) of \(keys.count) frames")
+    try #require(times.count == keys.count)
+    print(String(format: "%d characters, key to visible character median %.2f ms, 95%% %.2f ms", characters, times[27], times[51]))
+  } else if visible {
+    try await TypingFrames.checkVisible(window)
+    for phase in ["pause", "idle"] {
+      let began = clock.now, initial = Darwin.clock()
+      try await Task.sleep(for: .seconds(2))
+      let seconds = (clock.now - began) / .seconds(1)
+      let usage = 100 * Double(Darwin.clock() - initial) / Double(CLOCKS_PER_SEC) / seconds
+      print(String(format: "  \(phase) CPU %.2f%%", usage))
+    }
+  }
   keys.sort()
-  print(String(format: "%d characters from disk: opened %.2f ms, key and layout median %.2f ms, 95%% %.2f ms, worst %.2f ms, CPU %.2f%%",
-    characters, (opened - start) / .milliseconds(1), keys[27], keys[51], keys[53], percent))
+  if frames == nil {
+    let metric = visible ? "key handling" : "key and layout"
+    print(String(format: "%d characters from disk: opened %.2f ms, \(metric) median %.2f ms, 95%% %.2f ms, worst %.2f ms, CPU %.2f%%",
+      characters, (opened - start) / .milliseconds(1), keys[27], keys[51], keys[53], percent))
+  }
   #expect(view.selectedRange() == NSRange(location: middle.textStart + keys.count, length: 0))
   #expect(note.doc.textContent.utf16.count == characters + keys.count)
   // Continuous typing should have saved at least one draft before the explicit flush.
   let autosaved = try await storage.file.content(of: sample.id)
   #expect(autosaved.textContent.utf16.count > characters)
+  if visible && frames == nil { #expect(autosaved == note.doc) }
   try #require(await app.save())
   let saved = try await storage.file.content(of: sample.id)
   #expect(saved == note.doc)
+  app.closeTab(sample.id)
+  app.library.adopt(sample.id) { $0.content = nil }
+  try await storage.load(sample.id)
+  #expect(app.library.note(sample.id)?.content == note.doc)
 }
 
 /// The same amount of prose as a few long paragraphs, or many short ones. This isolates
@@ -210,4 +272,55 @@ func proseTypingSpeed(linesPerParagraph: Int, folded: Bool) throws {
   #expect(note.doc.textContent.utf16.count == doc.textContent.utf16.count + samples.count)
   let caret = try #require(view.cursorLine)
   #expect(caret.minY >= view.writingRect.minY && caret.maxY <= view.writingRect.maxY)
+}
+
+/// Scroll both ways across a long document, including a folded section and a resized image.
+/// Use AppKit's regular drawing loop so table placement is checked after each scroll.
+@MainActor
+@Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SPEED"] != nil), arguments: [false, true])
+func scrollingLongNote(dark: Bool) async throws {
+  let app = AppModel(library: Library())
+  let sample = Note(title: "Shore survey", notebookIDs: [], content: try speedDocument(149_481))
+  app.library.add(sample)
+  app.open(sample.id)
+  let window = try await ShellTests.window(app, dark: dark)
+  defer { window.close() }
+  let note = try #require(app.note)
+  let view = note.view
+  var picture: Int?, heading: Int?
+  note.doc.descendants { node, pos, _, _ in
+    if node.type.name == "image", picture == nil { picture = pos }
+    if node.type.name == "heading", heading == nil { heading = pos }
+    return heading == nil
+  }
+  let pos = try #require(picture)
+  try #require(view.perform { try $0.setAttributes(at: pos, ["width": .int(480), "height": .int(270)]) })
+  view.toggleHeading(at: try #require(heading))
+  try #require(!view.folds.ranges.isEmpty)
+  let original = note.doc, text = view.string
+  for size in [NSSize(width: 900, height: 650), NSSize(width: 1280, height: 800)] {
+    window.setContentSize(size)
+    window.layoutIfNeeded()
+    let tables = view.projection.tables
+    try #require(tables.count > 20)
+    let stops = stride(from: 0, to: tables.count, by: max(1, tables.count / 24)).map { tables[$0] }
+    for i in stops + [tables.last!] + stops.reversed() {
+      let block = view.projection.blocks[i]
+      view.scrollRangeToVisible(NSRange(location: block.textStart, length: 1))
+      try await Task.sleep(for: .milliseconds(40))
+      window.layoutIfNeeded()
+      let table = try #require(block.table?.loadedView)
+      try #require(table.isDescendant(of: view))
+      let frame = table.convert(table.bounds, to: view)
+      try #require(frame.intersects(view.visibleRect))
+      let offset = frame.minY - view.visibleRect.minY
+      try await Task.sleep(for: .milliseconds(20))
+      try #require(abs(table.convert(table.bounds, to: view).minY - view.visibleRect.minY - offset) < 1)
+    }
+    view.scrollRangeToVisible(NSRange(location: view.projection.textLocation(pos), length: 1))
+    try await Task.sleep(for: .milliseconds(100))
+    let rect = try #require(view.attachmentRect(at: view.projection.textLocation(pos)))
+    #expect(rect.intersects(view.visibleRect) && rect.width <= 480)
+    #expect(note.doc === original && view.string == text && !view.folds.ranges.isEmpty)
+  }
 }

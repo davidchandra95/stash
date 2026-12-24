@@ -5,7 +5,7 @@ import SwiftUI
 enum WritingDock {
   static let buttonHeight: CGFloat = 36
   static let padding: CGFloat = 5
-  static let bottom: CGFloat = 22
+  static let bottom = Spacing.dockBottom
   static let inset = buttonHeight + 2 * padding + bottom
 }
 
@@ -24,17 +24,17 @@ struct NoteScreen: View {
         if let session = note.dictation {
           DictationPanel(note: note, session: session).padding(.bottom, WritingDock.bottom)
         } else {
-          Dock(note: note).padding(.bottom, WritingDock.bottom)
-            .opacity(note.isTyping && !keepsToolbar && !isAtToolbar ? 0.14 : 1)
-            .animation(.easeOut(duration: 0.3), value: note.isTyping)
+          FadingDock(note: note, typing: note.isTyping, staysVisible: keepsToolbar || isAtToolbar)
+            .id(ObjectIdentifier(note))
+            .padding(.bottom, WritingDock.bottom)
             .onHover { isAtToolbar = $0 }
         }
       }
       .overlay(alignment: .top) {
         if let error = note.error {
           HStack(spacing: 12) {
-            Text(error)
-            Button("Dismiss") { note.dismissError() }.buttonStyle(.plain).fontWeight(.semibold)
+            Text(error).font(InterfaceType.message)
+            Button("Dismiss") { note.dismissError() }.buttonStyle(.stashPlain).fontWeight(.semibold)
           }
           .padding(.horizontal, 16).padding(.vertical, 10)
           .background(Color.fill, in: .capsule)
@@ -45,6 +45,47 @@ struct NoteScreen: View {
         if let finder = note.finder { FindBar(app: app, note: note, finder: finder).padding(.top, 10).padding(.horizontal, 18) }
       }
       .background(Color.paper)
+  }
+}
+
+/// Animate just the toolbar layer. A SwiftUI opacity animation here lays out
+/// the whole window on every frame while the toolbar fades out and back in.
+private struct FadingDock: NSViewControllerRepresentable {
+  let note: OpenNote
+  let typing: Bool
+  let staysVisible: Bool
+
+  private var opacity: CGFloat { typing && !staysVisible ? 0.14 : 1 }
+
+  final class Coordinator {
+    var wasTyping = false
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
+
+  func makeNSViewController(context: Context) -> NSHostingController<Dock> {
+    let host = NSHostingController(rootView: Dock(note: note))
+    host.view.wantsLayer = true
+    host.view.clipsToBounds = false
+    context.coordinator.wasTyping = typing
+    host.view.alphaValue = opacity
+    return host
+  }
+
+  func updateNSViewController(_ host: NSHostingController<Dock>, context: Context) {
+    let view = host.view
+    let changed = context.coordinator.wasTyping != typing
+    context.coordinator.wasTyping = typing
+    guard view.alphaValue != opacity else { return }
+    NSAnimationContext.runAnimationGroup { animation in
+      animation.duration = changed && !context.environment.accessibilityReduceMotion ? 0.3 : 0
+      animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      view.animator().alphaValue = opacity
+    }
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, nsViewController host: NSHostingController<Dock>, context: Context) -> CGSize? {
+    host.sizeThatFits(in: CGSize(width: proposal.width ?? .greatestFiniteMagnitude, height: WritingDock.inset))
   }
 }
 
@@ -82,7 +123,7 @@ private struct Dock: View {
       DockButton(title: "Redo", symbol: "redo-2") { note.view.redo(nil) }.disabled(!note.canRedo)
     }
     .padding(WritingDock.padding)
-    .background(Color(nsColor: .adaptive(0x0c0c0d, 0x2d2d31)), in: .capsule)
+    .background(Color.dock, in: .capsule)
     .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Format")
@@ -171,12 +212,12 @@ private struct DockButton: View {
   var body: some View {
     Button(action: action) {
       Icon(symbol)
-        .foregroundStyle(isOn ? .black : .white.opacity(isEnabled ? 1 : 0.35))
+        .foregroundStyle(isOn ? Color.black : .white)
         .frame(width: 40, height: WritingDock.buttonHeight)
         .background(isOn ? .white : .white.opacity(isHovered && isEnabled ? 0.15 : 0), in: .capsule)
         .contentShape(.capsule)
     }
-    .buttonStyle(.plain)
+    .buttonStyle(.stashPlain)
     .focusable(false)
     .onHover { isHovered = $0 }
     .help(title)

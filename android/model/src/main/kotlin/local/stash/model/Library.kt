@@ -129,15 +129,15 @@ class Library(state: LibraryState = LibraryState()) {
         if (task.isDone) return null
         val next = task.repeats?.next(task.due ?: today, today)
         if (next == null) {
-            updateTask(id) { it.copy(completed = now) }
+            updateTask(id) { it.at(TaskStage.DONE, now) }
             return null
         }
         val schedule = task.schedule
-        val done = task.copy(
-            id = newId(), completed = now, schedule = Schedule.of(schedule.day, schedule.time, schedule.endTime),
+        val done = task.at(TaskStage.DONE, now).copy(
+            id = newId(), schedule = Schedule.of(schedule.day, schedule.time, schedule.endTime),
         )
-        val again = task.copy(
-            schedule = Schedule.of(next.day, schedule.time, schedule.endTime, next.rule), isStarted = false, dayOrder = null,
+        val again = task.at(TaskStage.TO_DO, now).copy(
+            schedule = Schedule.of(next.day, schedule.time, schedule.endTime, next.rule), dayOrder = null,
             steps = task.steps.map { it.copy(isDone = false) },
         )
         val tasks = state.tasks.map { if (it.id == id) again else it } + done

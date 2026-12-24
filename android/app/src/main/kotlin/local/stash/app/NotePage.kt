@@ -130,7 +130,7 @@ fun NotePage(app: AppState, state: LibraryState, open: OpenNote, compact: Boolea
         Bar(null, modifier = header, onBack = { if (finding) finding = false else app.goBack() }) {
             Box(Modifier.weight(1f), Alignment.Center) {
                 var hasMenu by remember { mutableStateOf(false) }
-                Pill(notebook?.name ?: "No notebook", chevron = true, thumb = { Thumb(notebook?.tint, open.id, 25.dp, Modifier.noteCover(open.id)) }) { hasMenu = true }
+                Pill(notebook?.name ?: "No notebook", chevron = true, thumb = { Thumb(notebook?.tint, open.id, StashSize.menuThumb, Modifier.noteCover(open.id)) }) { hasMenu = true }
                 if (hasMenu) Menu({ hasMenu = false }) {
                     NotebookItems(app, notebook?.id) {
                         hasMenu = false

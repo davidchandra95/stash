@@ -25,6 +25,7 @@ import local.stash.model.TaskDraft
 import local.stash.model.TaskFilter
 import local.stash.model.TaskItem
 import local.stash.model.TaskRepeat
+import local.stash.model.TaskStage
 import local.stash.model.Tint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -255,6 +256,20 @@ class StorageTest {
         }
     }
 
+    @Test fun cancellationSurvivesRestartAndReopeningRestoresReminders() {
+        val task = TaskItem(title = "Skip trip", created = now, schedule = Schedule.of(day), reminders = listOf(0))
+        opened { storage -> storage.library.add(task.at(TaskStage.CANCELLED, now)) }
+        opened { storage ->
+            assertTrue(storage.state.task(task.id)!!.isCancelled)
+            assertTrue(storage.reminderTasks(zone).none { it.id == task.id })
+            storage.library.updateTask(task.id) { it.at(TaskStage.DOING, now) }
+        }
+        opened { storage ->
+            assertEquals(TaskStage.DOING, storage.state.task(task.id)!!.stage)
+            assertTrue(storage.reminderTasks(zone).any { it.id == task.id })
+        }
+    }
+
     @Test fun quickTaskKeepsTheProjectRangeAndTagsAfterRestart() {
         val project = Project(name = "Travel", tint = Tint.BLUE)
         val task = TaskDraft.new(day).withText("Book train tomorrow 9am-10:30am p2 #trip")
@@ -428,7 +443,8 @@ class StorageTest {
         }
         val before = records()["tasks"].list.associateBy { it.id }
         opened { storage ->
-            assertEquals(setOf("trip", "planned"), storage.state.tasks.map { it.id }.toSet())
+            assertEquals(setOf("trip", "planned", "dropped"), storage.state.tasks.map { it.id }.toSet())
+            assertTrue(storage.state.task("dropped")!!.isCancelled)
             val alerts = storage.reminderTasks(zone).associateBy { it.id }
             assertEquals(setOf("trip", "planned"), alerts.keys)
             assertEquals(Instant.ofEpochMilli(noon), alerts["planned"]!!.moment!!.at)
@@ -602,8 +618,8 @@ class StorageTest {
         }
         assertEquals("abc", TokenCheck.saveAndLoad(tokens, "abc"))
         assertEquals(mapOf("device" to "abc"), saved)
-        assertEquals("Could not securely save the device token. Try connecting again.", TokenCheck.saveAndLoad(tokens, "locked"))
-        assertEquals("Could not read the saved device token. Open Sync settings to reconnect.", TokenCheck.saveAndLoad(tokens, "damaged"))
+        assertEquals("Could not securely save the sync API key. Try connecting again.", TokenCheck.saveAndLoad(tokens, "locked"))
+        assertEquals("Could not read the saved sync API key. Open Sync settings to reconnect.", TokenCheck.saveAndLoad(tokens, "damaged"))
     }
 
     /** Opening a note must not change it, not even to fill in what the format got later. */

@@ -31,5 +31,7 @@ HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTIO
 CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
 OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-The icons are from [Lucide](https://lucide.dev), under the ISC License. The Figtree
-font is under the SIL Open Font License; see `licenses/Figtree-OFL.txt`.
+The icons are from [Lucide](https://lucide.dev), under the ISC License.
+The [Inter](https://github.com/rsms/inter) interface font and Figtree
+editor font are under the SIL Open Font License. See `app/src/main/assets/Inter-OFL.txt`
+and `licenses/Figtree-OFL.txt`.

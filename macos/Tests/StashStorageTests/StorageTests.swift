@@ -386,6 +386,36 @@ final class StorageTests {
     }
   }
 
+  @Test func overnightWorkKeepsItsDeadlineAndRemindersAcrossClockChanges() async throws {
+    let zone = "America/New_York"
+    let clock = CalendarClock(try #require(TimeZone(identifier: zone)))
+    for (date, hours) in [("2026-03-07", 3), ("2026-10-31", 5)] {
+      let start = try #require(Day(date))
+      let end = try #require(start.adding(days: 1))
+      let work = try #require(CalendarWork.selection(from: start, minute: 1410, through: end, minute: 195, in: clock))
+      var task = TaskItem(title: "Overnight shift")
+      task.due = start.adding(days: 3)
+      task.setCalendarWork(CalendarWork(work.period, linked: false))
+      task.reminders = [15, 60]
+      task.repeats = .init(.week)
+      try await reopened { library, storage in
+        storage.preferences.calendar.displayZone = zone
+        library.add(task)
+      }
+      try await reopened { library, storage in
+        let saved = try #require(library.task(task.id))
+        #expect(storage.preferences.calendar.displayZone == zone)
+        #expect(saved.work == task.work && saved.due == task.due)
+        #expect(saved.reminders == task.reminders && saved.repeats == task.repeats)
+        #expect(saved.moment == clock.instant(start, minute: 1410))
+        let span = try #require(clock.span(of: saved))
+        #expect(span.last == end && span.until == Clock("03:30"))
+        let finish = try #require(clock.instant(end, minute: 210))
+        #expect(try finish.timeIntervalSince(#require(saved.moment)) == Double(hours * 3600))
+      }
+    }
+  }
+
   @Test func reopensCalendarSelectionsAndResizedWork() async throws {
     let days = day.following(5)
     var timed = TaskItem(title: "Trip"), allDay = TaskItem(title: "Holiday")

@@ -108,9 +108,9 @@ struct ProjectBoard: View {
   private func column(_ stage: TaskStage, cards: [TaskItem]) -> some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
-        Text(stage.label).font(.system(size: 15, weight: .bold))
+        TaskStageBadge(stage: stage)
         if app.preferences.showsCounts {
-          Text("\(cards.count)").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit()
+          Text("\(cards.count)").font(.interface(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit()
         }
       }
       .padding(.horizontal, 4).padding(.bottom, 4)
@@ -159,34 +159,28 @@ private struct BoardCard: View {
 
   var body: some View {
     HStack(alignment: .top, spacing: 2) {
-      Button { app.toggle(task) } label: { Checkbox(isDone: task.isDone, isCancelled: task.isCancelled, priority: task.priority) }
-        .buttonStyle(.plain).focusable(false).padding(.vertical, -9).padding(.leading, -8)
+      Button { app.toggle(task) } label: { TaskCheck(task: task) }
+        .buttonStyle(.stashPlain).focusable(false).padding(.vertical, -9).padding(.leading, -8)
         .accessibilityLabel(task.isDone ? "Mark “\(task.title)” not done" : "Mark “\(task.title)” done")
       VStack(alignment: .leading, spacing: 7) {
-        Text(task.title).font(.system(size: 14, weight: .medium)).strikethrough(!task.isOpen).lineLimit(3)
+        Text(task.title).font(.interface(size: 14, weight: .medium)).strikethrough(!task.isOpen).lineLimit(3)
           .foregroundStyle(task.isOpen ? Color.ink : .secondaryInk)
         if task.isCancelled {
-          Text(task.stage.label).font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk)
-        } else if task.due != nil || (task.priority == .high && task.isOpen) {
-          HStack(spacing: 7) {
-            if task.priority == .high, task.isOpen {
-              Icon("flag.fill", size: 14).foregroundStyle(task.priority.color).accessibilityLabel("High priority")
-            }
-            if task.due != nil {
-              Text(app.calendar.clock.schedule(of: task).label(app.calendar.today) ?? "").font(.system(size: 13)).monospacedDigit()
-                .foregroundStyle(task.isOpen && (app.calendar.clock.due(of: task) ?? app.calendar.today) < app.calendar.today ? Color.late : .secondaryInk)
-            }
-          }
+          TaskStageBadge(stage: task.stage)
+        } else if task.due != nil {
+          Text(app.calendar.clock.schedule(of: task).label(app.calendar.today) ?? "").font(.interface(size: 13)).monospacedDigit()
+            .foregroundStyle(task.isOpen && (app.calendar.clock.due(of: task) ?? app.calendar.today) < app.calendar.today ? Color.late : .secondaryInk)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     }
     .padding(12)
     .background(Color.card, in: .rect(cornerRadius: 12))
-    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(app.selectedTaskID == task.id ? Color.ink : .clear, lineWidth: 2))
+    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(app.selectedTaskID == task.id ? Color.selectionOutline : .clear, lineWidth: 1))
     .shadow(color: .black.opacity(0.1), radius: 1.5, y: 1)
     .contentShape(.rect(cornerRadius: 12))
     .onTapGesture { focused = true; app.selectTask(task.id) }
+    .pointerStyle(.grabIdle)
     .focusable()
     .focused($focused)
     .onKeyPress(keys: [.upArrow, .downArrow]) { key in

@@ -30,7 +30,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,7 +86,7 @@ private fun SheetContent(
         val offset by animateFloatAsState(drag, tween(if (dragging || !animate) 0 else if (dismissing) 160 else 200),
             finishedListener = { if (dismissing) close() })
         Column(Modifier.padding(top = if (short) 0.dp else 10.dp).widthIn(max = 560.dp).fillMaxWidth().riseOnOpen().onSizeChanged { height = it.height }
-            .graphicsLayer { translationY = offset }.clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+            .graphicsLayer { translationY = offset }.clip(StashShape.sheet)
             // Taps in the sheet's padding must not reach the dismiss area behind it.
             .background(colors.raised).pointerInput(Unit) {}.semantics { paneTitle = title }) {
             Column(Modifier.fillMaxWidth().draggable(rememberDraggableState { drag = (drag + it).coerceAtLeast(0f) },
@@ -99,7 +98,7 @@ private fun SheetContent(
                 })) {
                 if (!short) Spacer(Modifier.align(Alignment.CenterHorizontally).padding(top = 7.dp)
                     .size(36.dp, 4.dp).background(colors.pressed, RoundedCornerShape(2.dp)))
-                Row(Modifier.fillMaxWidth().padding(start = if (back == null) 20.dp else 6.dp, end = 16.dp,
+                Row(Modifier.fillMaxWidth().padding(start = if (back == null) StashSize.pageInset else 6.dp, end = 16.dp,
                         top = if (short) 0.dp else 10.dp, bottom = if (short) 0.dp else 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (back != null) IconButton(R.drawable.ic_arrow_left, "Back", onClick = back)
@@ -111,7 +110,7 @@ private fun SheetContent(
             key(title) {
                 val scroll = if (scrollBody) Modifier.verticalScroll(rememberScrollState()) else Modifier
                 Column(Modifier.weight(1f, fill = false).fillMaxWidth().then(scroll)
-                    .padding(start = 18.dp, end = 18.dp, bottom = 16.dp), content = body)
+                    .padding(start = StashSize.pageInset, end = StashSize.pageInset, bottom = 16.dp), content = body)
             }
         }
     }
@@ -212,7 +211,7 @@ private fun QuickDates(today: LocalDate, day: LocalDate?, choose: (LocalDate) ->
                     for ((label, date) in group) {
                         val active = date == day
                         val text = if (active) colors.background else colors.ink
-                        Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(if (active) colors.ink else colors.fill)
+                        Column(Modifier.weight(1f).clip(StashShape.control).background(if (active) colors.ink else colors.fill)
                             .clickable(role = Role.Button) { choose(date) }.semantics { selected = active }.padding(vertical = 9.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             BasicText(label, style = StashType.label.copy(fontSize = 14.sp, color = text))
@@ -235,13 +234,13 @@ internal fun MonthGrid(
     val weeks = remember(month, sunday) { monthWeeks(month, if (sunday) DayOfWeek.SUNDAY else DayOfWeek.MONDAY) }
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         BasicText(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)),
-            Modifier.weight(1f).semantics { heading() }, StashType.button.copy(fontSize = 17.sp, color = colors.ink))
+            Modifier.weight(1f).semantics { heading() }, StashType.panelHeading.copy(color = colors.ink))
         if (month.minusMonths(1).year > 0) IconButton(R.drawable.ic_chevron_left, "Earlier month") { move(month.minusMonths(1)) }
         if (month.plusMonths(1).year < 10000) IconButton(R.drawable.ic_chevron_right, "Later month") { move(month.plusMonths(1)) }
     }
     Row {
         for (date in weeks.first()) BasicText(date.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.US),
-            Modifier.weight(1f).padding(vertical = 5.dp), StashType.label.copy(color = colors.secondary, textAlign = TextAlign.Center))
+            Modifier.weight(1f).padding(vertical = 5.dp), StashType.calendarWeekday.copy(color = colors.secondary, textAlign = TextAlign.Center))
     }
     for (week in weeks) Row {
         for (date in week) {
@@ -256,8 +255,7 @@ internal fun MonthGrid(
                 .background(if (active) colors.ink else Color.Transparent)
                 .clickable(enabled = date.year in 1..9999, role = Role.Button) { choose(date) }
                 .semantics { selected = active; contentDescription = date.calendarLabel(today) }, Alignment.Center) {
-                BasicText(date.dayOfMonth.toString(), Modifier.clearAndSetSemantics {}, StashType.body.copy(color = ink,
-                    fontWeight = if (date == today || active) FontWeight.Bold else FontWeight.Medium))
+                BasicText(date.dayOfMonth.toString(), Modifier.clearAndSetSemantics {}, StashType.calendarDay(date == today || active).copy(color = ink))
             }
         }
     }
@@ -271,7 +269,7 @@ private fun TimePage(schedule: Schedule, today: LocalDate, length: Int, change: 
     val minutes = rememberSaveable { ((0..55 step 5).toList() + time.minute).distinct().sorted() }
     val style = StashType.section.copy(fontSize = 24.sp, lineHeight = 30.sp, color = colors.ink)
     Box(Modifier.fillMaxWidth(), Alignment.Center) {
-        Spacer(Modifier.fillMaxWidth().height(48.dp).background(if (colors.isDark) colors.pressed else colors.fill, RoundedCornerShape(14.dp)))
+        Spacer(Modifier.fillMaxWidth().height(48.dp).background(if (colors.isDark) colors.pressed else colors.fill, StashShape.control))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TimeWheel("Hour", (0..23).toList(), time.hour) {
                 change(schedule.atTime(time.withHour(it), today).withLengthIfMissing(length))
@@ -288,8 +286,8 @@ private fun TimePage(schedule: Schedule, today: LocalDate, length: Int, change: 
             Pill(lengthLabel(value), schedule.minutes == value) { change(schedule.endingAt(time.plusMinutes(value.toLong()))) }
         }
     }
-    Box(Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.fill)
-        .clickable(role = Role.Button, onClick = remove).heightIn(min = 48.dp), Alignment.Center) {
+    Box(Modifier.padding(top = 14.dp).fillMaxWidth().clip(StashShape.control).background(colors.fill)
+        .clickable(role = Role.Button, onClick = remove).heightIn(min = StashSize.control), Alignment.Center) {
         BasicText("Remove time", style = StashType.button.copy(color = colors.ink))
     }
 }

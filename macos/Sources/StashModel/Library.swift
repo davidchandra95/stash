@@ -72,6 +72,8 @@ public final class Library {
   public private(set) var notes: [Note]
   public private(set) var projects: [Project]
   public private(set) var tasks: [TaskItem]
+  /// Keep the last label of a deleted task for existing links without making it actionable.
+  package var deletedTaskTitles: [String: String] = [:]
   public private(set) var habits: [Habit]
   /// By habit and day. Days without any are left out.
   public private(set) var checkIns: [String: [Day: CheckIn]]
@@ -94,6 +96,7 @@ public final class Library {
   /// Shows what a library file holds. Nothing is reported.
   public func load(_ other: Library) {
     (notebooks, notes, projects, tasks) = (other.notebooks, other.notes, other.projects, other.tasks)
+    deletedTaskTitles = other.deletedTaskTitles
     (habits, checkIns, noteDays, storedNotes) = (other.habits, other.checkIns, other.noteDays, other.storedNotes)
     numberTasks()
   }
@@ -182,6 +185,21 @@ public final class Library {
   // MARK: Notes
 
   public func note(_ id: String) -> Note? { notes.first { $0.id == id } }
+  /// A save may run off the main thread. Capture the current values, never the live library.
+  package var referenceTitles: ReferenceTitle {
+    { [notes, tasks, deletedTaskTitles] node in
+      guard let id = node.referenceID else { return nil }
+      if node.type.name == "noteReference" { return notes.first { $0.id == id }?.displayTitle }
+      return tasks.first { $0.id == id }?.title ?? deletedTaskTitles[id]
+    }
+  }
+
+  /// Unopened notes already have the stored search text. For loaded links, follow renames.
+  public func preview(of note: Note) -> String {
+    guard note.hasReferences, let content = note.content else { return note.text }
+    return Note.oneLine(content.plainText(titles: referenceTitles))
+  }
+
   /// Every note outside the trash, last edited first.
   public var recentNotes: [Note] { notes.filter { !$0.isTrashed }.sorted { $0.updated > $1.updated } }
   public var noteTags: [String] { Set(notes.filter { !$0.isTrashed }.flatMap(\.tags)).sorted() }
@@ -263,6 +281,7 @@ public final class Library {
     let project = projects.remove(at: index)
     let own = tasks.filter { $0.projectID == id }, ids = Set(own.map(\.id))
     if withTasks {
+      for task in own { deletedTaskTitles[task.id] = task.title }
       tasks.removeAll { ids.contains($0.id) }
     } else {
       for index in tasks.indices where ids.contains(tasks[index].id) { tasks[index].projectID = nil }
@@ -276,7 +295,10 @@ public final class Library {
       guard let self else { return }
       defer { reportAll() }
       projects.insert(project, at: min(index, projects.count))
-      if withTasks { return tasks += own }
+      if withTasks {
+        for task in own { deletedTaskTitles[task.id] = nil }
+        return tasks += own
+      }
       for index in tasks.indices where ids.contains(tasks[index].id) && tasks[index].projectID == nil && tasks[index].notebookID == nil { tasks[index].projectID = id }
     }
   }
@@ -309,6 +331,7 @@ public final class Library {
   public func add(_ task: TaskItem) {
     var task = task
     task.sort = task.sort ?? first()
+    deletedTaskTitles[task.id] = nil
     tasks.append(task)
     report(.task(task.id))
     if task.dayOrder != nil { report(.dayOrder) }
@@ -484,6 +507,7 @@ public final class Library {
   public func deleteTask(_ id: String) -> TaskItem? {
     guard let index = tasks.firstIndex(where: { $0.id == id }) else { return nil }
     defer { report(.task(id)) }
+    deletedTaskTitles[id] = tasks[index].title
     return tasks.remove(at: index)
   }
 
@@ -629,7 +653,8 @@ public final class Library {
   public func searchBodies(_ query: String, limit: Int = 12) -> [Note] {
     let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
     return Array(recentNotes.lazy.filter { note in
-      words.allSatisfy { note.text.localizedStandardContains($0) }
+      let text = self.preview(of: note)
+      return words.allSatisfy { text.localizedStandardContains($0) }
     }.prefix(limit))
   }
 
@@ -639,7 +664,7 @@ public final class Library {
     guard !words.isEmpty else { return Results(notes: Array(recentNotes.prefix(limit))) }
     func has(_ text: String) -> Bool { words.allSatisfy { text.localizedStandardContains($0) } }
     let found = recentNotes.filter { note in
-      has(([note.title, note.text] + note.tags.map { "#\($0)" } + note.notebookIDs.compactMap { notebook($0)?.name })
+      has(([note.title, preview(of: note)] + note.tags.map { "#\($0)" } + note.notebookIDs.compactMap { notebook($0)?.name })
         .joined(separator: " "))
     }
     let titled = found.filter { has($0.title) }, rest = found.filter { !has($0.title) }

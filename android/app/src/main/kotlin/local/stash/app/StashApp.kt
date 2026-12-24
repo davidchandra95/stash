@@ -2,8 +2,6 @@ package local.stash.app
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,8 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -197,28 +195,27 @@ private fun TabBar(current: Tab, short: Boolean, onSelect: (Tab) -> Unit) {
                 Tab.Calendar.label, StashType.label.copy(fontWeight = FontWeight.Bold),
                 maxWidth / Tab.entries.size - gap, 6.sp,
             )
-            Row(Modifier.fillMaxWidth().selectableGroup()) {
-                for (tab in Tab.entries) TabButton(tab, tab == current, short, size, Modifier.weight(1f)) { onSelect(tab) }
+            val tabs = remember { TabTrack() }
+            Row(Modifier.fillMaxWidth().selectableGroup().then(tabs.indicator(current, tint = colors.background))) {
+                for (tab in Tab.entries) TabButton(tab, tab == current, short, size, Modifier.weight(1f), tabs) { onSelect(tab) }
             }
         }
     }
 }
 
 @Composable
-private fun TabButton(tab: Tab, selected: Boolean, short: Boolean, size: TextUnit, modifier: Modifier, onClick: () -> Unit) {
+private fun TabButton(tab: Tab, selected: Boolean, short: Boolean, size: TextUnit, modifier: Modifier, tabs: TabTrack, onClick: () -> Unit) {
     val colors = LocalStashColors.current
     val touches = remember { MutableInteractionSource() }
     val pressed by touches.collectIsPressedAsState()
-    val target = if (selected) 1f else 0f
-    val progress = if (motionEnabled()) animateFloatAsState(target, tween(200), label = "Selected tab").value else target
     val icon = @Composable {
-        val fill = if (!selected && pressed) colors.pressed else colors.ink.copy(alpha = progress)
+        val fill = if (!selected && pressed) colors.pressed else Color.Transparent
         Box(
-            Modifier.size(width = if (short) 36.dp else 56.dp, height = 30.dp).clip(RoundedCornerShape(15.dp)).background(fill),
+            Modifier.size(width = if (short) 36.dp else 56.dp, height = 30.dp).then(tabs.target(tab))
+                .clip(RoundedCornerShape(15.dp)).background(fill),
             contentAlignment = Alignment.Center,
         ) {
-            val tint = lerp(colors.secondary, colors.background, progress)
-            Image(painterResource(tab.icon), contentDescription = null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(tint))
+            Image(painterResource(tab.icon), contentDescription = null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(colors.secondary))
         }
     }
     val label = @Composable {

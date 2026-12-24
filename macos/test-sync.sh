@@ -1,8 +1,8 @@
 #!/bin/zsh
 # Runs the sync tests, or the command given, against a Stash server of its own with made-up notes.
 # Everything is local and goes away again: a Postgres container, the Go server and an HTTPS proxy.
-# The storage is a separate debug build. It trusts only the test certificate and keeps device
-# tokens in the library folder, so the Keychain and real servers are never involved.
+# The storage is a separate debug build. It trusts only the test certificate and keeps API
+# keys in the library folder, so the Keychain and real servers are never involved.
 set -eu
 cd "$(dirname "$0")"
 work=$PWD/build/sync-test
@@ -44,9 +44,9 @@ printf 'POSTGRES_PASSWORD=%s\nPOSTGRES_DB=stash\n' $password > $run/postgres.env
 docker run --pull never -d --name $container --env-file $run/postgres.env -p 127.0.0.1:$database:5432 --tmpfs /var/lib/postgresql/data postgres:17-alpine >/dev/null
 export DATABASE_URL="postgres://postgres:$password@127.0.0.1:$database/stash" LISTEN_ADDR=127.0.0.1:$http
 for _ in {1..60}; do docker exec $container pg_isready -q -h 127.0.0.1 -U postgres && break; sleep 0.5; done
-printf 'tester\n%s\n' $(openssl rand -hex 12) > $run/login
-$work/stash-server create-device tests > $run/device
-tail -1 $run/login | $work/stash-server set-password tester >/dev/null
+for name in a b form; do
+  $work/stash-server create-api-key $name > $run/$name.key
+done
 $work/stash-server > $run/server.log 2>&1 &
 pids+=($!)
 unset DATABASE_URL
@@ -56,5 +56,5 @@ for _ in {1..60}; do curl -sf --cacert $work/ca.pem https://localhost:$https/hea
 
 export STASH_SYNC_TEST=1 STASH_SYNC_TEST_URL=https://localhost:$https STASH_SYNC_TEST_DIR=$run
 # For the ignored tests in stash-core, which don't use HTTPS.
-export STASH_SYNC_TEST_HTTP=http://127.0.0.1:$http
-if (( $# )); then "$@"; else swift test --scratch-path $work/swift --filter "SyncTests|signsInWithTheForm"; fi
+export STASH_SYNC_TEST_HTTP=http://127.0.0.1:$http STASH_SYNC_TEST_DEVICE_FILE=$run/a.key
+if (( $# )); then "$@"; else swift test --scratch-path $work/swift --filter "SyncTests|connectsWithTheForm"; fi

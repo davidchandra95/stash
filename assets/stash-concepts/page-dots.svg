@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - Dotted page corners</title>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <path fill="#000000" d="M0 68H164A36 36 0 0 1 200 104V256H170V134A36 36 0 0 0 134 98H0Z
+    M0 107H132A29 29 0 0 1 161 136V256H131V173A36 36 0 0 0 95 137H0Z
+    M0 146H93A29 29 0 0 1 122 175V256H0Z"/>
+  <circle fill="#f4623a" cx="173" cy="95" r="13"/>
+  <circle fill="#7fbb3c" cx="134" cy="134" r="13"/>
+  <circle fill="#4f86f7" cx="95" cy="173" r="13"/>
+</svg>

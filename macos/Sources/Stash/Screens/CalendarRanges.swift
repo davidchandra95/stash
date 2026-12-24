@@ -87,29 +87,29 @@ struct CalendarAgenda: View {
           if !items.isEmpty {
             Button { calendar.openDay(day) } label: {
               Text(Day.format(day, "EEEE d MMMM") + (day == calendar.today ? " · Today" : ""))
-                .font(.system(size: 17, weight: .bold)).foregroundStyle(day == calendar.today ? Color.accent : .ink)
+                .font(.interface(size: 17, weight: .bold)).foregroundStyle(day == calendar.today ? Color.accent : .ink)
             }
-            .buttonStyle(.plain).focusable(false).padding(.top, 18).padding(.bottom, 8)
+            .buttonStyle(.stashPlain).focusable(false).padding(.top, 18).padding(.bottom, 8)
             Divider().overlay(Color.line)
             ForEach(items) { task in
               Hoverable { hovered in
                 HStack(spacing: 8) {
-                  Button { app.toggle(task) } label: { Checkbox(isDone: task.isDone, priority: task.priority) }
-                    .buttonStyle(.plain).focusable(false).accessibilityLabel(task.isDone ? "Reopen \(task.title)" : "Complete \(task.title)")
+                  Button { app.toggle(task) } label: { TaskCheck(task: task) }
+                    .buttonStyle(.stashPlain).focusable(false).accessibilityLabel(task.isDone ? "Reopen \(task.title)" : "Complete \(task.title)")
                   Button { app.selectTask(task.id) } label: {
                     HStack(spacing: 12) {
-                      Text(detail(task, day)).font(.system(size: 13)).monospacedDigit().foregroundStyle(Color.secondaryInk)
+                      Text(detail(task, day)).font(.interface(size: 13)).monospacedDigit().foregroundStyle(Color.secondaryInk)
                         .frame(width: 118, alignment: .leading)
-                      Text(task.title).font(.system(size: 15, weight: .medium)).strikethrough(task.isDone).lineLimit(2)
+                      Text(task.title).font(InterfaceType.listTitle).strikethrough(task.isDone).lineLimit(2)
                       Spacer(minLength: 0)
                       if !calendar.isSplit, let project = app.library.project(task.projectID) { Badge(title: project.name, tint: project.tint, maxWidth: 140) }
                     }
                     .frame(minHeight: 44).contentShape(.rect)
                   }
-                  .buttonStyle(.plain).focusable(false)
+                  .buttonStyle(.stashPlain).focusable(false)
                 }
                 .padding(.trailing, 10)
-                .background(app.selectedTaskID == task.id ? Color.strongFill : hovered ? .fill : .clear, in: .rect(cornerRadius: 10))
+                .background(app.selectedTaskID == task.id ? Color.strongFill : hovered ? .fill : .clear, in: .rect(cornerRadius: CornerRadius.listRow))
               }
               .contextMenu { TaskItems(app: app, task: task) }
             }
@@ -158,19 +158,19 @@ struct CalendarYear: View {
     let days = CalendarView.month.days(around: first, firstWeekday: calendar.options.firstWeekday)
     return VStack(alignment: .leading, spacing: 6) {
       Button { calendar.date = first; calendar.view = .month } label: {
-        Text(Day.format(first, "MMMM")).font(.system(size: 16, weight: .bold)).padding(.leading, 5)
+        Text(Day.format(first, "MMMM")).font(.interface(size: 16, weight: .bold)).padding(.leading, 5)
       }
-      .buttonStyle(.plain).focusable(false)
+      .buttonStyle(.stashPlain).focusable(false)
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 1) {
         ForEach(days.prefix(7), id: \.weekday) { day in
-          Text(Day.format(day, "EEEEE")).font(.system(size: 12)).foregroundStyle(Color.secondaryInk).frame(height: 20).accessibilityHidden(true)
+          Text(Day.format(day, "EEEEE")).font(.interface(size: 12)).foregroundStyle(Color.secondaryInk).frame(height: 20).accessibilityHidden(true)
         }
         ForEach(days, id: \.self) { day in
           if day.month == first.month {
             let count = tasks[day]?.count ?? 0, today = day == calendar.today
             Button { calendar.openDay(day) } label: {
               Hoverable { hovered in
-                Text("\(day.day)").font(.system(size: 13, weight: count > 0 || today ? .bold : .regular)).monospacedDigit()
+                Text("\(day.day)").font(.interface(size: 13, weight: count > 0 || today ? .bold : .regular)).monospacedDigit()
                   .foregroundStyle(today ? Color.paper : count > 0 ? .accent : .ink)
                   .frame(maxWidth: .infinity, minHeight: 25)
                   .background {
@@ -179,7 +179,7 @@ struct CalendarYear: View {
                   .contentShape(.rect)
               }
             }
-            .buttonStyle(.plain).focusable(false)
+            .buttonStyle(.stashPlain).focusable(false)
             .help("\(Day.format(day, "d MMMM")), \(count) \(count == 1 ? "task" : "tasks")")
             .accessibilityLabel("\(Day.format(day, "d MMMM")), \(count) tasks")
           } else { Color.clear.frame(height: 25) }

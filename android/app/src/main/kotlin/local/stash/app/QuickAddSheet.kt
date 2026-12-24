@@ -7,7 +7,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -70,7 +69,7 @@ internal fun QuickAddSheet(app: AppState, state: LibraryState, form: QuickTask) 
             val short = maxHeight < 205.dp
             val choices = remember(state.tasks, state.notes, state.projects, state.notebooks, draft.text) { form.suggestions(state) }
             Column(
-                Modifier.widthIn(max = 560.dp).fillMaxWidth().riseOnOpen().clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                Modifier.widthIn(max = 560.dp).fillMaxWidth().riseOnOpen().clip(StashShape.sheet)
                     .background(colors.raised).semantics { paneTitle = "Add task" }
                     .verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = if (short) 4.dp else 10.dp),
             ) {
@@ -121,7 +120,7 @@ internal fun QuickAddSheet(app: AppState, state: LibraryState, form: QuickTask) 
                     )
                     if (short) IconButton(R.drawable.ic_x, "Close", onClick = close)
                 }
-                error?.let { BasicText(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, StashType.small.copy(color = colors.danger)) }
+                error?.let { BasicText(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, StashType.message.copy(color = colors.danger)) }
                 @Composable fun suggestions() {
                     for (option in choices) {
                         val book = state.notebook(option.notebookId)
@@ -145,7 +144,7 @@ internal fun QuickAddSheet(app: AppState, state: LibraryState, form: QuickTask) 
                             }) { focus.requestFocus() }
                         }
                     }
-                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(if (draft.isEmpty) colors.pressed else colors.ink)
+                    Box(Modifier.size(StashSize.control).clip(StashShape.control).background(if (draft.isEmpty) colors.pressed else colors.ink)
                         .clickable(enabled = !draft.isEmpty, role = Role.Button) { submit() }.semantics { contentDescription = "Add task" },
                         Alignment.Center) { Icon(R.drawable.ic_arrow_up, 24.dp, colors.background) }
                 }
@@ -211,7 +210,7 @@ private fun QuickOptions(
             if (active) draft.priority.color(colors) else colors.ink) { show(Picker.PRIORITY) }
     }) {
         for (level in Priority.entries.reversed()) item(level.label, selected = draft.priority == level,
-            thumb = { Icon(R.drawable.ic_flag, 20.dp, level.color(colors)) }) {
+            thumb = { Icon(R.drawable.ic_flag, StashSize.menuIcon, level.color(colors)) }) {
             show(null)
             form.priority(level)
             focus()
@@ -224,8 +223,8 @@ private fun QuickOptions(
 private fun Chip(icon: Int, label: String, description: String = label, active: Boolean = false,
     tint: Color = LocalStashColors.current.ink, project: Project? = null, notebook: Notebook? = null, onClick: () -> Unit) {
     val colors = LocalStashColors.current
-    val shape = RoundedCornerShape(13.dp)
-    Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick)
+    val shape = StashShape.control
+    Box(Modifier.heightIn(min = StashSize.control).clickable(role = Role.Button, onClick = onClick)
         .semantics { if (label.isEmpty()) contentDescription = description }, Alignment.Center) {
         Row(Modifier.heightIn(min = 42.dp).widthIn(min = 46.dp).background(colors.fill, shape)
             .then(if (active) Modifier.border(1.5.dp, colors.line, shape) else Modifier).padding(horizontal = 12.dp),
@@ -233,7 +232,7 @@ private fun Chip(icon: Int, label: String, description: String = label, active: 
             when {
                 project != null -> Thumb(project.tint, project.id, 20.dp)
                 notebook != null -> Thumb(notebook.tint, notebook.id, 20.dp)
-                else -> Icon(icon, 19.dp, tint)
+                else -> Icon(icon, StashSize.menuIcon, tint)
             }
             if (label.isNotEmpty()) BasicText(label, Modifier.widthIn(max = 170.dp), StashType.button.copy(color = colors.ink, fontSize = 14.sp),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -53,14 +53,15 @@ internal fun AppState.deleteProject(id: String) {
 internal fun Library.placeInStage(id: String, stage: TaskStage, index: Int, today: LocalDate, now: Instant): (() -> Unit)? {
     val task = state.task(id) ?: return null
     val project = task.projectId ?: return null
-    val rows = state.tasksIn(project).filter { it.stage == stage }
+    if (stage !in TaskStage.columns) return null
+    val rows = state.tasksIn(project).filter { it.stage.column == stage }
     val others = rows.filter { it.id != id }
     val position = index.coerceIn(0, others.size)
     if (rows.indexOf(task) == position) return null
-    val completed = if (stage == TaskStage.DONE && !task.isDone) {
+    val completed = if (stage == TaskStage.DONE && task.isOpen) {
         complete(id, today, now)
     } else {
-        if (task.stage != stage) updateTask(id) { it.at(stage, now) }
+        if (task.stage.column != stage) updateTask(id) { it.at(stage, now) }
         null
     }
     // Repeats leave a done copy. The next occurrence keeps its place.
@@ -80,7 +81,7 @@ internal fun AppState.moveInProject(id: String, stage: TaskStage, index: Int) {
     val before = library.state.task(id) ?: return
     val undo = library.placeInStage(id, stage, index, LocalDate.now(), Instant.now()) ?: return
     say(when {
-        before.stage == stage -> "Task moved"
+        before.stage.column == stage -> "Task moved"
         stage == TaskStage.DONE && before.repeats != null -> "Done. It repeats."
         else -> "Moved to ${stage.label}"
     }, undo)

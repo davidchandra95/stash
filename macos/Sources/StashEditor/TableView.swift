@@ -325,8 +325,8 @@ final class ColumnHandle: NSView {
 
   override func mouseEntered(with event: NSEvent) { isHovered = true }
   override func mouseExited(with event: NSEvent) { isHovered = false }
-  override func cursorUpdate(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
-  override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+  override func cursorUpdate(with event: NSEvent) { NSCursor.columnResize.set() }
+  override func resetCursorRects() { addCursorRect(bounds, cursor: .columnResize) }
   override func draw(_ dirtyRect: NSRect) {
     guard isHovered else { return }
     Theme.accent.setFill()

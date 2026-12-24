@@ -614,14 +614,12 @@ class Storage private constructor(
 
     // Connecting to a server
 
-    /** Connects this library to the user's own server. The password is only sent to it, never kept. Nothing syncs yet. */
-    suspend fun signIn(server: String, username: String, password: String) =
-        connect("sign_in_sync", jsonOf("url" to server, "username" to username, "password" to password))
-    /** Connects with a token made on the server. */
-    suspend fun connect(server: String, token: String) = connect("configure_sync", jsonOf("url" to server, "token" to token))
-    private suspend fun connect(call: String, input: JsonObject) {
-        val status = file.call(call, usesNetwork = true, input = { input }, read = ::syncRecord)
-        _sync.value = _sync.value.copy(problem = null)
+    /** Verify the server and key before replacing a saved connection. This does not transfer notes. */
+    suspend fun connect(server: String, apiKey: String) {
+        val status = file.call("configure_sync", usesNetwork = true, input = {
+            jsonOf("url" to server.trim(), "apiKey" to apiKey.trim())
+        }, read = ::syncRecord)
+        _sync.value = _sync.value.copy(problem = null, needsApiKey = false)
         showSync(status)
     }
     /** Counts again what waits for the next sync. */
@@ -632,7 +630,10 @@ class Storage private constructor(
     }
     private fun showSync(status: SyncState) {
         val now = _sync.value
-        _sync.value = status.copy(isRunning = now.isRunning, problem = now.problem, minutes = stored.appearance["autoSyncMinutes"].long?.toInt() ?: 0)
+        _sync.value = status.copy(
+            isRunning = now.isRunning, problem = now.problem, needsApiKey = now.needsApiKey,
+            minutes = stored.appearance["autoSyncMinutes"].long?.toInt() ?: 0,
+        )
     }
 
     // Syncing by itself
@@ -654,7 +655,7 @@ class Storage private constructor(
             var last = sync.value.lastSync?.let { TimeSource.Monotonic.markNow() - (System.currentTimeMillis() - it.toEpochMilli()).coerceAtLeast(0).milliseconds }
             sync.collectLatest { state ->
                 if (state.isRunning) last = TimeSource.Monotonic.markNow()
-                if (!state.isConnected || state.isRunning || state.minutes <= 0) return@collectLatest
+                if (!state.isConnected || state.isRunning || state.needsApiKey || state.minutes <= 0) return@collectLatest
                 last?.let { delay(minute * state.minutes - it.elapsedNow()) }
                 while (lastChange.elapsedNow() < pause) delay(pause - lastChange.elapsedNow())
                 last = TimeSource.Monotonic.markNow()
@@ -678,10 +679,14 @@ class Storage private constructor(
             if (!save()) throw StorageError(unsaved)
             val transferred = file.call("transfer_changes", usesNetwork = true) { it }
             takeChanges(transferred)
+            _sync.value = _sync.value.copy(needsApiKey = false)
         } catch (stopped: CancellationException) {
             throw stopped
         } catch (error: Exception) {
-            _sync.value = _sync.value.copy(problem = error.message ?: error.toString())
+            _sync.value = _sync.value.copy(
+                problem = error.message ?: error.toString(),
+                needsApiKey = _sync.value.needsApiKey || (error is StorageError && error.code == "signedOut"),
+            )
             // What waits now. The reason above matters more than failing to count it.
             try { showSync(syncRecord(file.call("sync_status"))) } catch (second: StorageError) { System.err.println("Sync status: $second") }
         } finally {

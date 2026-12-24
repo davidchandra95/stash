@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - S bookmark</title>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <path fill="#f4623a" d="M70 72V45Q70 33 82 33H100Q106 33 106 39V62H99Q80 62 70 72Z"/>
+  <path fill="#7fbb3c" d="M111 62V40Q111 33 118 33H138Q145 33 145 40V62Z"/>
+  <path fill="#4f86f7" d="M150 62V39Q150 33 156 33H174Q186 33 186 45V62Z"/>
+  <path fill="#000000" d="M186 69V144Q181 132 161 126L89 102C62 93 70 69 100 69Z"/>
+  <path fill="#000000" d="M70 110Q77 121 94 126L162 148Q184 155 175 177Q183 173 186 167V217Q186 227 177 221L133 189Q128 185 123 189L79 221Q70 227 70 217Z"/>
+</svg>

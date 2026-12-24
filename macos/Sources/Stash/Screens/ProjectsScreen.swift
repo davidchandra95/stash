@@ -7,6 +7,11 @@ enum ProjectLayout: String, CaseIterable, Identifiable {
   var id: Self { self }
 }
 
+private struct ProjectSelection: Equatable {
+  let layout: ProjectLayout
+  let all: Bool
+}
+
 struct ProjectsScreen: View {
   let app: AppModel
   @State private var width: CGFloat = 1000
@@ -18,7 +23,7 @@ struct ProjectsScreen: View {
     let rows = app.projectSort.sorted(shown, descending: app.isProjectSortDescending)
     StashScrollView {
       VStack(alignment: .leading, spacing: 0) {
-        HStack(spacing: 10) {
+        HStack(spacing: Spacing.pageActions) {
           PageTitle("Projects")
           Spacer()
           Tabs("Layout", selection: $app.projectLayout, ProjectLayout.allCases.map { .init(value: $0, title: $0.rawValue.capitalized) })
@@ -33,18 +38,18 @@ struct ProjectsScreen: View {
             VStack(alignment: .leading, spacing: 16) { stats(all); scope }
           }
           .padding(.top, 12).padding(.bottom, 24)
-          if rows.isEmpty {
-            EmptyMessage(title: "No active or planned projects", message: "Completed or paused projects are hidden.",
-                         action: ("Show all projects", { app.showsAllProjects = true }))
-          } else {
-            layouts(rows)
+          VStack(alignment: .leading, spacing: 0) {
+            if rows.isEmpty {
+              EmptyMessage(title: "No active or planned projects", message: "Completed or paused projects are hidden.",
+                           action: ("Show all projects", { app.showsAllProjects = true }))
+            } else {
+              layouts(rows)
+            }
           }
+          .tabReveal(on: ProjectSelection(layout: app.projectLayout, all: app.showsAllProjects))
         }
       }
-      .padding(.horizontal, 32)
-      .padding(.top, 28)
-      .padding(.bottom, 60)
-      .frame(maxWidth: app.projectLayout == .cards ? 1120 : 1364)
+      .pageFrame(app.projectLayout == .cards ? .library : .wide)
       .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
       .frame(maxWidth: .infinity)
     }
@@ -60,7 +65,7 @@ struct ProjectsScreen: View {
         ForEach(rows) { ProjectCard(app: app, summary: $0) }
       }
     case .table: ProjectTable(app: app, rows: rows, isWide: width >= 952)
-    case .timeline: ProjectTimelineView(app: app, projects: rows.map(\.project), width: width - 64)
+    case .timeline: ProjectTimelineView(app: app, projects: rows.map(\.project), width: width - 2 * Spacing.pageInset)
     }
   }
   private func stats(_ rows: [ProjectSummary]) -> some View {
@@ -75,8 +80,8 @@ struct ProjectsScreen: View {
   }
   private func stat(_ value: String, _ label: String) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text(value).font(.system(size: 34, weight: .heavy)).tracking(-0.8).monospacedDigit()
-      Text(label).font(.system(size: 14)).foregroundStyle(Color.secondaryInk)
+      Text(value).font(.interface(size: 34, weight: .heavy)).tracking(-0.8).monospacedDigit()
+      Text(label).font(.interface(size: 14)).foregroundStyle(Color.secondaryInk)
     }
     .accessibilityElement(children: .combine)
   }
@@ -135,7 +140,7 @@ private struct ProjectCard: View {
       VStack(alignment: .leading, spacing: 0) {
         ZStack(alignment: .topLeading) {
           Cover(tint: project.tint, seed: project.id)
-          Text(project.name).font(.system(size: 23, weight: .heavy)).tracking(-0.4).lineLimit(2).multilineTextAlignment(.leading)
+          Text(project.name).font(InterfaceType.cardTitle).tracking(-0.4).lineLimit(2).multilineTextAlignment(.leading)
             .foregroundStyle(project.tint.coverInk).padding(.horizontal, 18).padding(.vertical, 16)
           if let notebook = app.library.notebook(project.notebookID) {
             Badge(title: notebook.name, tint: project.tint, isOnCover: true).padding(14)
@@ -145,7 +150,7 @@ private struct ProjectCard: View {
         .frame(height: 148)
         .clipShape(.rect(cornerRadius: 16))
         if !project.details.isEmpty {
-          Text(project.details).font(.system(size: 14)).foregroundStyle(Color.secondaryInk)
+          Text(project.details).font(.interface(size: 14)).foregroundStyle(Color.secondaryInk)
             .multilineTextAlignment(.leading).lineLimit(2).padding(.top, 10)
         }
         ProgressBar(ratio: summary.ratio, tint: project.tint).padding(.top, 12)
@@ -160,16 +165,17 @@ private struct ProjectCard: View {
             Badge(title: project.status.label, tint: project.status.tint)
           }
         }
-        .font(.system(size: 14)).foregroundStyle(Color.secondaryInk).monospacedDigit().lineLimit(1)
+        .font(InterfaceType.projectProgress).foregroundStyle(Color.secondaryInk).monospacedDigit().lineLimit(1)
         .frame(height: 25)
         .padding(.top, 7)
         if summary.overdue > 0 {
-          Text("\(summary.overdue) overdue").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.late)
+          Text("\(summary.overdue) overdue").font(InterfaceType.overdue).foregroundStyle(Color.late)
         }
       }
       .contentShape(.rect)
     }
-    .buttonStyle(.plain)
+    .buttonStyle(.stashPlain)
+    .creationAnchor(.editProject(project.id))
     .contextMenu { ProjectItems(app: app, project: project) }
   }
 }
@@ -200,7 +206,7 @@ private struct ProjectTable: View {
         Button { app.openProject(project.id) } label: {
           line {
             Thumbnail(tint: project.tint, seed: project.id, size: 34)
-            Text(project.name).font(.system(size: 15, weight: .semibold))
+            Text(project.name).font(InterfaceType.projectName)
           } dates: {
             Text(project.dates(today: app.today) ?? "No dates").foregroundStyle(Color.secondaryInk)
           } progress: {
@@ -208,7 +214,7 @@ private struct ProjectTable: View {
             Text("\(row.done)/\(row.total)").foregroundStyle(Color.secondaryInk)
           } open: {
             Text("\(row.open)")
-            if row.overdue > 0 { Text("\(row.overdue) late").foregroundStyle(Color.late).font(.system(size: 12)) }
+            if row.overdue > 0 { Text("\(row.overdue) late").foregroundStyle(Color.late).font(InterfaceType.overdue) }
           } state: {
             if let health = row.health { Badge(title: health.label, tint: health.tint) }
             Badge(title: project.status.label, tint: project.status.tint)
@@ -216,11 +222,12 @@ private struct ProjectTable: View {
           .frame(height: 58)
         }
         .buttonStyle(RowButtonStyle())
+        .creationAnchor(.editProject(project.id))
         .contextMenu { ProjectItems(app: app, project: project) }
         Divider().overlay(Color.line)
       }
     }
-    .font(.system(size: 14))
+    .font(InterfaceType.projectProgress)
     .monospacedDigit()
     .lineLimit(1)
   }
@@ -247,12 +254,12 @@ private struct ProjectTable: View {
         Text(title)
         if isOn { Icon(app.isProjectSortDescending ? "chevron-down" : "chevron-up", size: 13) }
       }
-      .font(.system(size: 13, weight: .semibold))
+      .font(.interface(size: 13, weight: .semibold))
       .foregroundStyle(isOn ? Color.ink : .secondaryInk)
       .frame(maxHeight: .infinity)
       .contentShape(.rect)
     }
-    .buttonStyle(.plain)
+    .buttonStyle(.stashPlain)
     .focusable(false)
     .accessibilityLabel("Sort by \(title.lowercased())")
     .accessibilityValue(isOn ? (app.isProjectSortDescending ? "Descending" : "Ascending") : "")
@@ -277,7 +284,7 @@ private struct ProjectTimelineView: View {
             HStack(spacing: 0) {
               Rectangle().fill(Color.line).frame(width: 1)
               Text(Day.format(month, month.month == 1 ? "MMM yyyy" : "MMM"))
-                .font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).padding(.leading, 8)
+                .font(.interface(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).padding(.leading, 8)
                 .frame(maxHeight: .infinity, alignment: .top)
             }
             .fixedSize(horizontal: true, vertical: false)
@@ -306,7 +313,7 @@ private struct ProjectTimelineView: View {
         Button { app.openProject(project.id) } label: {
           HStack(spacing: 12) {
             Thumbnail(tint: project.tint, seed: project.id, size: 30)
-            Text(project.name).font(.system(size: 15, weight: .medium))
+            Text(project.name).font(InterfaceType.projectName)
             Spacer()
           }
           .frame(height: 46).padding(.horizontal, 8)
@@ -331,12 +338,13 @@ private struct ProjectTimelineView: View {
           }
         if isShort { Text(project.name).fixedSize() }
       }
-      .font(.system(size: 14, weight: .semibold)).lineLimit(1)
+      .font(.interface(size: 14, weight: .semibold)).lineLimit(1)
       .frame(height: 46)
       .contentShape(.rect)
     }
-    .buttonStyle(.plain)
+    .buttonStyle(.stashPlain)
     .help(project.dates(today: app.today) ?? "")
+    .creationAnchor(.editProject(project.id))
     .contextMenu { ProjectItems(app: app, project: project) }
   }
 }

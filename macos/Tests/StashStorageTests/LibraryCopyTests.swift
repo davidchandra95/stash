@@ -1,4 +1,6 @@
 import Foundation
+import ImageIO
+import PDFKit
 import StashDocument
 import StashModel
 import Testing
@@ -38,9 +40,12 @@ struct LibraryCopyTests {
     let pdfs = try await storage!.listPDFs()
     for pdf in pdfs.documents {
       let path = try await storage!.pdfURL(pdf.id)
+      let document = try #require(PDFDocument(url: path))
+      try #require(document.pageCount > 0 && document.page(at: 0) != nil)
       try #require(path.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL.path == folder.standardizedFileURL.path)
     }
     print("Copy: \(pdfs.documents.count) PDFs, \(pdfs.companions.count) companion notes")
+    let titles = library.referenceTitles
     let progress = Dictionary(uniqueKeysWithValues: library.notes.map { ($0.id, $0.progress) })
     #expect(await storage!.save())
     _ = storage
@@ -54,6 +59,7 @@ struct LibraryCopyTests {
     }
     let main: LibraryRecord = try await file.call("library")
     var (notes, linked, unreadable, changed, texts, textsWithLinks, lists, tags, saved) = (0, 0, 0, 0, 0, 0, 0, 0, 0)
+    var images = 0, references = 0, fallback = 0, renamed = 0, changedWords = 0
     var slowest = Duration.zero, kinds: [String: Int] = [:], words = 0
     for record in main.notes {
       if record.source != nil {
@@ -72,24 +78,40 @@ struct LibraryCopyTests {
       slowest = max(slowest, ContinuousClock.now - clock)
       if node.json != before { changed += 1 }
       differences(before, node.json, "", &kinds)
-      if node.plainText != record.text {
-        var hasLink = false
-        node.descendants { node, _, _, _ in
-          if node.type.name.hasSuffix("Reference") { hasLink = true }
-          return true
+      var hasLink = false, failedImage = false
+      node.descendants { item, _, _, _ in
+        if item.referenceID != nil {
+          hasLink = true
+          references += 1
+          if titles(item) == nil { fallback += 1 }
+          else if item.label(titles) != item.label() { renamed += 1 }
         }
-        if hasLink { textsWithLinks += 1 } else {
+        if item.type.name == "image" {
+          images += 1
+          guard let value = item.attrs["src"]?.string, let comma = value.firstIndex(of: ","),
+            let data = Data(base64Encoded: String(value[value.index(after: comma)...])),
+            let source = CGImageSourceCreateWithData(data as CFData, nil),
+            CGImageSourceCreateThumbnailAtIndex(source, 0, [
+              kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 256,
+              kCGImageSourceShouldCacheImmediately: true,
+            ] as CFDictionary) != nil else { failedImage = true; return false }
+        }
+        return true
+      }
+      try #require(!failedImage, "An embedded image could not be decoded")
+      let text = node.plainText(titles: titles)
+      if text != record.text {
+        if text.filter({ !$0.isWhitespace }) == record.text.filter({ !$0.isWhitespace }) {
           texts += 1
-          let (new, old) = (node.plainText, record.text)
-          let kind = new.filter { !$0.isWhitespace } == old.filter { !$0.isWhitespace } ? "spacing" : "words"
-          if kind == "words" { words += 1 }
-          kinds["text \(kind)", default: 0] += 1
-        }
+          if Note.oneLine(text) != Note.oneLine(record.text) { changedWords += 1 }
+          kinds["text spacing", default: 0] += 1
+        } else if hasLink { textsWithLinks += 1 }
+        else { words += 1 }
       }
       if Note(title: "", notebookIDs: [], content: node).progress != progress[record.id]! { lists += 1 }
       let input: [String: JSONValue] = [
         "id": .string(record.id), "title": .string(record.title), "notebookIds": .array(record.notebookIds.map { .string($0) }),
-        "quickAccess": .bool(record.quickAccess), "tags": .array(record.tags.map { .string($0) }), "text": .string(node.plainText),
+        "quickAccess": .bool(record.quickAccess), "tags": .array(record.tags.map { .string($0) }), "text": .string(text),
         "content": node.json, "pinned": .bool(record.pinned), "trashed": .bool(record.trashed),
         "status": record.status.map { .string($0) } ?? .null, "expectedRevision": .int(Int(record.revision)), "operationId": .string(newID()),
       ]
@@ -101,13 +123,14 @@ struct LibraryCopyTests {
       if after != before { saved += 1 }
     }
     print("Copy: \(notes) notes, \(linked) more in linked folders. Slowest to read \(slowest)")
+    print("Copy: \(images) embedded images, \(references) links, renamed \(renamed), unavailable \(fallback)")
     print("Copy: unreadable \(unreadable), changed by reading \(changed), changed by saving \(saved)")
-    print("Copy: other text \(texts) (and \(textsWithLinks) with note or task links), other checklist \(lists), other tags \(tags)")
+    print("Copy: spacing \(texts), different after normalization \(changedWords), link differences \(textsWithLinks), other checklist \(lists), other tags \(tags)")
     for (kind, count) in kinds.sorted(by: { $0.key < $1.key }) { print("Copy:   \(count) × \(kind)") }
     // Two differences are fine, and the current app makes them too: fields that the format got later are
     // filled in with their defaults, and text saved by older versions had other spacing.
     let others = kinds.filter { !$0.key.hasSuffix(" added") && $0.key != "text spacing" }
-    #expect(others.isEmpty && unreadable + words + lists + tags == 0 && changed == saved)
+    #expect(others.isEmpty && unreadable + words + textsWithLinks + lists + tags == 0 && changed == saved)
 
     let projects: ProjectsRecord = try await file.call("projects")
     let otherProjects = projects.projects.count { $0.deletedAt == nil && ProjectRecord(Project($0), over: $0, sort: 0) != $0 }

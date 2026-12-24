@@ -223,7 +223,11 @@ final class CalendarDrag {
   }
 
   private func begin() {
-    if !fromList { escape = EscapeKey { [weak self] in self?.cancel() } }
+    // A drag from the task list already owns the cursor and Escape.
+    if !fromList {
+      if task != nil && !isResizing { NSCursor.closedHand.push() }
+      escape = EscapeKey { [weak self] in self?.cancel() }
+    }
     scrolling = Task { [weak self] in
       while !Task.isCancelled {
         self?.scrollNearEdge()
@@ -363,7 +367,10 @@ final class CalendarDrag {
     isCancelled = true
   }
   private func stop() {
-    if !fromList { list?.clearPreview() }
+    if !fromList {
+      if task != nil && !isResizing { NSCursor.pop() }
+      list?.clearPreview()
+    }
     (task, drop, preview) = (nil, nil, nil)
     (anchor, selection, originalWork) = (nil, nil, nil)
     grip = .task
@@ -381,7 +388,7 @@ struct CalendarSelectionGesture: ViewModifier {
   @GestureState private var selecting = false
 
   func body(content: Content) -> some View {
-    content.gesture(
+    content.pointerStyle(.rectSelection).gesture(
       DragGesture(minimumDistance: 4, coordinateSpace: .named(CalendarDrag.space))
         .updating($selecting) { _, active, _ in active = true }
         .onChanged { value in
@@ -445,11 +452,12 @@ struct CalendarDraggable: ViewModifier {
   @Environment(CalendarModel.self) private var calendar
   let app: AppModel
   let task: TaskItem
+  var pointer: PointerStyle = .grabIdle
   let grip: (DragGesture.Value) -> CalendarDrag.Grip
   @GestureState private var isDragging = false
 
   func body(content: Content) -> some View {
-    content.gesture(
+    content.pointerStyle(pointer).gesture(
       DragGesture(minimumDistance: 4, coordinateSpace: .named(CalendarDrag.space))
         .updating($isDragging) { _, isDragging, _ in isDragging = true }
         .onChanged { value in calendar.drag.move(task, grip(value), to: value.location) }

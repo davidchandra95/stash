@@ -211,6 +211,20 @@ class LibraryTest {
         assertNull("Ending when it starts is no end", train.schedule.endingAt(time("10:00")).endTime)
     }
 
+    @Test fun cancelledIsNeitherOpenNorFinished() {
+        val cancelled = task("skip").copy(schedule = Schedule.of(today.minusDays(1)))
+            .at(TaskStage.DOING, now).at(TaskStage.CANCELLED, now)
+        val state = LibraryState(tasks = listOf(cancelled))
+        assertFalse(cancelled.isOpen || cancelled.isDone || cancelled.isStarted || cancelled.isOverdue(today))
+        assertEquals("Won't do", state.sections(TaskList.INBOX, today).single().title)
+        assertEquals(0, state.count(TaskList.INBOX, today))
+        assertTrue(state.sections(TaskList.TODAY, today).isEmpty())
+        assertTrue(state.sections(TaskList.COMPLETED, today).isEmpty())
+        assertTrue(state.unplanned(today).isEmpty() && state.calendarTasks().isEmpty())
+        assertFalse(TaskFilter(name = "All", status = TaskFilter.Status.ALL).matches(cancelled, today))
+        for (stage in TaskStage.entries) assertEquals(stage, cancelled.at(stage, now).stage)
+    }
+
     @Test fun movesThroughStages() {
         val done = task("fold").at(TaskStage.DOING, now).at(TaskStage.DONE, now)
         assertTrue(done.isDone && done.isStarted)

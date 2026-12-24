@@ -2,6 +2,18 @@ import StashEditor
 import StashModel
 import SwiftUI
 
+private extension TaskSection {
+  var headingStage: TaskStage? {
+    guard let task = tasks.first, !task.isOpen, title == task.stage.label else { return nil }
+    return task.stage
+  }
+}
+
+private struct TaskSelection: Equatable {
+  let list: TaskList
+  let filter: String?
+}
+
 struct TasksScreen: View {
   let app: AppModel
   @State private var drag = TaskDrag()
@@ -16,7 +28,7 @@ struct TasksScreen: View {
     TaskCalendarWorkspace(app: app, drag: drag) {
       StashScrollView {
         VStack(alignment: .leading, spacing: 0) {
-          HStack(spacing: 8) {
+          HStack(spacing: Spacing.pageActions) {
             PageTitle("Tasks")
             Spacer(minLength: 0)
             if let filter { FilterButtons(app: app, filter: filter) }
@@ -24,41 +36,41 @@ struct TasksScreen: View {
           }
           .frame(height: 39)
           TaskTabs(app: app, dates: dates, compact: rowWidth < 440).padding(.vertical, 18)
-          if let filter {
-            Text(app.library.summary(of: filter)).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).padding(.bottom, 14)
-            if filter.status != .done {
-              // A changed filter starts new tasks differently.
-              AddTaskField(app, rowWidth < 440 ? "Add a task" : "Add a task to “\(filter.name)”", .init(filter, app)).id(filter).zIndex(1)
+          VStack(alignment: .leading, spacing: 0) {
+            if let filter {
+              Text(app.library.summary(of: filter)).font(.interface(size: 14)).foregroundStyle(Color.secondaryInk).padding(.bottom, 14)
+              if filter.status != .done {
+                // A changed filter starts new tasks differently.
+                AddTaskField(app, rowWidth < 440 ? "Add a task" : "Add a task to “\(filter.name)”", .init(filter, app)).id(filter).zIndex(1)
+              }
+            } else if list != .completed {
+              AddTaskField(
+                app, rowWidth < 310 ? "Add a task" : "Add a task, like “call the plumber 3pm”",
+                .init(isToday: list == .today, priority: list == .high ? .high : .none)
+              )
+              .id(list)
+              .zIndex(1)
             }
-          } else if list != .completed {
-            AddTaskField(
-              app, rowWidth < 310 ? "Add a task" : "Add a task, like “call the plumber 3pm”",
-              .init(isToday: list == .today, priority: list == .high ? .high : .none)
-            )
-            .id(list)
-            .zIndex(1)
-          }
-          LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(sections) { section in
-              SectionHeading(title: section.title, count: section.tasks.count).padding(.top, 28).padding(.bottom, 6)
-              ForEach(section.tasks) { task in
-                TaskRow(app: app, task: task, showsDate: filter != nil || showsDate(list, section), isCompact: rowWidth < 480, isTight: rowWidth < 340, drag: section.order == .fixed && !(app.showsCalendarSplit && task.isOpen) ? nil : drag)
-                Divider().overlay(Color.line)
+            LazyVStack(alignment: .leading, spacing: 0) {
+              ForEach(sections) { section in
+                SectionHeading(title: section.title, count: section.tasks.count, taskStage: section.headingStage).padding(.top, 28).padding(.bottom, 6)
+                ForEach(section.tasks) { task in
+                  TaskRow(app: app, task: task, showsDate: filter != nil || showsDate(list, section), isCompact: rowWidth < 480, isTight: rowWidth < 340, drag: section.order == .fixed && !(app.showsCalendarSplit && task.isOpen) ? nil : drag)
+                  Divider().overlay(Color.line)
+                }
               }
             }
+            .taskRows(drag, sections)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
+            if let filter {
+              if sections.isEmpty { EmptyMessage(title: "No tasks match", message: "“\(filter.name)” updates by itself as tasks change.") }
+            } else if !sections.contains(where: { $0.title != "Done" }) {
+              empty(list)
+            }
           }
-          .taskRows(drag, sections)
-          .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
-          if let filter {
-            if sections.isEmpty { EmptyMessage(title: "No tasks match", message: "“\(filter.name)” updates by itself as tasks change.") }
-          } else if !sections.contains(where: { $0.title != "Done" }) {
-            empty(list)
-          }
+          .tabReveal(on: TaskSelection(list: list, filter: filter?.id))
         }
-        .padding(.horizontal, 32)
-        .padding(.top, 28)
-        .padding(.bottom, 60)
-        .frame(maxWidth: 994)
+        .pageFrame(.list)
         .frame(maxWidth: .infinity)
       }
     }
@@ -87,7 +99,7 @@ private struct TaskTabs: View {
   @State private var position = ScrollPosition()
 
   var body: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: Spacing.filters) {
       if compact { switcher } else { tabs.frame(maxWidth: rowWidth) }
       Button { app.newFilter() } label: { PillLabel("Filter", "plus") }
         .buttonStyle(PillStyle()).focusable(false).fixedSize()
@@ -129,7 +141,7 @@ private struct TaskTabs: View {
   }
   private var tabs: some View {
     ScrollView(.horizontal) {
-      HStack(spacing: 8) {
+      HStack(spacing: Spacing.filters) {
         ForEach(TaskList.allCases) { list in
           pill(list.label, app.library.count(list, today: app.calendar.today, dates: dates), isOn: open == nil && app.taskList == list) {
             app.taskList = list
@@ -143,6 +155,7 @@ private struct TaskTabs: View {
             .creationAnchor(.filterTab(filter.id)).id(filter.id)
         }
       }
+      .slidingCapsule(selection: TaskSelection(list: app.taskList, filter: open))
       .scrollTargetLayout()
       .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
     }
@@ -160,13 +173,13 @@ private struct TaskTabs: View {
   private var open: String? { app.filter(app.filterID)?.id }
   private func pill(_ title: String, _ count: Int, symbol: String? = nil, isOn: Bool, action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      HStack(spacing: 6) {
-        if let symbol { Icon(symbol, size: 15) }
+      HStack(spacing: Spacing.pillLabel) {
+        if let symbol { Icon(symbol, size: IconSize.pill) }
         Text(title).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220, alignment: .leading).fixedSize()
         if count > 0, app.preferences.showsCounts { Text("\(count)").monospacedDigit().opacity(0.65) }
       }
     }
-    .buttonStyle(PillStyle(isOn: isOn))
+    .buttonStyle(PillStyle(isOn: isOn, isTab: true))
     .help(title)
     .focusable(false)
   }
@@ -191,24 +204,16 @@ struct TaskItems: View {
   }
 }
 
-struct Checkbox: View {
+struct SubtaskCheck: View {
   let isDone: Bool
-  var isCancelled = false
-  /// Colors the ring.
-  var priority = Priority.none
   var body: some View {
     Hoverable { isHovered in
-      let color = priority == .none || isCancelled ? Color.secondaryInk : priority.color
       ZStack {
-        Circle().fill(isDone ? Color(nsColor: Theme.done) : priority == .none || isCancelled ? .clear : color.opacity(0.13))
-        Circle().strokeBorder(isDone ? Color.clear : isHovered && priority == .none ? .ink : color, lineWidth: 2)
-        if isCancelled && !isHovered {
-          Icon("x", size: 12, stroke: 3).foregroundStyle(color)
-        } else {
-          Icon("check", size: 13, stroke: 3)
-            .foregroundStyle(isDone ? Color.white : priority == .none ? .ink : color)
-            .opacity(isDone || isHovered ? 1 : 0)
-        }
+        Circle().fill(isDone ? Color(nsColor: Theme.done) : .clear)
+        Circle().strokeBorder(isDone ? Color.clear : isHovered ? .ink : .secondaryInk, lineWidth: 2)
+        Icon("check", size: 13, stroke: 3)
+          .foregroundStyle(isDone ? Color.white : .ink)
+          .opacity(isDone || isHovered ? 1 : 0)
       }
       .frame(width: 20, height: 20)
       .frame(width: 36, height: 40)

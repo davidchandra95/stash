@@ -71,13 +71,33 @@ final class PreferencesTests {
       "tagColors": .object(["trip": .string("red")]),
     ])
     var preferences = Preferences(current)
-    #expect(preferences.mode == .light && preferences.textSize == .medium && preferences.writingWidth == .narrow && preferences.lineSpacing == .tight)
+    #expect(preferences.mode == .paper && preferences.textSize == .medium && preferences.writingWidth == .narrow && preferences.lineSpacing == .tight)
     #expect(preferences.reminders == ReminderDefaults(timed: nil, allDay: 0) && preferences.newTasks.length == 45)
     #expect(preferences.written(over: current) == current, "Reading changes nothing")
     preferences.isCompact = true
     var expected = current.object!
     expected["density"] = .string("compact")
     #expect(preferences.written(over: current) == .object(expected), "Only what was changed is written")
+  }
+
+  @Test func paperKeepsItsOwnWritingAndAccentChoices() {
+    var prefs = Preferences()
+    prefs.activeNoteFont = .mono
+    prefs.activeAccent = .teal
+    let original = prefs.written(over: Storage.firstAppearance)
+    prefs.mode = .paper
+    #expect(prefs.activeNoteFont == .serif && prefs.activeAccent == .coral)
+    prefs.activeNoteFont = .sans
+    prefs.activeAccent = .violet
+    let saved = prefs.written(over: original)
+    #expect(saved["colorMode"] == .string("sepia"))
+    #expect(saved["noteFont"] == original["noteFont"] && saved["accent"] == original["accent"])
+    var reopened = Preferences(saved)
+    #expect(reopened == prefs)
+    reopened.mode = .light
+    #expect(reopened.activeNoteFont == .mono && reopened.activeAccent == .teal)
+    reopened.mode = .paper
+    #expect(reopened.activeNoteFont == .sans && reopened.activeAccent == .violet)
   }
 
   /// The same cases as in `src/projects/filters.test.ts`.
@@ -129,10 +149,13 @@ final class PreferencesTests {
       #expect(library.task("usual")?.reminders == .some(nil) && library.task("off")?.reminders == [] && library.task("two")?.reminders == [0, 30])
       library.updateTask("two") { $0.reminders = nil }
       storage.preferences.accent = .pink
+      storage.preferences.mode = .paper
+      storage.preferences.activeAccent = .teal
     }
     try await opened { library, storage in
       #expect(library.task("two")?.reminders == .some(nil) && library.task("off")?.reminders == [])
       #expect(storage.preferences.accent == .pink && storage.preferences.textSize == .large)
+      #expect(storage.preferences.mode == .paper && storage.preferences.activeAccent == .teal)
     }
   }
 }

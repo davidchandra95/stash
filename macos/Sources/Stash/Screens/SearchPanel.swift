@@ -7,6 +7,7 @@ struct SearchPanel: View {
   let app: AppModel
   @State private var text = ""
   @State private var highlighted = 0
+  @State private var focus: FieldFocus = .none
 
   private struct Row: Identifiable {
     let id: String
@@ -14,6 +15,7 @@ struct SearchPanel: View {
     let title: String
     var detail = ""
     var symbol = ""
+    var taskStage: TaskStage?
     var tint: Tint?
     var badge: (title: String, tint: Tint)?
     let run: () -> Void
@@ -39,8 +41,8 @@ struct SearchPanel: View {
     }
     let tasks = found.tasks.map { task in
       Row(
-        id: "task-\(task.id)", group: "Tasks", title: task.title, detail: task.isOpen ? task.when(app.today) : task.stage.label,
-        symbol: task.stage.menuIcon,
+        id: "task-\(task.id)", group: "Tasks", title: task.title, detail: task.isOpen ? task.when(app.today) : "",
+        taskStage: task.stage,
         badge: app.library.project(task.projectID).map { ($0.name, $0.tint) }
       ) { app.reveal(task) }
     }
@@ -88,7 +90,7 @@ struct SearchPanel: View {
     VStack(spacing: 0) {
       HStack(spacing: 12) {
         Icon("search", size: 20).foregroundStyle(Color.secondaryInk)
-        InputField(text: $text, placeholder: app.overlay == .bodySearch ? "Search in note bodies" : "Search notes, projects, tasks, habits, PDFs and actions", size: 18, takesFocus: true) { key, _ in
+        InputField(text: $text, placeholder: app.overlay == .bodySearch ? "Search in note bodies" : "Search notes, projects, tasks, habits, PDFs and actions", size: 18, takesFocus: true, onFocus: { focus = $0 }) { key, _ in
           switch key {
           case .up where !rows.isEmpty: highlighted = (highlighted + rows.count - 1) % rows.count
           case .down where !rows.isEmpty: highlighted = (highlighted + 1) % rows.count
@@ -101,13 +103,14 @@ struct SearchPanel: View {
       }
       .padding(.horizontal, 18)
       .frame(height: 60)
+      .overlay(FieldOutline(focus: focus, radius: 12).padding(5))
       Divider()
       ScrollViewReader { scroller in
         StashScrollView(rowInset: 8) {
           VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
               if index == 0 || rows[index - 1].group != row.group {
-                Text(row.group).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.secondaryInk)
+                Text(row.group).font(.interface(size: 13, weight: .semibold)).foregroundStyle(Color.secondaryInk)
                   .padding(.horizontal, 12).padding(.top, index == 0 ? 8 : 14).padding(.bottom, 4)
               }
               Button { run(row) } label: { label(row) }
@@ -132,14 +135,17 @@ struct SearchPanel: View {
   }
   private func label(_ row: Row) -> some View {
     HStack(spacing: 12) {
-      if let tint = row.tint {
+      if let stage = row.taskStage {
+        TaskStageMark(stage: stage).frame(width: 26).accessibilityHidden(stage == .done || stage == .cancelled)
+      } else if let tint = row.tint {
         Thumbnail(tint: tint, seed: String(row.id.dropFirst(5)), size: 26)
       } else {
         Icon(row.symbol).foregroundStyle(Color.secondaryInk).frame(width: 26)
       }
-      Text(row.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+      Text(row.title).font(InterfaceType.listTitle).lineLimit(1)
       Spacer(minLength: 8)
-      if !row.detail.isEmpty { Text(row.detail).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit().fixedSize() }
+      if let stage = row.taskStage, stage == .cancelled || stage == .done { TaskStageBadge(stage: stage) }
+      if !row.detail.isEmpty { Text(row.detail).font(InterfaceType.supporting).foregroundStyle(Color.secondaryInk).monospacedDigit().fixedSize() }
       if let badge = row.badge { Badge(title: badge.title, tint: badge.tint) }
     }
     .padding(.horizontal, 12)

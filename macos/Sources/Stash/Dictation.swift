@@ -97,19 +97,19 @@ struct DictationPanel: View {
         IconButton(title: "Close", symbol: "x") { close() }
       }
       if session.reviewing {
-        TextEditor(text: $session.transcript).font(.system(size: 16)).scrollContentBackground(.hidden)
+        TextEditor(text: $session.transcript).font(.interface(size: 16)).scrollContentBackground(.hidden)
           .background(ScrollbarInstaller(forTextEditor: true))
           .frame(minHeight: 70, maxHeight: 130).padding(6).background(Color.raisedFill, in: .rect(cornerRadius: 9))
         HStack {
           Button("Copy") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(session.transcript, forType: .string)
-          }
+          }.actionPointer()
           Spacer()
           Button("Insert at cursor") {
             if note.insertTranscript(session.transcript) { close() }
             else { session.error = "Click in the note where you want to insert the text." }
-          }.disabled(session.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          }.actionPointer().disabled(session.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
       } else if session.busy {
         status
@@ -134,7 +134,7 @@ struct DictationPanel: View {
         }
         if let selected {
           Text(selected.installed ? "Audio stays on this Mac. Record up to 5 minutes." : "Download the speech model once to dictate offline.")
-            .foregroundStyle(Color.secondaryInk).font(.system(size: 13))
+            .foregroundStyle(Color.secondaryInk).font(.interface(size: 13))
           Button(selected.installed ? "Start recording" : "Download \(size(selected))") {
             session.start(model: model, language: language, download: !selected.installed)
           }.buttonStyle(BlockButtonStyle(isPrimary: true))
@@ -142,7 +142,7 @@ struct DictationPanel: View {
       }
       if let error = session.error { Text(error).foregroundStyle(Color.late).fixedSize(horizontal: false, vertical: true) }
     }
-    .font(.system(size: 14)).foregroundStyle(Color.ink)
+    .font(.interface(size: 14)).foregroundStyle(Color.ink)
     .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 14)
     .frame(maxWidth: 420).floating(radius: 16).padding(.horizontal, 12)
     .task { await session.load() }
@@ -166,7 +166,7 @@ struct DictationPanel: View {
         let seconds = update?.seconds ?? 0
         Text(String(format: "%d:%02d", seconds / 60, seconds % 60)).monospacedDigit()
         ProgressView(value: min(1, (update?.level ?? 0) * 6)).accessibilityLabel("Microphone level")
-        Button("Stop") { session.stop() }
+        Button("Stop") { session.stop() }.actionPointer()
       }
     case "downloading":
       ProgressView("Downloading speech model", value: Double(update?.downloaded ?? 0), total: Double(selected?.bytes ?? 1))

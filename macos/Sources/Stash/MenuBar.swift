@@ -45,8 +45,7 @@ final class MenuBar: NSObject {
     // The click that closed the panel by taking its focus shouldn't open it again.
     if isShown { hide() } else if Date().timeIntervalSince(hidden) > 0.25 { show() }
   }
-  private func showMenu() {
-    hide()
+  func contextMenu() -> NSMenu {
     let menu = NSMenu()
     func add(_ title: String, _ action: Selector) { menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self }
     add("Show Stash", #selector(showStash))
@@ -54,8 +53,12 @@ final class MenuBar: NSObject {
     menu.addItem(.separator())
     add("Hide Menu Bar Icon", #selector(hideIcon))
     add("Quit Stash", #selector(quit))
+    return menu
+  }
+  private func showMenu() {
+    hide()
     // Only for this click, or the menu would open on every one.
-    item?.menu = menu
+    item?.menu = contextMenu()
     item?.button?.performClick(nil)
     item?.menu = nil
   }
@@ -69,7 +72,8 @@ final class MenuBar: NSObject {
 
   // MARK: Panel
 
-  private func show() {
+  func show() {
+    guard !isShown else { return }
     guard let button = item?.button, let bar = button.window, let screen = bar.screen else { return }
     let icon = bar.convertToScreen(button.convert(button.bounds, to: nil)), size = panel.frame.size, area = screen.visibleFrame
     let x = min(max(icon.midX - size.width / 2, area.minX + 8), area.maxX - size.width - 8)

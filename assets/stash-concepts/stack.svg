@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - Folded paper stack</title>
+  <defs>
+    <g id="sheet">
+      <path fill="#000000" d="M53 113L114 148Q128 156 142 148L203 113L211 118Q226 127 211 136L141 176Q128 183 115 176L45 136Q30 127 45 118Z"/>
+      <path d="M181 125.6L203 113L211 118Q226 127 211 136L189 138Q181 139 181 131Z"/>
+    </g>
+  </defs>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <path fill="#000000" d="M115 36Q128 29 141 36L211 76Q226 85 211 94L141 134Q128 141 115 134L45 94Q30 85 45 76Z"/>
+  <path fill="#f4623a" d="M181 58.86L211 76Q226 85 211 94L190 96Q181 97 181 87Z"/>
+  <use xlink:href="#sheet" fill="#7fbb3c"/>
+  <use xlink:href="#sheet" fill="#4f86f7" y="42"/>
+</svg>

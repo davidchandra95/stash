@@ -26,8 +26,7 @@ import (
 var schema string
 
 type Server struct {
-	DB     *pgxpool.Pool
-	logins loginLimiter
+	DB *pgxpool.Pool
 }
 type Entity struct {
 	Kind     string          `json:"kind"`
@@ -156,7 +155,6 @@ func (s *Server) Handler() http.Handler {
 		}
 		writeJSON(w, map[string]any{"libraryId": id, "protocolVersion": 3})
 	}))
-	mux.HandleFunc("POST /v1/login", s.login)
 	mux.HandleFunc("POST /v1/push", s.auth(s.push))
 	mux.HandleFunc("GET /v1/pull", s.auth(s.pull))
 	return withCompression(mux)
@@ -168,13 +166,13 @@ func (s *Server) auth(next func(http.ResponseWriter, *http.Request, string)) htt
 		r = r.WithContext(ctx)
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok || len(token) != 64 {
-			http.Error(w, "invalid device token", 401)
+			http.Error(w, "invalid API key", 401)
 			return
 		}
 		var id string
 		err := s.DB.QueryRow(ctx, "SELECT id FROM devices WHERE token_hash=$1 AND NOT revoked", Hash(token)).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
-			http.Error(w, "invalid or revoked device token", 401)
+			http.Error(w, "invalid or revoked API key", 401)
 			return
 		}
 		if err != nil {

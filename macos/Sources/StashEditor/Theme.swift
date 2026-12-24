@@ -15,18 +15,31 @@ extension NSColor {
 
 /// Colors and type from the approved Stash 2.0 prototype.
 public enum Theme {
-  public static let background = NSColor.adaptive(0xffffff, 0x111112)
-  public static let ink = NSColor.adaptive(0x0c0c0d, 0xf5f5f6)
-  public static let secondary = NSColor.adaptive(0x5c5c61, 0xa6a6ad)
-  public static let fill = NSColor.adaptive(0xf3f3f4, 0x1d1d20)
-  public static let strongFill = NSColor.adaptive(0xe7e7ea, 0x2b2b2f)
-  public static let line = NSColor.adaptive(0xe5e5e8, 0x2a2a2e)
+  /// Keep the adaptive colors cached. Paper uses the same sepia base as the desktop preset.
+  private struct Palette {
+    let background, ink, secondary, fill, strongFill, line, highlight, currentMatch, done: NSColor
+  }
+  private static let standard = Palette(
+    background: .adaptive(0xffffff, 0x111112), ink: .adaptive(0x0c0c0d, 0xf5f5f6), secondary: .adaptive(0x5c5c61, 0xa6a6ad),
+    fill: .adaptive(0xf3f3f4, 0x1d1d20), strongFill: .adaptive(0xe7e7ea, 0x2b2b2f), line: .adaptive(0xe5e5e8, 0x2a2a2e),
+    highlight: .adaptive(0xffe27a, 0x6b5400), currentMatch: .adaptive(0xffa62b, 0xb06a00), done: .adaptive(0x3d57d6, 0x7b90f2))
+  private static let paper = Palette(
+    background: NSColor(hex: 0xf6eedb), ink: NSColor(hex: 0x3b2f20), secondary: NSColor(hex: 0x62523f),
+    fill: NSColor(hex: 0xebe2cd), strongFill: NSColor(hex: 0xdfd4be), line: NSColor(hex: 0xddd2bc),
+    highlight: NSColor(hex: 0xead1a0), currentMatch: NSColor(hex: 0xe4af71), done: NSColor(hex: 0x99512a))
+  private static var palette: Palette { Look.current.isPaper ? paper : standard }
+
+  public static var background: NSColor { palette.background }
+  public static var ink: NSColor { palette.ink }
+  public static var secondary: NSColor { palette.secondary }
+  public static var fill: NSColor { palette.fill }
+  public static var strongFill: NSColor { palette.strongFill }
+  public static var line: NSColor { palette.line }
   public static var accent: NSColor { Look.current.accent }
-  public static let highlight = NSColor.adaptive(0xffe27a, 0x6b5400)
-  /// The match that Find is at.
-  static let currentMatch = NSColor.adaptive(0xffa62b, 0xb06a00)
+  public static var highlight: NSColor { palette.highlight }
+  static var currentMatch: NSColor { palette.currentMatch }
   public static var selection: NSColor { Look.current.selection }
-  public static let done = NSColor.adaptive(0x3d57d6, 0x7b90f2)
+  public static var done: NSColor { palette.done }
 
   /// Tags have a color of their own, mixed with some ink to stay readable.
   public static func tag(_ tag: String) -> NSColor { tags[Hashtag.tone(of: tag)].text }
@@ -52,6 +65,10 @@ public enum Theme {
   static var writingWidth: CGFloat { Look.current.writingWidth }
 
   static func font(size: CGFloat, weight: NSFont.Weight, italic: Bool = false, code: Bool = false) -> NSFont {
+    if !code, Look.current.isPaper, Look.current.design == .serif {
+      let name = weight >= .semibold ? (italic ? "Georgia-BoldItalic" : "Georgia-Bold") : (italic ? "Georgia-Italic" : "Georgia")
+      if let font = NSFont(name: name, size: size) { return font }
+    }
     var font =
       code
       ? NSFont.monospacedSystemFont(ofSize: size, weight: weight)

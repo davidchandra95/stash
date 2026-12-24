@@ -27,12 +27,12 @@ extension AppModel {
       if !task.steps.isEmpty { detail.append("\(task.steps.filter(\.isDone).count)/\(task.steps.count)") }
       if task.priority != .none { detail.append(task.priority.label) }
       detail += task.tags.map { "#" + $0 }
-      return TaskAppearance(done: task.isDone, doing: task.isStarted, cancelled: task.isCancelled, detail: detail.joined(separator: " · "))
+      return TaskAppearance(done: task.isDone, doing: task.isStarted, cancelled: task.isCancelled, detail: detail.joined(separator: " · "), mark: task.stage.mark)
     }
     open.view.toggleTask = { [weak self] id in
       if let task = self?.library.task(id) { self?.toggle(task) }
     }
-    open.view.taskTitle = { [weak self] in self?.library.task($0)?.title }
+    open.view.taskTitle = { [weak self] in self?.library.task($0)?.title ?? self?.library.deletedTaskTitles[$0] }
     open.view.noteTitle = { [weak self] in self?.library.note($0)?.displayTitle }
     open.view.onOpen = { [weak self] link, inNewTab in self?.follow(link, from: id, inNewTab: inNewTab) }
     open.view.onFocus = { [weak self] in if let self, focusedNoteID != id, noteWindows[id] == nil { focusedNoteID = id } }

@@ -3,7 +3,6 @@ package local.stash.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,7 +37,7 @@ internal val LocalDate.shortDate: String get() =
 
 @Composable
 internal fun FormLabel(name: String) {
-    BasicText(name, Modifier.padding(top = 12.dp, bottom = 5.dp), StashType.label.copy(color = LocalStashColors.current.secondary))
+    BasicText(name, Modifier.padding(top = 12.dp, bottom = 5.dp), StashType.propertyLabel.copy(color = LocalStashColors.current.secondary))
 }
 
 @Composable
@@ -50,8 +49,7 @@ internal fun FormEntry(label: String, hint: String, field: TextFieldState, limit
     val requester = remember { FocusRequester() }
     if (focusOnOpen) LaunchedEffect(requester) { requester.requestFocus() }
     BasicTextField(
-        field, Modifier.focusRequester(requester).fillMaxWidth().background(colors.fill, RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp).heightIn(min = 48.dp).semantics { contentDescription = label },
+        field, Modifier.focusRequester(requester).fieldSurface(colors).heightIn(min = StashSize.control).semantics { contentDescription = label },
         lineLimits = TextFieldLineLimits.SingleLine, textStyle = StashType.body.copy(color = colors.ink),
         cursorBrush = SolidColor(colors.accent),
         inputTransformation = limit?.let { max -> InputTransformation {
@@ -69,17 +67,18 @@ internal fun FormEntry(label: String, hint: String, field: TextFieldState, limit
 }
 
 @Composable
-internal fun Pick(label: String, current: String, items: @Composable (close: () -> Unit) -> Unit) {
+internal fun Pick(label: String, current: String, empty: Boolean = false, items: @Composable (close: () -> Unit) -> Unit) {
     val colors = LocalStashColors.current
     val focus = LocalFocusManager.current
     var expanded by remember { mutableStateOf(false) }
     FormLabel(label)
     Box {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.fill)
-            .clickable(role = Role.Button) { focus.clearFocus(); expanded = true }.heightIn(min = 48.dp).padding(horizontal = 14.dp),
+        Row(Modifier.fillMaxWidth().clip(StashShape.control).background(colors.fill)
+            .clickable(role = Role.Button) { focus.clearFocus(); expanded = true }
+            .heightIn(min = StashSize.control).padding(horizontal = StashSize.fieldInset),
             verticalAlignment = Alignment.CenterVertically) {
-            BasicText(current, Modifier.weight(1f), StashType.button.copy(color = colors.ink), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Icon(R.drawable.ic_chevron_down, 18.dp)
+            BasicText(current, Modifier.weight(1f), propertyStyle(empty), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Icon(R.drawable.ic_chevron_down, StashSize.disclosure)
         }
         if (expanded) Menu({ expanded = false }) { items { expanded = false } }
     }
@@ -88,9 +87,9 @@ internal fun Pick(label: String, current: String, items: @Composable (close: () 
 @Composable
 internal fun FormButton(label: String, enabled: Boolean, save: () -> Unit) {
     val colors = LocalStashColors.current
-    Box(Modifier.padding(top = 20.dp).fillMaxWidth().clip(RoundedCornerShape(15.dp))
+    Box(Modifier.padding(top = 20.dp).fillMaxWidth().clip(StashShape.control)
         .background(if (enabled) colors.ink else colors.pressed).clickable(enabled, role = Role.Button, onClick = save)
-        .heightIn(min = 50.dp), Alignment.Center) {
+        .heightIn(min = StashSize.primaryAction), Alignment.Center) {
         BasicText(label, style = StashType.button.copy(color = if (enabled) colors.background else colors.secondary))
     }
 }
@@ -130,16 +129,16 @@ internal fun ProjectForm(app: AppState, state: LibraryState, existing: Project?,
         }
         FormEntry("Name", "Paint the hallway", nameField, 200, focusOnOpen = focusName)
         FormEntry("Description", "Description", description, 10000)
-        Pick("Notebook", notebook?.name ?: "No notebook") { dismiss ->
+        Pick("Notebook", notebook?.name ?: "No notebook", empty = notebook == null) { dismiss ->
             NotebookItems(app, book) { book = it; dismiss() }
         }
-        if (existing != null) Pick("Starts", start?.shortDate ?: "No date") { dismiss ->
+        if (existing != null) Pick("Starts", start?.shortDate ?: "No date", empty = start == null) { dismiss ->
             MenuItem("Choose date", R.drawable.ic_calendar) { dismiss(); chooseDate("Starts") }
-            MenuItem("No date", R.drawable.ic_x) { dismiss(); start = null }
+            MenuItem("No date", R.drawable.ic_x, isChosen = start == null) { dismiss(); start = null }
         }
         val presets = listOf(7 to "In a week", 14 to "In 2 weeks", 28 to "In 4 weeks", 84 to "In 3 months")
         val preset = presets.firstOrNull { today.plusDays(it.first.toLong()) == end }
-        Pick("Ends", preset?.second ?: end?.shortDate ?: "No date") { dismiss ->
+        Pick("Ends", preset?.second ?: end?.shortDate ?: "No date", empty = end == null) { dismiss ->
             for ((days, label) in presets) MenuItem(label, isChosen = days == preset?.first) {
                 end = today.plusDays(days.toLong()); dismiss()
             }
@@ -147,7 +146,7 @@ internal fun ProjectForm(app: AppState, state: LibraryState, existing: Project?,
             MenuItem("No date", R.drawable.ic_x, end == null) { end = null; dismiss() }
         }
         if (!valid) BasicText("Choose an end date on or after the start.", Modifier.padding(top = 10.dp),
-            StashType.small.copy(color = LocalStashColors.current.danger))
+            StashType.message.copy(color = LocalStashColors.current.danger))
         FormButton(if (existing == null) "Create project" else "Save project", valid && name.isNotBlank()) {
             val details = description.text.toString()
             val tint = notebook?.tint ?: existing?.tint ?: Tint.entries[state.projects.size % Tint.entries.size]
@@ -177,21 +176,21 @@ internal fun FilterForm(state: LibraryState, filter: TaskFilter, close: () -> Un
     val level = levels.indices.find { levelsAt(it).toSet() == priorities.toSet() }
     TaskSheet(if (filter.name.isEmpty()) "New filter" else "Edit filter", close, form = true) {
         FormEntry("Name", "Work this week", nameField, TaskFilter.MAX_NAME, focusOnOpen = true)
-        Pick("Notebook", if (book == null) "Any" else state.notebook(book)?.name ?: "Deleted notebook") { dismiss ->
+        Pick("Notebook", if (book == null) "Any" else state.notebook(book)?.name ?: "Deleted notebook", empty = book == null) { dismiss ->
             MenuItem("Any", isChosen = book == null) { book = null; dismiss() }
             for ((notebook, depth) in state.notebooksInOrder) MenuItem(notebook.name, isChosen = notebook.id == book, indent = depth,
-                thumb = { Thumb(notebook.tint, notebook.id, 24.dp) }) { book = notebook.id; dismiss() }
+                thumb = { Thumb(notebook.tint, notebook.id, StashSize.menuThumb) }) { book = notebook.id; dismiss() }
         }
-        Pick("Priority", level?.let { levels[it] } ?: priorities.joinToString { it.label }) { dismiss ->
+        Pick("Priority", level?.let { levels[it] } ?: priorities.joinToString { it.label }, empty = priorities.isEmpty()) { dismiss ->
             for ((index, label) in levels.withIndex()) MenuItem(label, isChosen = level == index) {
                 priorities = levelsAt(index); dismiss()
             }
         }
-        Pick("Due", dates.joinToString { it.label }.ifEmpty { "Any time" }) { dismiss ->
+        Pick("Due", dates.joinToString { it.label }.ifEmpty { "Any time" }, empty = dates.isEmpty()) { dismiss ->
             MenuItem("Any time", isChosen = dates.isEmpty()) { dates = emptyList(); dismiss() }
             for (option in TaskFilter.Date.entries) MenuItem(option.label, isChosen = option in dates) { dates = listOf(option); dismiss() }
         }
-        Pick("Tag", tags.joinToString { "#$it" }.ifEmpty { "Any" }) { dismiss ->
+        Pick("Tag", tags.joinToString { "#$it" }.ifEmpty { "Any" }, empty = tags.isEmpty()) { dismiss ->
             MenuItem("Any", isChosen = tags.isEmpty()) { tags = emptyList(); dismiss() }
             for (tag in state.taskTags) MenuItem("#$tag", isChosen = tag in tags) { tags = listOf(tag); dismiss() }
         }

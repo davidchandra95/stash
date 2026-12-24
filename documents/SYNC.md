@@ -1,6 +1,6 @@
 # Optional self-hosted sync
 
-Stash is local-first. A new library stores notes in SQLite and does not contact a sync server. Sync stays inactive until a user connects it under Settings → Sync with an HTTPS server URL and either a username and password or a device token. Saving the connection verifies the server identity but does not synchronize notes. Sync starts when the user presses Sync or when a user-enabled automatic sync is due.
+Stash is local-first. A new library stores notes in SQLite and does not contact a sync server. Sync stays inactive until a user connects it under Settings → Sync with an HTTPS server URL and an API key. Saving the connection verifies the server identity but does not synchronize notes. Sync starts when the user presses Sync or when a user-enabled automatic sync is due.
 
 The desktop app connects only to the HTTPS API. It never connects directly to PostgreSQL. The supplied server is a starting point for running one private library. Operators may replace the deployment layout, reverse proxy, and infrastructure as long as the API protocol remains compatible.
 
@@ -10,15 +10,15 @@ Ordinary notes, embedded data-URL images, notebooks and their hierarchy, body-de
 
 Excalidraw drawings in ordinary notes sync as part of the note JSON, including editable scene data, embedded images, and cached previews. Existing whole-note conflict copies retain each drawing version. Android displays previews; desktop can reopen and edit scenes. Older clients cannot open notes containing the new drawing node, so update editing clients first. The existing 64 MiB server request limit still applies to complete note operations, including embedded files and previews; an oversized upload fails visibly and leaves local data available.
 
-Each device has its own revocable bearer token, issued when it signs in with the password or created on the server. The password is never stored on a device, and the server keeps only a salted PBKDF2-SHA256 hash of it. The server stores only the token's SHA-256 hash. macOS stores the token in Keychain, and Android stores it with Android Keystore. The server URL and remote library identity are stored in the local SQLite library. HTTPS certificate verification is required and redirects are not followed. This provides transport encryption, not end-to-end encrypted server storage.
+The server generates a random 64-character API key and stores only its SHA-256 hash. Each request sends the key in the `Authorization: Bearer` header. macOS saves the key in Keychain and Android protects it with Android Keystore. The server URL and remote library identity are stored in the local SQLite library. HTTPS certificate verification is required and redirects are not followed. This provides transport encryption, not end-to-end encrypted server storage.
 
 After a connection is configured, one Sync action saves pending local edits, uploads queued operations, downloads remote changes, and applies them locally. Editing pauses during that operation. Failures leave local notes available and preserve the durable queue for a later retry.
 
 ## Native macOS sync
 
-Automatic sync waits for 30 seconds of inactivity after the selected interval (normally five minutes). It only reads Keychain if macOS can return the token without asking for approval. If access needs approval, the timer pauses and Sync settings show a warning. Click **Sync now** to allow access, or sign in again if the server rejected the token. The timer resumes only if automatic sync is still enabled. A temporary connection failure keeps the normal retry schedule.
+Automatic sync waits for 30 seconds of inactivity after the selected interval (normally five minutes). It only reads Keychain if macOS can return the key without asking for approval. If access needs approval, the timer pauses and Sync settings show a warning. Click **Sync now** to allow access, or choose **Edit connection** to replace a rejected key. The timer resumes only if automatic sync is still enabled. A temporary connection failure keeps the normal retry schedule.
 
-Stash keeps the device token in memory for the open library. Closing the library, replacing the token, or receiving a signed-out response clears the cached value. The password is never cached.
+Stash keeps the API key in memory for the open library. Closing the library, replacing the key or receiving a 401 response clears the cached value.
 
 For local builds, `macos/build-app.sh` uses `STASH_CODESIGN_IDENTITY`, then an optional identity in the ignored file `macos/build/signing-identity`, then a single valid Apple development identity. Use a certificate fingerprint or a unique identity name, or `-` for ad hoc signing. If there is no unique development identity the build uses ad hoc signing. An explicitly selected certificate must work or the build fails. Reusing a signing identity can avoid new Keychain approval requests after rebuilding.
 
@@ -69,35 +69,27 @@ Keep the previous API image available before an upgrade and take a database back
 
 ## Connect devices
 
-Set one username and password for the library. The password needs at least 10 characters and is read from standard input, so it stays out of the command line and shell history. In Bash:
-
-```sh
-read -rsp 'New Stash password: ' STASH_PASSWORD && echo && printf '%s' "$STASH_PASSWORD" | \
-  docker compose --env-file /etc/stash/stash.env -f <deploy-directory>/compose.yaml \
-  exec -T api /stash set-password USERNAME; unset STASH_PASSWORD
-```
-
-Then enter the HTTPS origin, username and password in each app's Sync settings. Signing in gives that device its own token; signing in again on the same device replaces it. Run the command again to change the username or password. Connected devices stay connected, so revoke any that should lose access; a revoked device can return only with the current password.
-
-Password attempts are limited for the whole server: 10 wrong guesses, then one more each minute. While the limit is reached nobody can sign in, but connected devices keep syncing.
-
-A device token still works instead of a password, for example for scripted provisioning:
+In the API container, run `/stash create-api-key`. You can add a device name for your own records. For example, from the Docker host run
 
 ```sh
 docker compose --env-file /etc/stash/stash.env -f <deploy-directory>/compose.yaml \
-  exec -T api /stash create-device DEVICE_NAME
+  exec -T api /stash create-api-key Mac
 ```
 
-The command prints the device ID and token once. Enter the HTTPS origin and token in the app's Sync settings. Do not put the token in logs, screenshots, source control, or command-line arguments.
+1. Keep the labeled key ID for revocation. Copy the 64-character key printed below it. The server shows the key only once.
+2. In **Settings → Sync**, enter the **Server URL** (for example, `https://stash.example.com`) and **API key**, then choose **Connect**.
+3. Choose **Sync now** to start. Repeat with a new key on each device so you can revoke access separately.
 
-Revoke a device when it should no longer have access:
+Each key grants access to the same private library. Keep keys out of logs, screenshots, source control and command-line arguments. If a key is lost or exposed, revoke it using its ID and create a replacement.
 
 ```sh
 docker compose --env-file /etc/stash/stash.env -f <deploy-directory>/compose.yaml \
-  exec -T api /stash revoke-device DEVICE_ID
+  exec -T api /stash revoke-api-key KEY_ID
 ```
 
-For trusted scripted macOS provisioning, close Stash and pass JSON containing `url` and `token` on standard input to the packaged executable with `--configure-sync`. It verifies the endpoint identity and stores the token in Keychain without starting a sync. Open the app and press Sync afterward.
+**Upgrading an existing server.** Connected devices keep working with their saved keys, including keys issued by the old password login. Existing device tokens work in the API key field. The updated server no longer accepts password login and leaves any old account table unused. The original `create-device NAME` and `revoke-device ID` commands still work for scripts. On a server that hasn't been updated, use the second line from `create-device NAME` as the API key.
+
+For scripted setup on the Tauri Mac app, close Stash and pass JSON containing `url` and `apiKey` on standard input to the packaged executable with `--configure-sync`. The old field name `token` is also accepted. This verifies the library and saves the key in Keychain without starting a sync.
 
 ## Backups and recovery
 
@@ -119,7 +111,7 @@ Sync checks the remote library identity before uploading. A different library or
 
 Each accepted upload becomes the base for later edits on that device as soon as the server confirms it. Writing during a sync, or after one that broke off, therefore doesn't conflict with the device's own upload.
 
-The Go server provides `GET /healthz`, `POST /v1/login`, authenticated `GET /v1/info`, `POST /v1/push`, and `GET /v1/pull?after=N&target=M`.
+The Go server provides `GET /healthz`, authenticated `GET /v1/info`, `POST /v1/push`, and `GET /v1/pull?after=N&target=M`.
 
 Push accepts one note or notebook operation with a stable operation ID, base revision, deletion state, and record data. Reusing an operation ID with different content fails. Entity changes, operation receipts, change-log entries, and the library cursor commit in one PostgreSQL transaction.
 
@@ -155,4 +147,8 @@ Protocol version 2 adds projects and tasks. Update clients before the server: an
 
 For the native macOS app, run `macos/test-sync.sh`. It starts a PostgreSQL container, the Go server and an HTTPS proxy on this Mac, syncs two libraries with made-up notes, and removes everything again. It needs Docker with the `postgres:17-alpine` image. Its storage is a debug build that trusts only the test certificate and never uses the Keychain.
 
-The ignored Rust integration test `two_sqlite_clients_through_real_http_service` exercises two SQLite stores through a real Go service. `a_password_signs_in_through_real_http_service` covers password sign-in and takes `STASH_SYNC_TEST_LOGIN_FILE`, with the username on line 1 and the password on line 2. For the others, supply `STASH_SYNC_TEST_DEVICE_FILE`. Optionally set `STASH_SYNC_TEST_URL`, and run it only against an isolated test service. Never point it at a personal library.
+To run the two Rust integration tests for notes and tasks against the same temporary server, run this from the repository root.
+
+```sh
+macos/test-sync.sh sh -c 'STASH_SYNC_TEST_URL="$STASH_SYNC_TEST_HTTP" cargo test --locked --manifest-path ../src-tauri/Cargo.toml -p stash-core through_real_http_service -- --ignored --test-threads=1'
+```

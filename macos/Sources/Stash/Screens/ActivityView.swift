@@ -12,19 +12,23 @@ struct ActivityView: View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
         ForEach(ActivitySource.allCases) { choice in
-          Button(choice.label) { source = choice }.buttonStyle(PillStyle(isOn: source == choice)).focusable(false)
+          Button(choice.label) { source = choice }.buttonStyle(PillStyle(isOn: source == choice, isTab: true)).focusable(false)
         }
       }
+      .slidingCapsule(selection: source)
       .padding(.top, 18)
-      Flow(spacing: 24) {
-        number(HabitStats.label(stats.current, .day), "Current streak", isLit: stats.current > 0)
-        number(HabitStats.label(stats.longest, .day), "Longest streak")
-        number("\(stats.activeDays)", "Active days")
-        number(stats.busiest.map { $0.day.name(today: app.today) } ?? "None yet", stats.busiest.map { "Busiest day, \($0.count) done" } ?? "Busiest day")
+      VStack(alignment: .leading, spacing: 0) {
+        Flow(spacing: 24) {
+          number(HabitStats.label(stats.current, .day), "Current streak", isLit: stats.current > 0)
+          number(HabitStats.label(stats.longest, .day), "Longest streak")
+          number("\(stats.activeDays)", "Active days")
+          number(stats.busiest.map { $0.day.name(today: app.today) } ?? "None yet", stats.busiest.map { "Busiest day, \($0.count) done" } ?? "Busiest day")
+        }
+        .padding(.vertical, 28)
+        ActivityMap(activity: activity, source: source, today: app.today)
+        recent.padding(.top, 44)
       }
-      .padding(.vertical, 28)
-      ActivityMap(activity: activity, source: source, today: app.today)
-      recent.padding(.top, 44)
+      .tabReveal(on: source)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -32,9 +36,9 @@ struct ActivityView: View {
     VStack(alignment: .leading, spacing: 2) {
       HStack(spacing: 7) {
         if isLit { Icon("flame").foregroundStyle(Tint.coral.waves[0]) }
-        Text(value).font(.system(size: 28, weight: .heavy)).tracking(-0.6).monospacedDigit().lineLimit(1)
+        Text(value).font(.interface(size: 28, weight: .heavy)).tracking(-0.6).monospacedDigit().lineLimit(1)
       }
-      Text(label).font(.system(size: 14)).foregroundStyle(Color.secondaryInk)
+      Text(label).font(.interface(size: 14)).foregroundStyle(Color.secondaryInk)
     }
     .frame(minWidth: 140, alignment: .leading)
     .accessibilityElement(children: .combine)
@@ -73,9 +77,9 @@ struct ActivityView: View {
     Button(action: open) {
       HStack(spacing: 10) {
         mark()
-        Text(title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+        Text(title).font(.interface(size: 15, weight: .medium)).lineLimit(1)
         Spacer(minLength: 8)
-        Text(when).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit().fixedSize()
+        Text(when).font(.interface(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit().fixedSize()
       }
       .padding(.horizontal, 10).frame(height: 42)
     }
@@ -130,7 +134,7 @@ private struct ActivityMap: View {
         ForEach(0..<5, id: \.self) { RoundedRectangle(cornerRadius: 3).fill(Self.color($0)).frame(width: 13, height: 13) }
         Text("More").foregroundStyle(Color.secondaryInk).padding(.leading, 2)
       }
-      .font(.system(size: 14)).lineLimit(1).monospacedDigit()
+      .font(.interface(size: 14)).lineLimit(1).monospacedDigit()
       .accessibilityHidden(true)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -144,7 +148,7 @@ private struct ActivityMap: View {
   }
   private func draw(_ grid: ActivityGrid, _ step: CGFloat, _ context: GraphicsContext) {
     func text(_ string: String, _ point: CGPoint, _ anchor: UnitPoint) {
-      context.draw(Text(string).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.secondaryInk), at: point, anchor: anchor)
+      context.draw(Text(string).font(.interface(size: 12, weight: .medium)).foregroundStyle(Color.secondaryInk), at: point, anchor: anchor)
     }
     for month in grid.months { text(month.name, CGPoint(x: Self.labels + CGFloat(month.week) * step, y: 0), .topLeading) }
     for row in [0, 2, 4] { text(TaskRepeat.weekdayNames[row], CGPoint(x: 0, y: Self.months + (CGFloat(row) + 0.5) * step - Self.gap / 2), .leading) }
@@ -152,7 +156,7 @@ private struct ActivityMap: View {
       let square = CGRect(x: Self.labels + CGFloat(index / 7) * step, y: Self.months + CGFloat(index % 7) * step, width: step - Self.gap, height: step - Self.gap)
       context.fill(Path(roundedRect: square, cornerRadius: step * 0.22), with: .color(Self.color(level)))
       if let pointed, grid.first.days(until: pointed) == index {
-        context.stroke(Path(roundedRect: square.insetBy(dx: -1, dy: -1), cornerRadius: step * 0.26), with: .color(.ink), lineWidth: 2)
+        context.stroke(Path(roundedRect: square.insetBy(dx: -1, dy: -1), cornerRadius: step * 0.26), with: .color(isFocused ? .accent : .selectionOutline), lineWidth: isFocused ? 2 : 1)
       }
     }
   }

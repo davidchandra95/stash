@@ -47,19 +47,19 @@ internal class ProjectDrag(val board: Boolean, val list: LazyListState, val colu
 
     fun locate() {
         val original = held ?: return
-        val lane = if (!board) original.task.stage else lanes.entries.mapNotNull { (stage, item) ->
+        val lane = if (!board) original.task.stage.column else lanes.entries.mapNotNull { (stage, item) ->
             rect(item)?.let { stage to it }
         }.minByOrNull { kotlin.math.abs(point.x - it.second.center.x) }?.first ?: return
-        val visible = cards.values.filter { it.task.stage == lane && it.task.id != original.task.id }
+        val visible = cards.values.filter { it.task.stage.column == lane && it.task.id != original.task.id }
             .mapNotNull { card -> rect(card.bounds)?.let { card.index to it.center.y } }.sortedBy { it.first }
         val gap = visible.firstOrNull { it.second > point.y }?.first ?: visible.lastOrNull()?.first?.plus(1) ?: 0
-        target = Place(lane, if (lane == original.task.stage && gap > original.index) gap - 1 else gap)
+        target = Place(lane, if (lane == original.task.stage.column && gap > original.index) gap - 1 else gap)
     }
 
     fun gap(stage: TaskStage): Int? {
         val origin = held ?: return null
         val place = target?.takeIf { it.stage == stage } ?: return null
-        return if (stage == origin.task.stage && place.index > origin.index) place.index + 1 else place.index
+        return if (stage == origin.task.stage.column && place.index > origin.index) place.index + 1 else place.index
     }
 }
 
@@ -148,7 +148,7 @@ internal fun DragPreview(drag: ProjectDrag) {
 @Composable
 internal fun ProjectTask(drag: ProjectDrag, task: TaskItem, index: Int, last: Boolean, content: @Composable () -> Unit) {
     val colors = LocalStashColors.current
-    val gap = drag.gap(task.stage)
+    val gap = drag.gap(task.stage.column)
     DisposableEffect(drag, task.id) { onDispose { drag.cards.remove(task.id) } }
     Box(Modifier.fillMaxWidth().onGloballyPositioned { drag.cards[task.id] = ProjectDrag.Card(task, index, it) }) {
         val shape = RoundedCornerShape(14.dp)

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - Three indexed pages</title>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <rect fill="#f4623a" x="146" y="104" width="41" height="29" rx="9"/>
+  <rect fill="#7fbb3c" x="123" y="144" width="41" height="29" rx="9"/>
+  <rect fill="#4f86f7" x="100" y="184" width="41" height="29" rx="9"/>
+  <path fill="#000000" d="M0 90H131A23 23 0 0 1 154 113V144H138A31 31 0 0 0 107 113H0Z"/>
+  <path fill="#000000" d="M0 120H108A23 23 0 0 1 131 143V184H115V174A31 31 0 0 0 84 143H0Z"/>
+  <path fill="#000000" d="M0 150H85A23 23 0 0 1 108 173V256H0Z"/>
+  <path fill="#000000" d="M115 213H131V256H115Z"/>
+</svg>

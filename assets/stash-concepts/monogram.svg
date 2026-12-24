@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - S with three project tabs</title>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <path fill="#000000" d="M149 44L127 82H93a14 14 0 0 0 0 28h71a51 51 0 0 1 0 102H35a38 38 0 0 1 38-38h90a14 14 0 0 0 0-28H92a51 51 0 0 1 0-102Z"/>
+  <path fill="#f4623a" d="M156 44h18l-22 38h-18Z"/>
+  <path fill="#7fbb3c" d="M181 44h18l-22 38h-18Z"/>
+  <path fill="#4f86f7" d="M206 44h18l-22 38h-18Z"/>
+</svg>

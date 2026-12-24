@@ -7,6 +7,7 @@ struct CalendarScreen: View {
   var split = false
   @State private var width: CGFloat = 1240
   @State private var keys: KeyMonitor?
+  @State private var showsFullMonth = true
 
   var body: some View {
     let calendar = split ? app.splitCalendar : app.calendar
@@ -17,23 +18,27 @@ struct CalendarScreen: View {
     HStack(spacing: 0) {
       VStack(alignment: .leading, spacing: 0) {
         CalendarHeader(app: app)
-        if [.month, .weeks, .agenda, .year].contains(calendar.view) {
-          CalendarInfo(app: app, hidden: [])
+        VStack(alignment: .leading, spacing: 0) {
+          if [.month, .weeks, .agenda, .year].contains(calendar.view) {
+            CalendarInfo(app: app, hidden: [])
+          }
+          switch calendar.view {
+          case .month, .weeks:
+            CalendarColumns(minimumWidth: 600) { MonthGrid(app: app, days: days, tasks: tasks) }
+          case .day, .week, .days: HourGrid(app: app, days: days, tasks: tasks)
+          case .agenda: CalendarAgenda(app: app, days: days, tasks: tasks)
+          case .year: CalendarYear(app: app, tasks: tasks)
+          }
         }
-        switch calendar.view {
-        case .month, .weeks:
-          CalendarColumns(minimumWidth: 600) { MonthGrid(app: app, days: days, tasks: tasks) }
-        case .day, .week, .days: HourGrid(app: app, days: days, tasks: tasks)
-        case .agenda: CalendarAgenda(app: app, days: days, tasks: tasks)
-        case .year: CalendarYear(app: app, tasks: tasks)
-        }
+        .tabReveal(on: calendar.view)
       }
       .frame(maxWidth: .infinity)
       if wide, selected != nil {
         Color.clear.frame(width: TaskPanel.width)
       } else if wide, calendar.view != .agenda, calendar.view != .year, days.count <= 7 || calendar.view != .days {
-        Divider().overlay(Color.line)
-        Tray(app: app, days: days).frame(width: 276)
+        Tray(app: app, days: days, showsFullMonth: $showsFullMonth)
+          .frame(width: TaskPanel.width)
+          .overlay(alignment: .leading) { Color.line.frame(width: 1) }
       }
     }
     .overlay(alignment: .trailing) {
@@ -126,19 +131,19 @@ private struct CalendarHeader: View {
   private var dateButton: some View {
     Button { showsDate = true } label: {
       HStack(spacing: 5) {
-        Text(calendar.title).font(.system(size: calendar.isSplit ? 21 : 28, weight: .heavy)).tracking(-0.6)
+        Text(calendar.title).font(.interface(size: calendar.isSplit ? 21 : 28, weight: .heavy)).tracking(-0.6)
           .lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
         Icon("chevron-down", size: 15).foregroundStyle(Color.secondaryInk)
       }.contentShape(.rect)
     }
-    .buttonStyle(.plain).help("Go to date")
+    .buttonStyle(.stashPlain).help("Go to date")
     .accessibilityLabel("Go to date, " + calendar.title)
     .popover(isPresented: $showsDate, arrowEdge: .bottom) {
       DayChooser(selected: calendar.date, today: calendar.today) {
         calendar.reveal($0)
         showsDate = false
       }
-      .foregroundStyle(Color.ink).frame(width: 292).padding(16).background(Color.raised)
+      .foregroundStyle(Color.ink).frame(width: 292).padding(16).background(Color.raised).dropdownPresentation()
     }
   }
 
@@ -165,20 +170,20 @@ struct CalendarOptions: View {
       if calendar.isSplit {
         Divider().overlay(Color.line)
         Button { calendar.options.split.isOpen = false } label: {
-          HStack(spacing: 8) {
-            Icon("calendar-days", size: 16)
-            Text("Hide calendar")
+          MenuRowLabel {
+            Icon("calendar-days", size: IconSize.compact)
+            Text("Hide calendar").font(DropdownList.rowFont)
             Spacer()
-          }.padding(.horizontal, 8).frame(height: 32).contentShape(.rect)
+          }
         }
-        .buttonStyle(RowButtonStyle(radius: 7, isRaised: true)).focusable(false)
+        .buttonStyle(.menuRow()).focusable(false)
       }
     }
-    .font(.system(size: 14))
+    .font(.interface(size: 14))
     .foregroundStyle(Color.ink)
     .padding(16)
     .frame(width: 352)
-    .background(Color.raised)
+    .background(Color.raised).dropdownPresentation()
   }
   private func row(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
     HStack {
@@ -213,7 +218,7 @@ private struct DragLabel: View {
           return "\(task.title), \(work ?? preview.when(calendar.today))"
         }
         Text(label ?? task.title)
-          .font(.system(size: 14, weight: .semibold)).lineLimit(1).foregroundStyle(Color.paper)
+          .font(.interface(size: 14, weight: .semibold)).lineLimit(1).foregroundStyle(Color.paper)
           .padding(.horizontal, 14).frame(height: 36)
           .background(Color.ink, in: .rect(cornerRadius: 10))
           .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
@@ -311,7 +316,7 @@ private struct CalendarInfo: View {
           }.fixedSize().accessibilityLabel("\(hidden.count) tasks outside visible hours")
         }
       }
-      .font(.system(size: 13, weight: .medium))
+      .font(.interface(size: 13, weight: .medium))
       .padding(.horizontal, calendar.isSplit ? 14 : 24).padding(.bottom, 5)
     }
   }
@@ -359,7 +364,7 @@ private struct HourGrid: View {
           HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 0) {
               ForEach(hours.first..<hours.last, id: \.self) { index in
-                Text(index == 0 ? "" : "\(index):00").font(.system(size: 12)).monospacedDigit().foregroundStyle(Color.secondaryInk)
+                Text(index == 0 ? "" : "\(index):00").font(.interface(size: 12)).monospacedDigit().foregroundStyle(Color.secondaryInk)
                   .padding(.trailing, 10).offset(y: index == hours.first ? 2 : -8)
                   .frame(width: hourLabelWidth, height: hour, alignment: .topTrailing)
               }
@@ -468,13 +473,13 @@ private struct AllDayStrip: View {
     let layout = compact ? AnyLayout(VStackLayout(spacing: 1)) : AnyLayout(HStackLayout(spacing: 6))
     return Button { calendar.openDay(day) } label: {
       layout {
-        Text(Day.format(day, compact ? "EEEEE" : "EEE")).font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk)
-        Text("\(day.day)").font(.system(size: 19, weight: .bold)).monospacedDigit().foregroundStyle(isToday ? Color.paper : .ink)
+        Text(Day.format(day, compact ? "EEEEE" : "EEE")).font(.interface(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk)
+        Text("\(day.day)").font(.interface(size: 19, weight: .bold)).monospacedDigit().foregroundStyle(isToday ? Color.paper : .ink)
           .frame(minWidth: 32, minHeight: 30).background(isToday ? Color.ink : .clear, in: .capsule)
       }
       .contentShape(.rect)
     }
-    .buttonStyle(.plain).focusable(false)
+    .buttonStyle(.stashPlain).focusable(false)
     .padding(.leading, compact ? 0 : 6).padding(.top, 4)
     .accessibilityLabel(Day.format(day, "EEEE d MMMM") + (isToday ? ", today" : ""))
   }
@@ -491,7 +496,7 @@ private struct AllDayTarget: View {
     let selected = drag.drop == drop || (range?.start == nil && range?.covers(day) == true)
     Color.clear.overlay {
       if selected {
-        RoundedRectangle(cornerRadius: 8).fill(Color.accent.opacity(0.12)).strokeBorder(Color.accent, lineWidth: 2)
+        RoundedRectangle(cornerRadius: 8).fill(Color.accent.opacity(0.12)).strokeBorder(Color.selectionOutline, lineWidth: 1)
       }
     }
     .contentShape(.rect)
@@ -519,7 +524,7 @@ private struct DayChip: View {
       Text(task.title).strikethrough(task.isDone).truncationMode(.tail)
       Spacer(minLength: 0)
     }
-    .font(.system(size: 13, weight: .semibold)).lineLimit(1)
+    .font(.interface(size: 13, weight: .semibold)).lineLimit(1)
     .foregroundStyle(isOn ? .white : isLate ? Color.late : tint.blockInk)
     .padding(.horizontal, 8)
     .frame(height: 23)
@@ -548,8 +553,7 @@ private struct DayChip: View {
   }
   private func edge(_ edge: CalendarWork.Edge) -> some View {
     Color.clear.frame(width: 6).contentShape(.rect)
-      .pointerStyle(.frameResize(position: edge == .start ? .leading : .trailing))
-      .modifier(CalendarDraggable(app: app, task: task) { _ in .resize(edge) })
+      .modifier(CalendarDraggable(app: app, task: task, pointer: .frameResize(position: edge == .start ? .leading : .trailing)) { _ in .resize(edge) })
       .onTapGesture { app.selectTask(task.id) }
   }
 }
@@ -672,7 +676,7 @@ private struct SelectionBand: View {
   private func band(from: Int, until: Int) -> some View {
     let height = CGFloat(until - from) / 60 * hour
     return RoundedRectangle(cornerRadius: min(9, height / 3))
-      .fill(Color.accent.opacity(0.14)).strokeBorder(Color.accent, lineWidth: 2)
+      .fill(Color.accent.opacity(0.14)).strokeBorder(Color.selectionOutline, lineWidth: 1)
       .frame(width: max(0, width - 5), height: max(2, height - 1))
       .offset(x: 2, y: CGFloat(from - calendar.options.hours.start) / 60 * hour)
       .allowsHitTesting(false)
@@ -733,7 +737,7 @@ private struct BlockLabel: View {
         }
       }
     }
-    .font(.system(size: 13))
+    .font(.interface(size: 13))
     .padding(.horizontal, width < 60 ? 3 : width < 90 ? 5 : 8)
     .padding(.top, isShort ? max(0, (min(height, 27) - 17) / 2 - 0.5) : 5)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -781,8 +785,7 @@ private struct BlockView: View {
   private func edge(_ edge: CalendarWork.Edge) -> some View {
     let height = calendar.options.hours.height(block, at: hour)
     return Color.clear.frame(height: min(7, height / 4)).contentShape(.rect)
-      .pointerStyle(.frameResize(position: edge == .start ? .top : .bottom))
-      .modifier(CalendarDraggable(app: app, task: block.task) { _ in .resize(edge) })
+      .modifier(CalendarDraggable(app: app, task: block.task, pointer: .frameResize(position: edge == .start ? .top : .bottom)) { _ in .resize(edge) })
       .onTapGesture { app.selectTask(block.task.id) }
   }
   private func shift(_ minutes: Int) {
@@ -869,7 +872,7 @@ private struct MonthGrid: View {
     VStack(spacing: 0) {
       HStack(spacing: 0) {
         ForEach(days.prefix(7), id: \.self) { day in
-          Text(Day.format(day, "EEE")).font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk)
+          Text(Day.format(day, "EEE")).font(.interface(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk)
             .padding(.leading, 12).frame(maxWidth: .infinity, alignment: .leading)
         }
       }
@@ -925,19 +928,19 @@ private struct MonthCell: View {
     VStack(alignment: .leading, spacing: 3) {
       Button { calendar.openDay(day) } label: {
         Hoverable { isHovered in
-          Text("\(day.day)").font(.system(size: 15, weight: .semibold)).monospacedDigit()
+          Text("\(day.day)").font(.interface(size: 15, weight: .semibold)).monospacedDigit()
             .foregroundStyle(isToday ? Color.paper : isOutside ? .secondaryInk : .ink)
             .frame(minWidth: 28, minHeight: 28)
             .background(isToday ? Color.ink : isHovered ? .fill : .clear, in: .capsule)
             .contentShape(.capsule)
         }
       }
-      .buttonStyle(.plain).focusable(false)
+      .buttonStyle(.stashPlain).focusable(false)
       .accessibilityLabel(Day.format(day, "d MMMM") + (isToday ? ", today" : ""))
       ForEach(sorted.prefix(shown)) { DayChip(app: app, task: $0, day: day) }
       if shown < sorted.count {
-        Button("\(sorted.count - shown) more") { calendar.openDay(day) }.buttonStyle(.plain).focusable(false)
-          .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk).padding(.leading, 8).frame(height: 23)
+        Button("\(sorted.count - shown) more") { calendar.openDay(day) }.buttonStyle(.stashPlain).focusable(false)
+          .font(.interface(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk).padding(.leading, 8).frame(height: 23)
       }
     }
     .padding(5)
@@ -957,18 +960,31 @@ private struct Tray: View {
   @Environment(CalendarModel.self) private var calendar
   let app: AppModel
   let days: [Day]
+  @Binding var showsFullMonth: Bool
 
   var body: some View {
     let tasks = app.library.unplanned(today: calendar.today)
     StashScrollView {
       VStack(alignment: .leading, spacing: 0) {
-        MiniMonth(app: app, shown: days).padding(.bottom, 22)
-        SectionHeading(title: "Find a time for", count: tasks.count)
-        Text(calendar.view == .day ? "Drag a task onto the day." : calendar.view == .week ? "Drag a task onto the week." : "Drag a task onto the calendar.").font(.system(size: 14)).foregroundStyle(Color.secondaryInk).padding(.top, 2)
-        AddTaskField(app, "Add to Inbox", outlined: true).padding(.vertical, 12).zIndex(1)
-        LazyVStack(spacing: 6) { ForEach(tasks) { TrayRow(app: app, task: $0) } }
+        MiniMonth(shown: days, expanded: $showsFullMonth).padding(.bottom, 18)
+        HStack(spacing: 8) {
+          SectionHeading(title: "Unscheduled", count: tasks.count, inPanel: true)
+          Spacer(minLength: 0)
+          TrayAddButton(app: app)
+        }
         if tasks.isEmpty {
-          Text("Everything has a time.").font(.system(size: 15)).foregroundStyle(Color.secondaryInk).padding(.vertical, 8)
+          Text("Everything has a time.").font(InterfaceType.message).foregroundStyle(Color.secondaryInk).padding(.vertical, 8)
+        } else {
+          Text(calendar.view == .day ? "Drag a task onto the day." : calendar.view == .week ? "Drag a task onto the week." : "Drag a task onto the calendar.")
+            .font(.interface(size: 13)).foregroundStyle(Color.secondaryInk).padding(.bottom, 8)
+          LazyVStack(spacing: 0) {
+            ForEach(tasks) { task in
+              TrayRow(app: app, task: task)
+                .overlay(alignment: .bottom) {
+                  if task.id != tasks.last?.id { Color.line.frame(height: 1).padding(.leading, 36).allowsHitTesting(false) }
+                }
+            }
+          }
         }
       }
       .padding(16)
@@ -976,25 +992,86 @@ private struct Tray: View {
   }
 }
 
+private struct TrayAddButton: View {
+  let app: AppModel
+  @State private var isOpen = false
+  @State private var composer: Composer
+
+  init(app: AppModel) {
+    self.app = app
+    _composer = State(initialValue: app.composer())
+  }
+
+  var body: some View {
+    Button { isOpen = true } label: {
+      Hoverable { hovered in
+        Icon("plus", size: 16).frame(width: 30, height: 30)
+          .background(hovered || isOpen ? Color.strongFill : .fill, in: .circle)
+          .contentShape(.circle)
+      }
+    }
+    .buttonStyle(.stashPlain)
+    .help("Add to Inbox").accessibilityLabel("Add to Inbox")
+    .popover(isPresented: $isOpen, arrowEdge: .bottom) {
+      ComposerBox(
+        composer: composer, library: app.library, placeholder: "Add to Inbox", floatsLists: false,
+        action: ("Add task", "arrow-up"), submit: submit, cancel: cancel
+      )
+      .foregroundStyle(Color.ink)
+      .frame(width: 380)
+      .background(Color.raised)
+      .onExitCommand(perform: cancel)
+    }
+    .onChange(of: app.preferences.newTasks) { composer.refresh() }
+    .onChange(of: app.calendar.clock) { composer.follow(app.calendar.clock) }
+  }
+
+  private func submit() {
+    guard let task = composer.submit() else { return }
+    isOpen = false
+    app.add(task)
+  }
+
+  private func cancel() {
+    composer.reset()
+    isOpen = false
+  }
+}
+
 private struct TrayRow: View {
   @Environment(CalendarModel.self) private var calendar
+  @Environment(\.colorScheme) private var scheme
   let app: AppModel
   let task: TaskItem
   var body: some View {
     Hoverable { isHovered in
-      HStack(spacing: 2) {
-        Button { app.toggle(task) } label: { Checkbox(isDone: task.isDone, priority: task.priority) }.buttonStyle(.plain).focusable(false)
+      HStack(alignment: .top, spacing: 0) {
+        Button { app.toggle(task) } label: { TaskCheck(task: task) }.buttonStyle(.stashPlain).focusable(false)
           .accessibilityLabel("Mark “\(task.title)” done")
-        VStack(alignment: .leading, spacing: 1) {
-          Text(task.title).font(.system(size: 14, weight: .medium)).lineLimit(1).help(task.title)
-          if task.due != nil { Text(task.when(calendar.today)).font(.system(size: 13)).foregroundStyle(task.isOverdue(calendar.today) ? Color.late : .secondaryInk) }
+        VStack(alignment: .leading, spacing: 2) {
+          Text(task.title).font(.interface(size: 14, weight: .medium)).lineLimit(2).help(task.title)
+          let project = app.library.project(task.projectID)
+          if task.due != nil || project != nil {
+            HStack(spacing: 8) {
+              if task.due != nil {
+                Text(task.when(calendar.today)).foregroundStyle(task.isOverdue(calendar.today) ? Color.late : .secondaryInk)
+                  .layoutPriority(1)
+              }
+              if let project {
+                HStack(spacing: 5) {
+                  Circle().fill(project.tint.waves[scheme == .dark ? 0 : 1]).frame(width: 7, height: 7)
+                  Text(project.name).help(project.name)
+                }
+              }
+            }
+            .font(.interface(size: 13)).foregroundStyle(Color.secondaryInk).lineLimit(1)
+          }
         }
-        Spacer(minLength: 6)
-        if let project = app.library.project(task.projectID) { Badge(title: project.name, tint: project.tint, maxWidth: 78) }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 10).padding(.bottom, 8).padding(.trailing, 4)
       }
-      .padding(.leading, 4).padding(.trailing, 8).padding(.vertical, 4)
-      .frame(maxWidth: .infinity, minHeight: 44)
-      .background(isHovered ? Color.strongFill : .fill, in: .rect(cornerRadius: 10))
+      .frame(maxWidth: .infinity, minHeight: 42)
+      .background(isHovered ? Color.fill : .clear, in: .rect(cornerRadius: CornerRadius.listRow))
     }
     .modifier(DragDimming(app: app, id: task.id))
     .contentShape(.rect)
@@ -1008,22 +1085,34 @@ private struct TrayRow: View {
 
 private struct MiniMonth: View {
   @Environment(CalendarModel.self) private var calendar
-  let app: AppModel
   let shown: [Day]
+  @Binding var expanded: Bool
+
   var body: some View {
     let month = calendar.view == .month ? calendar.date : shown[0]
-    let days = month.firstOfMonth.startOfWeek(calendar.options.firstWeekday).following(42)
+    let start = expanded ? month.firstOfMonth : calendar.date
+    let days = start.startOfWeek(calendar.options.firstWeekday).following(expanded ? 42 : 7)
     VStack(alignment: .leading, spacing: 8) {
-      Text(Day.format(month, "MMMM yyyy")).font(.system(size: 16, weight: .bold)).accessibilityAddTraits(.isHeader)
+      Button { expanded.toggle() } label: {
+        HStack(spacing: 6) {
+          Text(Day.format(month, "MMMM yyyy")).font(.interface(size: 16, weight: .bold))
+          Icon(expanded ? "chevron-down" : "chevron-right", size: 14).foregroundStyle(Color.secondaryInk)
+        }
+        .frame(height: 24).contentShape(.rect)
+      }
+      .buttonStyle(.stashPlain)
+      .accessibilityAddTraits(.isHeader)
+      .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+      .help(expanded ? "Show only the selected week" : "Show the full month")
       LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {
         ForEach(days.prefix(7), id: \.weekday) { day in
-          Text(Day.format(day, "EEEEE")).font(.system(size: 12)).foregroundStyle(Color.secondaryInk).frame(height: 24).accessibilityHidden(true)
+          Text(Day.format(day, "EEEEE")).font(InterfaceType.weekday).foregroundStyle(Color.secondaryInk).frame(height: 24).accessibilityHidden(true)
         }
         ForEach(days, id: \.self) { day in
           let isToday = day == calendar.today, isShown = [.week, .days].contains(calendar.view) && shown.contains(day)
           Button { if [.week, .days].contains(calendar.view) { calendar.date = day } else { calendar.openDay(day) } } label: {
             Hoverable { isHovered in
-              Text("\(day.day)").font(.system(size: 14, weight: isToday ? .bold : .regular)).monospacedDigit()
+              Text("\(day.day)").font(InterfaceType.calendarDay(emphasized: isToday)).monospacedDigit()
                 .foregroundStyle(isToday ? Color.paper : day.month == month.month ? .ink : .secondaryInk)
                 .frame(maxWidth: .infinity, minHeight: 32)
                 .background { if isToday { Circle().fill(Color.ink) } else if isHovered { Circle().fill(Color.strongFill) } }
@@ -1031,7 +1120,7 @@ private struct MiniMonth: View {
                 .contentShape(.rect)
             }
           }
-          .buttonStyle(.plain).focusable(false)
+          .buttonStyle(.stashPlain).focusable(false)
           .accessibilityLabel(Day.format(day, "d MMMM"))
         }
       }

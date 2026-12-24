@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonObject
 import local.stash.document.Node
 
 /** Why the library didn't do what was asked. */
-class StorageError(private val reply: String) : Exception(reply) {
+class StorageError(private val reply: String, val code: String? = null) : Exception(reply) {
     /** The file itself failed, for example on a full disk. Otherwise this one record was refused. */
     val isFile: Boolean get() = reply.startsWith("Storage error")
     /** The record was changed somewhere else in the meantime. */
@@ -27,7 +27,7 @@ class StorageError(private val reply: String) : Exception(reply) {
     }
 }
 
-/** Keeps the device tokens for syncing. Called from any thread, and both may throw. */
+/** Keeps the sync API keys, including previously issued device tokens. Called from any thread, and both may throw. */
 interface TokenStore {
     fun save(device: String, token: String)
     fun load(device: String): String
@@ -68,7 +68,7 @@ class LibraryFile(val folder: File, tokens: TokenStore) : Closeable {
             check(library != 0L) { "The library is closed" }
             val reply = Native.call(library, name, input()?.toString()?.toByteArray() ?: ByteArray(0))
             val envelope = Json.parseToJsonElement(reply.decodeToString()) as JsonObject
-            read(envelope["ok"] ?: throw StorageError(envelope["error"].string ?: "Storage error: No reply."))
+            read(envelope["ok"] ?: throw StorageError(envelope["error"].string ?: "Storage error: No reply.", envelope["code"].string))
         }
     }
     internal suspend fun call(name: String, input: JsonElement? = null): JsonElement = call(name, input = { input }) { it }

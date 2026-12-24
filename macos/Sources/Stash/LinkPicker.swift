@@ -15,6 +15,7 @@ final class LinkPicker {
     var tag: String?
     var isNew = false
     var taskID: String?
+    var taskStage: TaskStage?
     var command: MenuChoice?
     var id: String { noteID ?? tag ?? taskID ?? title }
   }
@@ -68,7 +69,7 @@ extension Library {
       .sorted { rank($0) == rank($1) ? $0.created > $1.created : rank($0) < rank($1) }
       .prefix(8).map { task in
         let place = project(task.projectID)?.name ?? "Inbox"
-        return LinkPicker.Option(noteID: nil, title: task.title, place: task.isCancelled ? "\(task.stage.label) · \(place)" : place, taskID: task.id)
+        return LinkPicker.Option(noteID: nil, title: task.title, place: place, taskID: task.id, taskStage: task.stage)
       }
   }
   /// The tags with these letters, the closest ones first, and last the tag that could be made.
@@ -88,46 +89,43 @@ struct LinkList: View {
   let picker: LinkPicker
   let choose: (Int) -> Void
   var size: CGSize = .zero
-  var rowHeight: CGFloat { picker.options.first?.command == nil ? 36 : 32 }
 
   var body: some View {
     ScrollViewReader { scroll in
-      StashScrollView(rowInset: 6) {
+      StashScrollView(rowInset: DropdownList.inset) {
         LazyVStack(spacing: 0) {
           if picker.options.isEmpty {
-            Text("Type a title to create a note").font(.system(size: 14)).foregroundStyle(Color.secondaryInk)
-              .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading).padding(.horizontal, 10)
+            Text("Type a title to create a note").font(InterfaceType.message).foregroundStyle(Color.secondaryInk)
+              .frame(maxWidth: .infinity, minHeight: DropdownList.rowHeight, alignment: .leading).padding(.horizontal, DropdownList.rowInset)
           }
           ForEach(Array(picker.options.enumerated()), id: \.element.id) { index, option in
             Button { choose(index) } label: {
-              HStack(spacing: 10) {
-                if let item = option.command { Icon(item.icon, size: 16).foregroundStyle(item.tint) }
-                if option.taskID != nil { Icon("circle-check", size: 16) }
-                Text(option.isNew ? "Create “\(option.title)”" : option.title).font(.system(size: option.command == nil ? 15 : 14, weight: .medium))
+              MenuRowLabel {
+                if let item = option.command { Icon(item.icon, size: IconSize.compact).foregroundStyle(item.tint) }
+                if let stage = option.taskStage { TaskStageMark(stage: stage, size: IconSize.compact) }
+                Text(option.isNew ? "Create “\(option.title)”" : option.title).font(DropdownList.rowFont(selected: option.command?.selected == true))
                   .foregroundStyle(option.isNew ? Color.ink : option.tag.map { Color(nsColor: Theme.tag($0)) } ?? .ink)
                 Spacer(minLength: 0)
-                if option.command?.children != nil { Icon("chevron-right", size: 14).foregroundStyle(Color.secondaryInk) }
-                if option.command?.selected == true { Icon("check", size: 15).foregroundStyle(Color.accent) }
-                if !option.place.isEmpty { Text(option.place).font(.system(size: 13)).foregroundStyle(Color.secondaryInk) }
+                if option.command?.children != nil { Icon("chevron-right", size: IconSize.disclosure).foregroundStyle(Color.secondaryInk) }
+                if option.command?.selected == true { MenuCheckmark() }
+                if !option.place.isEmpty { Text(option.place).font(InterfaceType.supporting).foregroundStyle(Color.secondaryInk) }
               }
               .lineLimit(1)
-              .padding(.horizontal, 10)
-              .frame(height: rowHeight)
             }
-            .buttonStyle(RowButtonStyle(isSelected: index == picker.selected, radius: 8, isRaised: true))
+            .buttonStyle(.menuRow(selected: index == picker.selected))
             .focusable(false)
             .accessibilityAddTraits(index == picker.selected ? .isSelected : [])
             .id(index)
           }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, DropdownList.inset)
       }
       .scrollIndicators(.automatic)
       .onChange(of: picker.selected) { scroll.scrollTo(picker.selected) }
     }
     .frame(width: size.width, height: size.height)
     .foregroundStyle(Color.ink)
-    .floating(radius: 12)
+    .floating(radius: DropdownList.radius)
     .accessibilityElement(children: .contain)
     .accessibilityLabel(picker.label)
   }
@@ -178,12 +176,13 @@ extension OpenNote {
     let page = view.writingRect
     let commands = picker.options.first?.command != nil
     let width = max(1, min(commands ? 246 : 340, page.width - 16))
-    let row = host.rootView.rowHeight
+    let row = DropdownList.rowHeight
     let below = page.maxY - line.maxY - 14, above = line.minY - page.minY - 14
-    let desired = CGFloat(min(max(1, picker.options.count), commands ? 8 : 6)) * row + 12
+    let padding = 2 * DropdownList.inset
+    let desired = CGFloat(min(max(1, picker.options.count), commands ? 8 : 6)) * row + padding
     let fitsBelow = desired <= below || below >= above
-    let rows = max(1, floor(((fitsBelow ? below : above) - 12) / row))
-    let size = NSSize(width: width, height: min(desired, rows * row + 12))
+    let rows = max(1, floor(((fitsBelow ? below : above) - padding) / row))
+    let size = NSSize(width: width, height: min(desired, rows * row + padding))
     if host.rootView.size != size { host.rootView.size = size }
     host.frame = NSRect(
       x: max(8, min(line.minX, view.bounds.width - size.width - 8)), y: fitsBelow ? line.maxY + 6 : line.minY - 6 - size.height,

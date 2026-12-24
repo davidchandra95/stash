@@ -91,8 +91,8 @@ fun NoticeButton(label: String, enabled: Boolean = true, isPrimary: Boolean = fa
     val colors = LocalStashColors.current
     val filled = isPrimary && enabled
     Box(
-        Modifier.clip(RoundedCornerShape(14.dp)).background(if (filled) colors.ink else colors.pressed).clickable(enabled, role = Role.Button, onClick = onClick)
-            .heightIn(min = 48.dp).padding(horizontal = 16.dp),
+        Modifier.clip(StashShape.control).background(if (filled) colors.ink else colors.pressed).clickable(enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = StashSize.control).padding(horizontal = 16.dp),
         Alignment.Center,
     ) {
         BasicText(label, style = StashType.button.copy(color = if (filled) colors.background else if (enabled) colors.ink else colors.secondary))

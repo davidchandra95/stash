@@ -108,24 +108,35 @@ public struct Note: Identifiable, Equatable {
   }
   public var displayTitle: String { title.isEmpty ? "Untitled" : title }
 
+  /// Turns every run of spaces and line breaks into one space. By bytes, since a library has megabytes of text.
+  package static func oneLine(_ text: String) -> String {
+    var bytes: [UInt8] = []
+    bytes.reserveCapacity(text.utf8.count)
+    text.forEachWord { word in
+      if !bytes.isEmpty { bytes.append(0x20) }
+      bytes.append(contentsOf: word)
+    }
+    return String(decoding: bytes, as: UTF8.self)
+  }
+
+  private(set) var hasReferences = false
+
   private mutating func summarize() {
     guard let content else { return }
-    var preview: [UInt8] = []
-    preview.reserveCapacity(content.content.size)
+    var references = false
+    text = Note.oneLine(content.plainText { _ in
+      references = true
+      return nil
+    })
+    hasReferences = references
     var done = 0, total = 0
     content.descendants { node, _, _, _ in
       if node.attrs["kind"]?.string == "task" {
         total += 1
         if node.attrs["checked"]?.bool == true { done += 1 }
       }
-      guard node.isTextblock else { return true }
-      node.textContent.forEachWord { word in
-        if !preview.isEmpty { preview.append(0x20) }
-        preview.append(contentsOf: word)
-      }
-      return false
+      return !node.isTextblock
     }
-    text = String(decoding: preview, as: UTF8.self)
     progress = total > 0 ? Progress(done: done, total: total) : nil
   }
 }

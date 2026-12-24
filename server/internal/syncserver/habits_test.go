@@ -93,7 +93,9 @@ func TestHabitCheckinConflictsMerge(t *testing.T) {
 	s, _, token := setup(t)
 	apply(t, s, token, habitOp("h", nil))
 	base := apply(t, s, token, checkinOp("h", "2026-11-03", map[string]any{"note": "Read ABC"})).Current.Revision
-	apply(t, s, token, checkinOp("h", "2026-11-03", map[string]any{"note": "Read ABC", "done": false}))
+	phone := checkinOp("h", "2026-11-03", map[string]any{"note": "Read ABC", "done": false})
+	phone.BaseRevision = base
+	apply(t, s, token, phone)
 	stale := checkinOp("h", "2026-11-03", map[string]any{"note": "Walked"})
 	stale.BaseRevision = base
 	r := apply(t, s, token, stale)
@@ -109,7 +111,9 @@ func TestHabitCheckinConflictsMerge(t *testing.T) {
 	}
 	// A stale habit edit keeps both versions, like a project.
 	hb := apply(t, s, token, habitOp("x", nil)).Current.Revision
-	apply(t, s, token, habitOp("x", map[string]any{"name": "Phone"}))
+	edit := habitOp("x", map[string]any{"name": "Phone"})
+	edit.BaseRevision = hb
+	apply(t, s, token, edit)
 	old := habitOp("x", map[string]any{"name": "Mac"})
 	old.BaseRevision = hb
 	if r := apply(t, s, token, old); !r.Conflict || r.CopyID == "" || !strings.Contains(r.Message, "Check-ins stay") {

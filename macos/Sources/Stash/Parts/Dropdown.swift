@@ -6,6 +6,7 @@ struct MenuChoice {
   let title: String
   let icon: String
   var tint: Color = .ink
+  var taskStage: TaskStage?
   var selected = false
   var enabled = true
   var destructive = false
@@ -44,6 +45,11 @@ struct NativeChoices: View {
         Button(item.title + "…", icon: item.icon) { options().showFromContextMenu() }
       } else if let children = item.children {
         Menu { NativeChoices(items: children()) } label: { MenuLabel(title: item.title, icon: item.icon) }
+      } else if let stage = item.taskStage, let icon = stage.menuImage {
+        Toggle(isOn: Binding(get: { item.selected }, set: { _ in item.action() })) {
+          Label { Text(stage.label) } icon: { Image(nsImage: icon).renderingMode(.original) }
+            .labelStyle(.titleAndIcon)
+        }
       } else if item.selected {
         Toggle(isOn: Binding(get: { true }, set: { _ in item.action() })) { MenuLabel(title: item.title, icon: item.icon) }
       } else {
@@ -51,6 +57,54 @@ struct NativeChoices: View {
           .disabled(!item.enabled)
       }
     }
+  }
+}
+
+extension View {
+  func dropdownPresentation() -> some View {
+    presentationBackground(Color.raised).presentationCornerRadius(DropdownList.radius)
+  }
+}
+
+/// The leading icon and title share a column across menus, even with a shortcut or check on the right.
+struct MenuRowLabel<Content: View>: View {
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    HStack(spacing: DropdownList.gap) { content }
+      .padding(.horizontal, DropdownList.rowInset)
+      .frame(height: DropdownList.rowHeight)
+      .contentShape(.rect)
+  }
+}
+
+struct MenuCheckmark: View {
+  var body: some View {
+    Icon("check", size: IconSize.compact).foregroundStyle(Color.accent)
+  }
+}
+
+/// Search in a compact picker. The picker handles its own arrow keys and selection.
+struct PickerSearchField: View {
+  static let height: CGFloat = 34
+  @Binding var text: String
+  let placeholder: String
+  let onKey: (FieldKey, NSRange) -> Bool
+  @State private var focus: FieldFocus = .none
+
+  var body: some View {
+    HStack(spacing: DropdownList.gap) {
+      Icon("search", size: IconSize.compact).foregroundStyle(Color.secondaryInk)
+      InputField(text: $text, placeholder: placeholder, takesFocus: true, onFocus: { focus = $0 }, onKey: onKey)
+      if !text.isEmpty {
+        Button { text = "" } label: { Icon("x", size: 14).frame(width: 24, height: 26).contentShape(.rect) }
+          .buttonStyle(.stashPlain).focusable(false).accessibilityLabel("Clear search")
+      }
+    }
+    .padding(.leading, DropdownList.rowInset).padding(.trailing, DropdownList.inset).frame(height: Self.height)
+    .background(Color.raisedFill, in: .rect(cornerRadius: CornerRadius.field))
+    .overlay(FieldOutline(focus: focus))
+    .padding(.horizontal, DropdownList.inset)
   }
 }
 
@@ -65,11 +119,12 @@ struct Dropdown<Label: View>: View {
 
   var body: some View {
     Button { open.toggle() } label: { label }
-      .buttonStyle(.plain)
+      .buttonStyle(.stashPlain)
+      // Let SwiftUI restore focus to the trigger instead of selecting a nearby text field.
+      .focusable()
       .popover(isPresented: $open, arrowEdge: edge) {
         DropdownList(items: choices(), width: width, allowsMultiple: allowsMultiple) { open = false }
-          .presentationBackground(Color.raised)
-          .presentationCornerRadius(12)
+          .dropdownPresentation()
       }
   }
 }
@@ -97,9 +152,26 @@ struct DropdownNavigation {
   }
 }
 
+extension ButtonStyle where Self == RowButtonStyle {
+  @MainActor static func menuRow(selected: Bool = false) -> Self {
+    RowButtonStyle(isSelected: selected, radius: DropdownList.rowRadius, isRaised: true)
+  }
+}
+
 struct DropdownList: View {
   static let defaultWidth: CGFloat = 172
   static let rowHeight: CGFloat = 32
+  static let inset: CGFloat = 5
+  static let radius: CGFloat = 12
+  static let rowRadius: CGFloat = 7
+  static let rowInset: CGFloat = 9
+  static let gap: CGFloat = 8
+  static let rowFont = Font.interface(size: 14, weight: .medium)
+  // A checked choice persists when the keyboard highlight moves to another row.
+  static func rowFont(selected: Bool) -> Font {
+    selected ? .interface(size: 14, weight: .bold) : rowFont
+  }
+  static let dividerHeight: CGFloat = 9
   let items: [MenuChoice]
   let width: CGFloat
   var allowsMultiple = false
@@ -139,29 +211,28 @@ struct DropdownList: View {
 
   @ViewBuilder private var menu: some View {
     let choices = navigation.rows(items)
-    let height = choices.reduce(CGFloat.zero) { $0 + ($1.isDivider ? 9 : Self.rowHeight) }
+    let height = choices.reduce(CGFloat.zero) { $0 + ($1.isDivider ? Self.dividerHeight : Self.rowHeight) }
     ScrollViewReader { proxy in
-      StashScrollView(rowInset: 5) {
+      StashScrollView(rowInset: DropdownList.inset) {
         LazyVStack(spacing: 0) {
           ForEach(choices.indices, id: \.self) { index in
             let item = choices[index]
             if item.isDivider {
-              Divider().frame(height: 9)
+              Divider().frame(height: Self.dividerHeight)
             } else {
               Button { choose(item, at: index) } label: {
-                HStack(spacing: 8) {
-                  Icon(item.icon, size: 16).foregroundStyle(item.destructive ? Color.late : item.tint)
+                MenuRowLabel {
+                  Icon(item.icon, size: IconSize.compact).foregroundStyle(item.destructive ? Color.late : item.tint)
                   Text(item.title).lineLimit(1).truncationMode(.middle)
                     .foregroundStyle(item.destructive ? Color.late : .ink)
                   Spacer(minLength: 0)
-                  if item.selected { Icon("check", size: 16).foregroundStyle(Color.accent) }
-                  if item.children != nil || item.notebooks != nil { Icon("chevron-right", size: 15).foregroundStyle(Color.secondaryInk) }
+                  if item.selected { MenuCheckmark() }
+                  if item.children != nil || item.notebooks != nil { Icon("chevron-right", size: IconSize.disclosure).foregroundStyle(Color.secondaryInk) }
                 }
-                .font(.system(size: 14, weight: .medium))
-                .padding(.horizontal, 9).frame(height: Self.rowHeight).contentShape(.rect)
+                .font(DropdownList.rowFont(selected: item.selected))
               }
-              .buttonStyle(RowButtonStyle(isSelected: highlight == index, radius: 7, isRaised: true))
-              .focusable(false).disabled(!item.enabled).opacity(item.enabled ? 1 : 0.45)
+              .buttonStyle(.menuRow(selected: highlight == index))
+              .focusable(false).disabled(!item.enabled)
               .accessibilityLabel(item.title).accessibilityAddTraits(item.selected ? .isSelected : [])
               .help(item.title).id(index)
             }
@@ -175,9 +246,9 @@ struct DropdownList: View {
       }
       .onChange(of: highlight) { if let highlight { proxy.scrollTo(highlight) } }
     }
-    .padding(.vertical, 5).frame(width: width)
-    .background(Color.raised, in: .rect(cornerRadius: 12))
-    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.raisedLine, lineWidth: 1).allowsHitTesting(false))
+    .padding(.vertical, Self.inset).frame(width: width)
+    .background(Color.raised, in: .rect(cornerRadius: Self.radius))
+    .overlay(RoundedRectangle(cornerRadius: Self.radius).strokeBorder(Color.raisedLine, lineWidth: 1).allowsHitTesting(false))
     .focusable().focusEffectDisabled().focused($focused).onAppear { focused = true }
     .onKeyPress(keys: [.upArrow, .downArrow, .return, .escape, .leftArrow, .rightArrow, .space]) { key in
       let available = choices.indices.filter { choices[$0].enabled }
@@ -199,17 +270,6 @@ struct DropdownList: View {
   }
 }
 
-extension TaskStage {
-  var menuIcon: String {
-    switch self {
-    case .toDo: "circle"
-    case .doing: "circle-play"
-    case .done: "circle-check"
-    case .cancelled: "circle-x"
-    }
-  }
-}
-
 extension MenuChoice {
   @MainActor static func priorities(_ current: Priority, choose: @escaping (Priority) -> Void) -> [Self] {
     Priority.allCases.reversed().map { priority in
@@ -220,7 +280,9 @@ extension MenuChoice {
 
   @MainActor static func stages(_ current: TaskStage, choose: @escaping (TaskStage) -> Void) -> [Self] {
     TaskStage.allCases.map { stage in
-      Self(stage.label, stage.menuIcon, selected: stage == current) { choose(stage) }
+      var choice = Self(stage.label, stage.menuIcon, tint: stage.color, selected: stage == current) { choose(stage) }
+      choice.taskStage = stage
+      return choice
     }
   }
 

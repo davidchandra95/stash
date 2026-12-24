@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - Indexed notebook</title>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <rect x="174" y="58" width="40" height="40" rx="12" fill="#f4623a"/>
+  <rect x="174" y="108" width="40" height="40" rx="12" fill="#7fbb3c"/>
+  <rect x="174" y="158" width="40" height="40" rx="12" fill="#4f86f7"/>
+  <rect x="46" y="36" width="144" height="184" rx="25" fill="#000000"/>
+  <path fill="#ffffff" d="M70 51v154a9 9 0 0 1-9-9V60a9 9 0 0 1 9-9Z"/>
+  <path fill="#ffffff" d="M167 82a20 20 0 0 1-20 20h-27a8 8 0 0 0 0 16h20a28 28 0 0 1 0 56H91a20 20 0 0 1 20-20h28a8 8 0 0 0 0-16h-20a28 28 0 0 1 0-56Z"/>
+</svg>

@@ -14,12 +14,12 @@ import javax.crypto.spec.GCMParameterSpec
 import local.stash.storage.TokenStore
 
 /**
- * Keeps the device token encrypted with a key that never leaves the phone. The names and the file format are
- * those of the current app's `StashPlatformPlugin.kt`, so that this one can read its token after an update.
+ * Keeps the sync API key encrypted with a key that never leaves the phone. The names and the file format are
+ * those of the current app's `StashPlatformPlugin.kt`, so that this one can read a previously saved device token after an update.
  */
 class SyncTokens(private val context: Context) : TokenStore {
     override fun save(device: String, token: String) {
-        require(format.matches(token)) { "Not a device token" }
+        require(format.matches(token)) { "Invalid sync API key" }
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.ENCRYPT_MODE, key(device) ?: newKey(device))
         cipher.updateAAD(alias(device).toByteArray())
@@ -36,11 +36,11 @@ class SyncTokens(private val context: Context) : TokenStore {
     }
     override fun load(device: String): String {
         val pieces = file(device).readFully().decodeToString().split(":")
-        require(pieces.size == 2) { "Damaged token file" }
+        require(pieces.size == 2) { "Damaged API key file" }
         val cipher = Cipher.getInstance(CIPHER)
-        cipher.init(Cipher.DECRYPT_MODE, checkNotNull(key(device)) { "Missing token key" }, GCMParameterSpec(128, pieces[0].decoded()))
+        cipher.init(Cipher.DECRYPT_MODE, checkNotNull(key(device)) { "Missing encryption key" }, GCMParameterSpec(128, pieces[0].decoded()))
         cipher.updateAAD(alias(device).toByteArray())
-        return cipher.doFinal(pieces[1].decoded()).decodeToString().also { require(format.matches(it)) { "Not a device token" } }
+        return cipher.doFinal(pieces[1].decoded()).decodeToString().also { require(format.matches(it)) { "Invalid sync API key" } }
     }
 
     private fun alias(device: String): String {

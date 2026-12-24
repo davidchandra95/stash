@@ -58,6 +58,15 @@ All workspace state and behavior lives in `src/app/useAppController.ts`. Views r
 Read controller values where they are used, and don't call functions that build new objects
 during render (pass a function such as `() => app.actionsFor(note)` to menus instead).
 
+## Native app icon
+
+Use a black list with one thin page behind it on white. The bullets use the project
+colors coral, lime and blue, from top to bottom. Keep the list in the lower right.
+On a 256-unit tile, shift the [original list](assets/stash-concepts/list-cards-simple.svg)
+right and down by 18 units on [macOS](macos/Stash.icon/Assets/List.svg) and 6 units on
+[Android](android/app/src/main/res/drawable/ic_launcher_foreground.xml). The smaller
+shift keeps the back page inside a circular launcher icon.
+
 ## Tokens
 
 Defined in `src/styles/tokens.css`. Never hard-code a color or size in a component stylesheet
@@ -814,13 +823,44 @@ clicking the Dock icon or choosing Show Stash restores it.
 
 ## Android
 
+### Task status in the native apps
+
+- In dropdowns and context menus, color only the status icon. Use neutral labels,
+  the standard selection check and a full clickable row. To do has a grey dotted ring,
+  Doing a blue play circle, Done a green check circle and Won't do a red X circle.
+- In task details, board column headings and other standalone status labels, use a
+  matching colored icon and label on a 13% tinted badge. Adapt the ink for dark mode.
+- In compact spaces such as task checkboxes, suggestions and mentions, use just
+  the symbol on its tint. A small flag keeps priority separate.
+  Keep subtask checkboxes and note and project statuses independent.
+- Both boards keep three columns. Won't do stays in Done with its own badge.
+  Exclude it from progress, reminders, active lists and the calendar. Keep it findable
+  in the project or Inbox, in search and in Android's All list.
+
 ### Native Android preview
 
 The [phone prototype](documents/stash-2/phone.html) and the
 [native Android plan](documents/NATIVE_ANDROID_IMPLEMENTATION_PLAN.md) guide the app in
-`android/`. Use the native theme and type styles for the controls. Keep the writing surface
-in the native editor, with the reader's font, size and line spacing.
+`android/`. Use the bundled Inter through `StashType` for interface text. Keep Figtree
+for the note title and the editor's Sans option. Preserve the reader's font, size and line spacing.
 
+- Use `StashSize`, `StashShape` and `StashType` for shared controls. Keep 48 dp
+  minimum targets, 18 dp page insets, 14 dp field insets and 14 dp control corners.
+  Primary form actions start at 50 dp high. Keep the 26 dp top corners on sheets.
+  Use 22 dp toolbar icons, 20 dp menu icons and 18 dp disclosure arrows.
+- Use `MenuRow` for single choices in popups, sheets and inline suggestions.
+  Allow the 48 dp row to grow when text wraps. Use 12 dp side padding, icon gaps
+  and row corners, 24 dp thumbnails and 18 dp popup corners. Checked choices use
+  bold 16 sp labels with a checkmark. Other labels use medium 16 sp. Keep locations
+  and other details at 14 sp regular. Leave tile actions and the short keyboard
+  layout free to wrap or scroll.
+- Use 16 sp regular for standard fields and 18 sp for Home and global search.
+  Use 16 sp semibold for search result titles, with 14 sp supporting text.
+  Simple results use 40 dp thumbnails and at least 58 dp height. Keep preview
+  rows and compact lists sized for their content. Use 14 sp regular for muted
+  property labels, empty values and form messages, and 16 sp medium for set values.
+  Page and sheet headings use 19 sp bold, with 17 sp bold for sections inside
+  detail views. Keep the full page title, Home greeting and card headings distinct.
 - Keep Home, Notes, Tasks, Calendar and Habits in that order. Find Projects inside Tasks.
   Project pages keep the tabs. Switching tabs keeps each tab's place. Tapping the current
   tab again returns from a project or scrolls a list to the top. Hide the tabs for a note,
@@ -828,6 +868,10 @@ in the native editor, with the reader's font, size and line spacing.
   the tabs in place, with no second animation. Hide the tabs from accessibility while
   covered and hide them for a floating keyboard too. Keep them above the narrow control
   strip that can appear with a hardware keyboard.
+- Slide the active icon background, pill or underline to its measured bounds in 200 ms
+  with `cubic-bezier(.23, 1, .32, 1)`. Fade new tab content in from 4 dp below over
+  300 ms. Other page changes fade in place over 220 ms. Keep the 280 ms note cover
+  transition. Skip these effects when Animations is off or Android disables animations.
 - Use wave covers for notebooks, a horizontal notebook strip and two columns of covers on
   phones. List rows share a thumbnail, title, preview and notebook badge. At large text
   sizes move the badge under the preview. Keep counts and Compact spacing optional.
@@ -1030,18 +1074,41 @@ The Swift app in `macos/` follows its own design, `documents/stash-2/index.html`
 Use the prototype as a visual reference. The existing Stash app and backend define feature
 behavior, document formats and storage rules. Keep intentional improvements in the native app.
 
+- **Interface text** uses the bundled Inter through `.interface(size:weight:)` in
+  SwiftUI and AppKit. Keep system symbols in their native font. The editor controls
+  note titles, body text and code separately through `Theme.font`.
+- **Text hierarchy** follows the role of each label. Use `InterfaceType` for shared
+  styles. Standard fields use 15 pt regular. Keep the larger Home and global search
+  fields. Their results use 15 pt medium titles and 13 pt regular supporting text,
+  including locations and match counts. Reserve 12 pt for compact details such as
+  time zone offsets. Use 14 pt regular for empty results, hints and errors.
+  Property labels use 14 pt regular in secondary ink. Give set values more emphasis
+  with 15 pt medium or the existing compact pill style. Use 13 pt semibold for overdue counts.
+- **Headings** use 17 pt bold for side panel sections and 19 pt bold for page sections.
+  Use 15 pt semibold for document bar titles and project names in lists, and 22 pt
+  heavy for note and project card titles. Mini calendars use 12 pt medium weekdays
+  and 14 pt medium dates, with bold for today and the chosen day.
+- **Theme** in Settings › Appearance offers Auto, Light, Dark and Paper. Paper uses
+  the shared sepia mode with cream pages, brown ink and lighter floating panels.
+  It starts with Coral and Georgia for note titles and text. Remember its accent
+  and note font separately. Keep code monospaced and preserve authored colors.
 - **Shortcuts** in Settings show the current Mac key symbols. Editable combinations
   use a raised button. Fixed shortcuts use a plain label. Keep the action names and
   bindings in `MacCommand` so menus, help text and Settings show the same keys.
   Explain conflicts in the recorder and leave the original key in place until a
   valid shortcut is entered. Esc cancels recording.
+- **Cursors** show a pointing hand for enabled actions, an arrow for disabled controls
+  and an I-beam for text. In notes, use the hand only where the current click will
+  act, including Command-click links and tags. Use an open hand for drag handles,
+  board cards and movable calendar items, then a closed hand while moving them.
+  Use a crosshair for selecting a calendar range and resize cursors for edges and dividers.
 - **Scrollbars** use a rounded 4 pt thumb in the prototype’s strong fill (light `#e7e7ea`, dark
   `#2b2b2f`) on a transparent track. The permanent track is 10 pt wide, with 3 pt on each
   side of the thumb. All vertical and horizontal scroll views reserve only this track size.
   Keep page margins separate. The track replaces the trailing inset in compact lists. Keep
   native overlays and intentionally hidden indicators. Use `StashScrollView` in SwiftUI
   and `useStashScrollbars()` in AppKit.
-- **Notes and project cards** use a centered page up to 1120 pt wide, including the
+- **Notes, the PDF library and project cards** use a centered page up to 1120 pt wide, including the
   32 pt side margins. Project tables and timelines can use 1364 pt. Offer a direct
   action for an empty library or a filter with no results when one is available.
 - **Notebook navigation** uses the current name as a heading and opens the searchable
@@ -1074,16 +1141,39 @@ behavior, document formats and storage rules. Keep intentional improvements in t
 - **Dictation** uses the shared local speech engine. Download a model only on request.
   Review the transcript before inserting at the current caret, preserving selected text.
 
-- **Icons** are the prototype's Lucide shapes, drawn by `Icon` from `Resources/icons.json`: 18 pt with a
-  stroke of 2 in 24ths, 15 in pills, 14 in chips. Add new shapes there; don't use SF Symbols.
-- **Outlines** of a focused field are 2 pt in ink. A width between whole points breaks up at the corners on
-  1x screens. Thin capsules are drawn as two filled shapes, not a stroke.
+- **Icons** use the prototype's Lucide shapes in `Resources/icons.json`. Use `IconSize`
+  for 18 pt toolbar and Settings icons, 16 pt menu and compact task actions, 15 pt pill
+  icons and form or submenu arrows, 14 pt chip icons and 13 pt pill arrows. Use a stroke
+  of 2 in 24ths for standard icons and menu checks. Add new shapes to the same file.
+- **Spacing** comes from `Spacing` in `Parts/Style.swift`. Leave 10 pt between page
+  header controls, 8 pt between filter pills and 6 pt between a pill icon and text.
+  Use 18 pt side insets in detail panels and 6 pt between toolbar icons. Leave 4 pt
+  between Find actions. Place note and PDF docks 22 pt above the bottom edge.
+- **Forms** start with 18 pt above the heading and 12 pt before the name field.
+  Use 12 pt horizontal padding in text fields and 14 pt in action buttons.
+  Use `CornerRadius` for 9 pt fields, 10 pt buttons and list highlights, 12 pt
+  habit tiles and 14 pt creation forms. Keep larger covers and Home controls distinct.
+- **Outlines** on focused fields and selected items use 1 pt of the theme's ink at 50% opacity.
+  Draw field outlines inside the existing corners, without a gap. Tab and Shift+Tab give fields
+  a stronger 2 pt accent outline until a click or focus change. Keep whole-point widths for clean
+  corners on 1x screens. Draw thin capsules as two filled shapes.
+- **Controls** use 38 pt form fields, 36 pt action buttons and 36 pt square toolbar buttons.
+  Use the same hover background for More and other toolbar icons. Disabled custom buttons
+  use 40% opacity and skip hover feedback. Keep the 62 pt Home input, 60 pt global search
+  header, 42 pt search results and 48 pt collapsed task composer.
+- **Navigation motion** slides and resizes the selected highlight over 200 ms with
+  `cubic-bezier(.23, 1, .32, 1)`. Tab content fades in from 4 pt below over 300 ms.
+  Pages and open documents fade in place over 220 ms. Keep the controls interactive
+  and their hit areas fixed. Skip these effects with Motion off or Reduce Motion on.
+- **Document tabs** share one 34 pt row for PDFs and notes. Show the close button on
+  the active tab and on hover. Use a 36 pt linked-note row with a 24 pt thumbnail and
+  15 pt medium text for Linked from and Mentioned in.
 - **Task details** show one row per property: icon, grey label, value, with a grey "None" when it is empty.
   The header has Mark done on the left and Copy task link, Delete and Close on the right.
   Close with X or Escape. Return adds a line to the description. The Status label and value
   open the status menu. The arrow advances one stage and stops at Done. The adjacent check
   turns green on hover and completes the task or reopens it when done. **Won't do**
-  uses a muted circle with an X and a struck-through title in lists and cards.
+  uses a red X circle and a struck-through title in lists and cards.
   Reopen or the status arrow returns it to To do. Below Subtasks,
   keep Mentioned in visible even when empty. Each note uses a 24 pt thumbnail and its title.
 - **Project boards** keep three columns, To do, Doing and Done. Show cancelled cards
@@ -1106,8 +1196,15 @@ behavior, document formats and storage rules. Keep intentional improvements in t
 - **Calendar** shows Day, Week and Month as tabs where they fit. The adjacent menu
   includes Year, Agenda and custom day and week counts. In narrow panes, keep all
   views in one menu. The date heading opens a date picker. Today brings the current
-  date and time back into view. The 276 pt scheduling tray uses a six-week mini
-  calendar. The task sidebar replaces it or floats on the right in a narrow window.
+  date and time back into view. The scheduling tray shares the task detail panel's
+  356 pt width, including the divider, so opening and closing a task keeps the
+  calendar grid in place. The tray opens with a six-week mini calendar.
+  Click the month heading to switch between the full month and
+  the selected week. Under Unscheduled, use flat draggable rows with thin dividers
+  and up to two lines for the title. Show the deadline and project name with a
+  colored dot below the title. The + button opens Add to Inbox in a wider popover
+  without moving the list. The task sidebar replaces the tray or floats on the
+  right in a narrow window.
   Year and Agenda use the available width without the tray.
   Show all-day work as one bar across the visible dates in the time grid. A work
   block and a deadline can belong to the same task. Show a separate deadline with
@@ -1137,13 +1234,15 @@ behavior, document formats and storage rules. Keep intentional improvements in t
   add button visible when task tabs scroll. Show the live match count next to the
   title. Project, Priority, Due and Tag allow multiple selections. Keep these menus
   open while choosing values. Any clears that rule. Show selects one task state.
-- **New project and New habit** open in a 344 pt card below the button that was
+- **New project, Edit project and New habit** open in a 344 pt card below the button that was
   clicked. Keep the page visible at normal brightness. Use a 19 pt heading, a
   focused name field, 38 pt controls with aligned labels and a full-width action.
   Return in the name field saves a valid draft. Escape or an outside click cancels.
   Keep the whole form in the window when expanding options or resizing.
   Projects show Notebook, Ends and a multiline description. Options reveals status,
-  start date and color. Habits show Starts and Repeat with a separate Color control.
+  start date and color. Select the existing project name when editing. Only the interactive
+  project status badge shows a chevron and a hover outline. Habits show Starts and Repeat
+  with a separate Color control.
 - **Projects** starts with active and planned projects. The scope and sort carry across
   Cards, Table and Timeline. Summary totals always cover all projects.
 - **Habits** shows daily progress in the seven column headers. Keep weekly goals in their
@@ -1151,8 +1250,9 @@ behavior, document formats and storage rules. Keep intentional improvements in t
 - **Note header** uses one draggable 56 pt title bar. Reserve the window controls on the
   left, followed by Back and the list toggle. Center the notebook pill and status badge
   in the window. Use a 22 pt wave cover, name and chevron in the pill and the status
-  icon beside the status name. Keep actions on the right and tabs below the bar.
-- **Notebook pickers** share a collapsible tree with 36 pt rows, 22 pt wave covers
+  icon beside the status name. Keep the status badge 25 pt high with the same 32 pt click
+  area as the notebook pill. Keep actions on the right and tabs below the bar.
+- **Notebook pickers** share a collapsible tree with standard 32 pt menu rows, 22 pt wave covers
   seeded by notebook ID, disclosure arrows, connecting lines and a trailing checkmark.
   Typing reveals search across all eligible branches. Show the parent path beside
   results. Escape clears search before closing. The native Move to menu opens this
@@ -1164,13 +1264,28 @@ behavior, document formats and storage rules. Keep intentional improvements in t
 - **Edit notebook** uses the same popover under the Notes header. Select the name
   on open, keep color and Delete available, and preserve the existing parent.
   Linked folders keep their separate file actions.
+- **Popovers** follow the Stash 2 prototype. Open over 160 ms from 40% opacity, 98% scale
+  and 5 pt above the final position using `cubic-bezier(.22, 1, .36, 1)`. Close immediately.
+  Skip the entrance when Motion is off or macOS Reduce Motion is on.
 - **Dropdowns** use the shared SwiftUI `Dropdown` with a leading Lucide icon, a label and a
   trailing accent checkmark for the selected value. Use a raised surface and 12 pt corners.
-  Use 32 pt rows and scroll long lists. Keep context menus
-  and the macOS menu bar native. Share their actions with the dropdown where possible.
-- **Sync** shows a paused status in the popover and Settings when credentials need attention.
-  Keep the saved switch position and offer Sync now or Sign in again. Background sync
-  must never open a Keychain prompt.
+  Use `DropdownList.rowHeight` (32 pt) for every single-line menu row, including notebook
+  trees, Back actions, editor suggestions, date and reminder choices, and the menu bar
+  popover. Use the same height for highlights, hit areas and scroll calculations.
+  Use `MenuRowLabel` for 9 pt side padding and an 8 pt icon gap. Preserve notebook
+  indentation and space for separate clear controls. Use `MenuCheckmark` for the
+  16 pt accent check. Use 14 pt medium labels and bold for checked choices. Moving
+  the keyboard highlight leaves the weight unchanged. Keep paths and other supporting
+  text at 13 pt regular in secondary ink. Use 7 pt row corners and 5 pt list insets.
+  Use `dropdownPresentation()` for custom SwiftUI menu popovers. Search fields inside
+  pickers use 15 pt text in a 34 pt field, with a search icon and a clear button when filled.
+  Scroll long lists. Keep context menus and the macOS menu bar native. Share their
+  actions with the dropdown where possible.
+- **Sync** uses only Server URL and a masked API key on desktop and mobile. Pre-fill the
+  saved URL when editing. Never display the saved key. On native macOS, show a paused
+  status in the popover and Settings when credentials need attention. Keep the saved
+  switch position and offer Sync now or Edit connection. Background sync must never
+  open a Keychain prompt.
 - **Opening the add field** must not move the text in it, so it has no icon in front.
 
 ## Review checklist

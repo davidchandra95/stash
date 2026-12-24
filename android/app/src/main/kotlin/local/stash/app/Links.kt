@@ -73,16 +73,21 @@ internal fun NoteLinkPicker(state: LibraryState, from: String, close: () -> Unit
 internal fun NoteChoices(state: LibraryState, choices: List<Note>, modifier: Modifier, choose: (Note) -> Unit) {
     val colors = LocalStashColors.current
     if (choices.isEmpty()) {
-        BasicText("No notes available.", Modifier.padding(vertical = 12.dp), StashType.body.copy(color = colors.secondary))
+        BasicText("No notes available.", Modifier.padding(vertical = 12.dp), StashType.message.copy(color = colors.secondary))
         return
     }
     LazyColumn(modifier) {
         items(choices, key = { it.id }) { note ->
-            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { choose(note) }.heightIn(min = 58.dp),
-                Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
-                Thumb(state.notebook(note.notebookIds.firstOrNull())?.tint, note.id, 40.dp)
-                BasicText(note.displayTitle, style = StashType.button.copy(color = colors.ink),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { choose(note) }.heightIn(min = StashSize.resultRow),
+                Arrangement.spacedBy(StashSize.rowGap), Alignment.CenterVertically) {
+                val book = state.notebook(note.notebookIds.firstOrNull())
+                Thumb(book?.tint, note.id, StashSize.resultThumb)
+                Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                    BasicText(note.displayTitle, style = StashType.resultTitle.copy(color = colors.ink),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (book != null) BasicText(book.name, style = StashType.supporting.copy(color = colors.secondary),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             Line()
         }
@@ -95,34 +100,33 @@ fun LinkOptions(app: AppState, state: LibraryState, open: OpenNote, query: LinkQ
     val colors = LocalStashColors.current
     val options = remember(state.notes, query.text) { state.linkOptions(query.text, open.id) }
     val title = query.text.trim()
-    val shape = RoundedCornerShape(18.dp)
+    val shape = StashShape.menu
     Column(
         Modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(shape).background(colors.raised).border(1.dp, colors.line, shape)
-            .heightIn(max = 196.dp).verticalScroll(rememberScrollState()).padding(6.dp),
+            .heightIn(max = 196.dp).verticalScroll(rememberScrollState()).padding(StashSize.menuInset),
     ) {
         for (note in options) Option({ onChoose(note.id, note.displayTitle) }) {
             val notebook = state.notebook(note.notebookIds.firstOrNull())
-            Thumb(notebook?.tint, note.id, 25.dp)
-            BasicText(note.displayTitle, Modifier.weight(1f), StashType.body.copy(color = colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (notebook != null) BasicText(notebook.name, style = StashType.small.copy(color = colors.secondary), maxLines = 1)
+            Thumb(notebook?.tint, note.id, StashSize.menuThumb)
+            BasicText(note.displayTitle, Modifier.weight(1f), StashType.menuLabel(false).copy(color = colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (notebook != null) BasicText(notebook.name, Modifier.widthIn(max = 108.dp),
+                StashType.supporting.copy(color = colors.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (title.isNotEmpty() && options.none { it.title.trim().equals(title, ignoreCase = true) }) {
             Option({ onChoose(app.addLinkedNote(title, open.id), title) }) {
-                Icon(R.drawable.ic_plus, 20.dp, modifier = Modifier.padding(horizontal = 2.dp))
-                BasicText("Create “$title”", Modifier.weight(1f), StashType.body.copy(color = colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(R.drawable.ic_plus, StashSize.menuIcon, modifier = Modifier.padding(horizontal = 2.dp))
+                BasicText("Create “$title”", Modifier.weight(1f), StashType.menuLabel(false).copy(color = colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else if (options.isEmpty()) {
-            BasicText("No other notes yet.", Modifier.padding(12.dp), StashType.body.copy(color = colors.secondary))
+            BasicText("No other notes yet.", Modifier.padding(12.dp), StashType.message.copy(color = colors.secondary))
         }
     }
 }
 @Composable
-internal fun Option(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) = Row(
+internal fun Option(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
     // The caret stays in the note.
-    Modifier.focusProperties { canFocus = false }.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick)
-        .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 4.dp),
-    Arrangement.spacedBy(12.dp), Alignment.CenterVertically, content,
-)
+    MenuRow(onClick, Modifier.focusProperties { canFocus = false }, content = content)
+}
 
 /** Adds a link, or changes the one that the caret is in. */
 @Composable
@@ -141,14 +145,14 @@ fun LinkForm(target: LinkTarget, onOpen: (String) -> Unit, onSave: (text: String
             Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(colors.raised).padding(20.dp), Arrangement.spacedBy(16.dp),
         ) {
             BasicText(if (target.href == null) "Add link" else "Link", Modifier.semantics { heading() }, StashType.section.copy(color = colors.ink))
-            val box = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.fill).padding(horizontal = 15.dp)
+            val box = Modifier.fieldSurface(colors)
             if (target.isText) Field(text, "Text", box, ImeAction.Next) { text = it }
             Field(address, "https://example.com", box, onDone = ::save, type = KeyboardType.Uri) {
                 address = it
                 isWrong = false
             }
             if (isWrong) BasicText(
-                "Use a web or mail address.", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, StashType.body.copy(color = colors.danger),
+                "Use a web or mail address.", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, StashType.message.copy(color = colors.danger),
             )
             FlowRow(Modifier.align(Alignment.End), Arrangement.spacedBy(8.dp, Alignment.End), Arrangement.spacedBy(8.dp)) {
                 if (target.href != null) {

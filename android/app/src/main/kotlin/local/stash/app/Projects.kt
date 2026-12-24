@@ -57,7 +57,7 @@ internal fun ProjectViewMenu(nav: ProjectNavigation) {
 internal fun Projects(app: AppState, state: LibraryState, today: LocalDate) {
     var draft by rememberSaveable { mutableStateOf<String?>(null) }
     val colors = LocalStashColors.current
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().tabReveal(app.projects.timeline)) {
         if (state.projects.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(top = 52.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                 BasicText("No projects yet", style = StashType.section.copy(color = colors.ink))
@@ -66,7 +66,7 @@ internal fun Projects(app: AppState, state: LibraryState, today: LocalDate) {
         } else {
             if (app.projects.timeline) Timeline(app, state, today) else {
                 val summaries = remember(state.tasks, state.projects, today) { state.summaries(today) }
-                LazyVerticalGrid(GridCells.Adaptive(270.dp), state = rememberTabGrid(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp,
+                LazyVerticalGrid(GridCells.Adaptive(270.dp), state = rememberTabGrid(), contentPadding = PaddingValues(start = StashSize.pageInset, end = StashSize.pageInset,
                     top = 8.dp, bottom = 108.dp), horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalArrangement = Arrangement.spacedBy(22.dp)) {
                     items(summaries, key = { it.project.id }) { row ->
@@ -76,7 +76,7 @@ internal fun Projects(app: AppState, state: LibraryState, today: LocalDate) {
                                 Spacer(Modifier.height(11.dp))
                                 Progress(state, row)
                                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.SpaceBetween) {
-                                    val style = StashType.small.copy(color = colors.secondary, fontSize = 15.sp)
+                                    val style = StashType.projectProgress.copy(color = colors.secondary)
                                     BasicText("${row.done} of ${row.total} done", Modifier.weight(1f), style)
                                     val project = row.project
                                     val end = project.end?.takeIf { project.status == ProjectStatus.ACTIVE }
@@ -110,16 +110,16 @@ internal fun ProjectCover(state: LibraryState, project: Project, full: Boolean) 
     val notebook = state.notebook(project.notebookId)
     val tint = notebook?.tint ?: project.tint
     val ink = tint.shades.ink
-    val inset = if (full) 20.dp else 17.dp
-    Box(Modifier.fillMaxWidth().heightIn(min = 124.dp).clip(RoundedCornerShape(if (full) 20.dp else 18.dp)).cover(tint, project.id + "x")) {
-        Column(Modifier.padding(start = inset, end = inset, top = if (full) 20.dp else 15.dp, bottom = if (full) 58.dp else 48.dp)) {
+    val inset = if (full) 20.dp else 16.dp
+    Box(Modifier.fillMaxWidth().heightIn(min = 124.dp).clip(if (full) RoundedCornerShape(20.dp) else StashShape.card).cover(tint, project.id + "x")) {
+        Column(Modifier.padding(start = inset, end = inset, top = inset, bottom = if (full) 58.dp else 48.dp)) {
             BasicText(project.name, Modifier.semantics { heading() }, StashType.title.copy(color = ink,
                 fontSize = if (full) 30.sp else 23.sp, lineHeight = if (full) 32.sp else 25.sp,
                 letterSpacing = if (full) (-.03).em else (-.025).em),
                 maxLines = if (full) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
             if (full && project.details.isNotBlank()) BasicText(project.details, Modifier.padding(top = 7.dp), StashType.body.copy(color = ink))
         }
-        if (!full) Badge(notebook, Modifier.align(Alignment.BottomStart).padding(start = 15.dp, bottom = 12.dp), onCover = true)
+        if (!full) Badge(notebook, Modifier.align(Alignment.BottomStart).padding(start = inset, bottom = 12.dp), onCover = true)
     }
 }
 
@@ -158,7 +158,7 @@ internal fun ProjectActions(app: AppState, state: LibraryState, project: Project
 @Composable
 internal fun ProjectSummaryHeader(app: AppState, state: LibraryState, project: Project, tasks: List<TaskItem>, today: LocalDate) {
     val colors = LocalStashColors.current
-    val row = ProjectSummary.of(project, tasks.count { it.isDone }, tasks.size, today)
+    val row = ProjectSummary.of(project, tasks.count { it.isDone }, tasks.count { !it.isCancelled }, today)
     var status by remember { mutableStateOf(false) }
     ProjectCover(state, project, true)
     FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -179,9 +179,9 @@ internal fun ProjectSummaryHeader(app: AppState, state: LibraryState, project: P
             else -> null
         }
         if (dates != null) BasicText(dates, Modifier.padding(vertical = 5.dp),
-            StashType.small.copy(color = colors.secondary, fontSize = 15.sp))
+            StashType.projectProgress.copy(color = colors.secondary))
     }
     Progress(state, row)
     BasicText("${row.done} of ${row.total} done", Modifier.padding(top = 7.dp, bottom = 10.dp),
-        StashType.small.copy(color = colors.secondary, fontSize = 15.sp))
+        StashType.projectProgress.copy(color = colors.secondary))
 }

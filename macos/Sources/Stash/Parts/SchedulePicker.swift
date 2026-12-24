@@ -11,7 +11,6 @@ struct SchedulePicker: View {
   @State private var page: Page
   @State private var month: Day
   @State private var isFinished = false
-  @State private var keys: KeyMonitor?
   @Environment(\.dismiss) private var dismiss
   private let today: Day
 
@@ -45,7 +44,7 @@ struct SchedulePicker: View {
           finish()
         } label: { Text("Clear").frame(maxWidth: .infinity) }
         .buttonStyle(BlockButtonStyle(isRaised: true))
-        .disabled(schedule == Schedule()).opacity(schedule == Schedule() ? 0.4 : 1)
+        .disabled(schedule == Schedule())
         Button(action: finish) { Text("Done").frame(maxWidth: .infinity) }.buttonStyle(BlockButtonStyle(isPrimary: true))
       }
       .focusable(false)
@@ -54,10 +53,9 @@ struct SchedulePicker: View {
     .foregroundStyle(Color.ink)
     .padding(16)
     .frame(width: 324)
-    .background(Color.raised)
-    .onAppear { keys = KeyMonitor(use) }
+    .background(Color.raised).dropdownPresentation()
+    .background(WindowKeyCapture(receive: use))
     .onDisappear {
-      keys = nil
       if !isFinished { save() }
     }
   }
@@ -76,8 +74,9 @@ struct SchedulePicker: View {
       dismiss()
       return true
     }
-    // Text fields use the other keys themselves.
-    if page != .calendar || event.window?.firstResponder is NSText { return false }
+    // The menu bar popover can report the task field in its parent panel as first responder.
+    // Return confirms the date here. Only the time and repeat pages have text fields.
+    guard page == .calendar else { return false }
     let steps: [UInt16: Int] = [123: -1, 124: 1, 125: 7, 126: -7]
     if let step = steps[event.keyCode] {
       guard let day = schedule.day.map({ $0.adding(days: step) }) ?? today else { return true }
@@ -109,7 +108,7 @@ struct SchedulePicker: View {
       Hoverable { isHovered in
         VStack(spacing: 5) {
           Icon(symbol).foregroundStyle(Color(nsColor: color))
-          Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).fixedSize()
+          Text(title).font(.interface(size: 12, weight: .medium)).lineLimit(1).fixedSize()
         }
         .foregroundStyle(Color.ink)
         .frame(maxWidth: .infinity).frame(height: 52)
@@ -117,23 +116,23 @@ struct SchedulePicker: View {
         .contentShape(.rect)
       }
     }
-    .buttonStyle(.plain).focusable(false)
+    .buttonStyle(.stashPlain).focusable(false)
     .help(day.map { Day.format($0, "EEEE d MMMM") } ?? "")
   }
   private func row(_ title: String, _ symbol: String, _ target: Page, _ value: String?, clear: @escaping () -> Void) -> some View {
     HStack(spacing: 0) {
       Button { page = page == target ? .calendar : target } label: {
-        HStack(spacing: 10) {
-          Icon(symbol, size: 16).foregroundStyle(value == nil ? Color.secondaryInk : .accent).frame(width: 18)
+        HStack(spacing: DropdownList.gap) {
+          Icon(symbol, size: IconSize.compact).foregroundStyle(value == nil ? Color.secondaryInk : .accent)
           Text(title).fixedSize()
           Spacer(minLength: 8)
           Text(value ?? "None").foregroundStyle(value == nil ? Color.secondaryInk : .accent).lineLimit(1)
-          if value == nil { Icon("chevron-right", size: 14).foregroundStyle(Color.secondaryInk) }
+          if value == nil { Icon("chevron-right", size: IconSize.disclosure).foregroundStyle(Color.secondaryInk) }
         }
-        .font(.system(size: 14, weight: .medium))
-        .padding(.leading, 8).padding(.trailing, value == nil ? 10 : 2).frame(height: 36)
+        .font(DropdownList.rowFont)
+        .padding(.leading, DropdownList.rowInset).padding(.trailing, value == nil ? DropdownList.rowInset : 2).frame(height: DropdownList.rowHeight)
       }
-      .buttonStyle(RowButtonStyle(isSelected: page == target, radius: 8, isRaised: true))
+      .buttonStyle(.menuRow(selected: page == target))
       .accessibilityLabel("\(title), \(value ?? "none")")
       if value != nil { SmallClear(title: "Remove \(title.lowercased())", action: clear) }
     }
@@ -163,7 +162,7 @@ struct SmallClear: View {
           .frame(width: 26, height: 28).contentShape(.rect)
       }
     }
-    .buttonStyle(.plain).focusable(false).help(title).accessibilityLabel(title)
+    .buttonStyle(.stashPlain).focusable(false).help(title).accessibilityLabel(title)
   }
 }
 
@@ -228,7 +227,7 @@ struct MonthCalendar: View {
     let days = month.firstOfMonth.startOfWeek(firstWeekday).following(42)
     VStack(spacing: 0) {
       HStack(spacing: 0) {
-        Text(Day.format(month, "MMMM yyyy")).font(.system(size: 16, weight: .bold)).padding(.leading, 8)
+        Text(Day.format(month, "MMMM yyyy")).font(.interface(size: 16, weight: .bold)).padding(.leading, 8)
           .accessibilityAddTraits(.isHeader)
         Spacer()
         arrow("Previous month", "chevron-left") { month.adding(months: -1) }
@@ -238,7 +237,7 @@ struct MonthCalendar: View {
       .frame(height: 32)
       HStack(spacing: 0) {
         ForEach(days.prefix(7), id: \.weekday) { day in
-          Text(Day.format(day, "EEEEEE")).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.secondaryInk).frame(maxWidth: .infinity)
+          Text(Day.format(day, "EEEEEE")).font(InterfaceType.weekday).foregroundStyle(Color.secondaryInk).frame(maxWidth: .infinity)
         }
       }
       .frame(height: 26)
@@ -257,14 +256,14 @@ struct MonthCalendar: View {
           .frame(width: 30, height: 30).background(isHovered ? Color.raisedFill : .clear, in: .circle).contentShape(.circle)
       }
     }
-    .buttonStyle(.plain).focusable(false).help(title).accessibilityLabel(title)
+    .buttonStyle(.stashPlain).focusable(false).help(title).accessibilityLabel(title)
   }
   private func cell(_ day: Day) -> some View {
     let isSelected = day == selected, isToday = day == today, isOutside = day.month != month.month
     return Button { choose(day) } label: {
       Hoverable { isHovered in
         Text("\(day.day)")
-          .font(.system(size: 14, weight: isSelected || isToday ? .bold : .medium)).monospacedDigit()
+          .font(InterfaceType.calendarDay(emphasized: isSelected || isToday)).monospacedDigit()
           .foregroundStyle(isSelected ? Color.paper : isToday ? .accent : isOutside ? .secondaryInk.opacity(0.6) : .ink)
           .frame(width: 32, height: 32)
           .background(isSelected ? Color.accent : isHovered ? .raisedHover : isToday ? .accent.opacity(0.14) : .clear, in: .circle)
@@ -272,7 +271,7 @@ struct MonthCalendar: View {
           .contentShape(.rect)
       }
     }
-    .buttonStyle(.plain).focusable(false)
+    .buttonStyle(.stashPlain).focusable(false)
     .accessibilityLabel(Day.format(day, "EEEE d MMMM yyyy") + (isToday ? ", today" : ""))
     .accessibilityAddTraits(isSelected ? .isSelected : [])
   }
@@ -289,8 +288,8 @@ private struct PageHeading: View {
             .frame(width: 30, height: 30).background(isHovered ? Color.raisedFill : .clear, in: .circle).contentShape(.circle)
         }
       }
-      .buttonStyle(.plain).focusable(false).help("Back to the calendar").accessibilityLabel("Back to the calendar")
-      Text(title).font(.system(size: 16, weight: .bold)).accessibilityAddTraits(.isHeader)
+      .buttonStyle(.stashPlain).focusable(false).help("Back to the calendar").accessibilityLabel("Back to the calendar")
+      Text(title).font(.interface(size: 16, weight: .bold)).accessibilityAddTraits(.isHeader)
       Spacer()
     }
     .frame(height: 32)
@@ -308,6 +307,7 @@ private struct TimePage: View {
   @State private var start = ""
   @State private var end = ""
   @State private var isEnd = false
+  @State private var focus: FieldFocus = .none
   @State private var isTyping = false
 
   var body: some View {
@@ -315,7 +315,7 @@ private struct TimePage: View {
       PageHeading(title: "Time", back: back)
       HStack(spacing: 8) {
         field("Start", $start, isEnd: false)
-        Text("to").font(.system(size: 14)).foregroundStyle(Color.secondaryInk)
+        Text("to").font(.interface(size: 14)).foregroundStyle(Color.secondaryInk)
         field("End", $end, isEnd: true).allowsHitTesting(schedule.time != nil).opacity(schedule.time == nil ? 0.5 : 1)
       }
       ScrollViewReader { scroller in
@@ -349,7 +349,10 @@ private struct TimePage: View {
   private func field(_ title: String, _ text: Binding<String>, isEnd: Bool) -> some View {
     InputField(
       text: Binding(get: { text.wrappedValue }, set: { typed(text, $0, isEnd) }), placeholder: title, takesFocus: !isEnd,
-      onFocus: { if $0 { self.isEnd = isEnd } }
+      onFocus: { focus in
+        if focus != .none { self.isEnd = isEnd }
+        if self.isEnd == isEnd { self.focus = focus }
+      }
     ) { key, _ in
       guard key == .submit else { return false }
       submit()
@@ -357,25 +360,24 @@ private struct TimePage: View {
     }
     .padding(.horizontal, 10).frame(height: 36)
     .background(Color.raisedFill, in: .rect(cornerRadius: 9))
-    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(isEnd == self.isEnd ? Color.ink : .clear, lineWidth: 2))
+    .overlay(FieldOutline(focus: isEnd == self.isEnd ? focus : .none, resting: isEnd == self.isEnd ? .selectionOutline : .clear))
   }
   private func choice(_ time: Clock) -> some View {
     let isOn = time == (isEnd ? schedule.endTime : schedule.time)
     return Button {
       if isEnd { schedule.setEnd(time) } else { schedule.setTime(time, today: today) }
     } label: {
-      HStack {
+      MenuRowLabel {
         Text(time.label).monospacedDigit()
         if isEnd, let start = schedule.time {
-          Text(Self.length((time.minutes - start.minutes + 1440) % 1440)).foregroundStyle(Color.secondaryInk)
+          Text(Self.length((time.minutes - start.minutes + 1440) % 1440)).font(InterfaceType.supporting).foregroundStyle(Color.secondaryInk)
         }
         Spacer()
-        if isOn { Icon("check", size: 15, stroke: 3) }
+        if isOn { MenuCheckmark() }
       }
-      .font(.system(size: 14, weight: isOn ? .bold : .regular))
-      .padding(.horizontal, 10).frame(height: 32)
+      .font(DropdownList.rowFont(selected: isOn))
     }
-    .buttonStyle(RowButtonStyle(isSelected: isOn, radius: 8, isRaised: true)).focusable(false)
+    .buttonStyle(.menuRow(selected: isOn)).focusable(false)
     .accessibilityAddTraits(isOn ? .isSelected : [])
   }
   private func typed(_ field: Binding<String>, _ text: String, _ isEnd: Bool) {
@@ -420,15 +422,14 @@ private struct RepeatPage: View {
       ForEach(presets, id: \.0) { title, rule in
         let isOn = plain(schedule.repeats) == rule
         Button { schedule.setRepeat(rule, today: today) } label: {
-          HStack {
+          MenuRowLabel {
             Text(title).lineLimit(1)
             Spacer()
-            if isOn { Icon("check", size: 15, stroke: 3) }
+            if isOn { MenuCheckmark() }
           }
-          .font(.system(size: 14, weight: isOn ? .bold : .regular))
-          .padding(.horizontal, 10).frame(height: 32)
+          .font(DropdownList.rowFont(selected: isOn))
         }
-        .buttonStyle(RowButtonStyle(isSelected: isOn, radius: 8, isRaised: true)).focusable(false)
+        .buttonStyle(.menuRow(selected: isOn)).focusable(false)
         .accessibilityAddTraits(isOn ? .isSelected : [])
       }
       if let rule = schedule.repeats { details(rule, day).padding(.top, 12) }
@@ -452,7 +453,7 @@ private struct RepeatPage: View {
         Text("Every").padding(.leading, 10)
         Spacer()
         step("Less often", "minus", rule.interval > TaskRepeat.intervals.lowerBound) { change { $0.interval -= 1 } }
-        Text("\(rule.interval)").font(.system(size: 14, weight: .semibold)).monospacedDigit().frame(minWidth: 20)
+        Text("\(rule.interval)").font(.interface(size: 14, weight: .semibold)).monospacedDigit().frame(minWidth: 20)
         step("More often", "plus", rule.interval < TaskRepeat.intervals.upperBound) { change { $0.interval += 1 } }
         Dropdown {
           TaskRepeat.Unit.allCases.map { unit in
@@ -478,7 +479,7 @@ private struct RepeatPage: View {
       .toggleStyle(.switch).controlSize(.small).tint(Color.accent)
       .padding(.horizontal, 10)
     }
-    .font(.system(size: 14))
+    .font(.interface(size: 14))
   }
   private func step(_ title: String, _ symbol: String, _ isEnabled: Bool, _ action: @escaping () -> Void) -> some View {
     Button(action: action) {
@@ -487,6 +488,6 @@ private struct RepeatPage: View {
           .frame(width: 28, height: 28).background(isHovered ? Color.raisedHover : .raisedFill, in: .circle).contentShape(.circle)
       }
     }
-    .buttonStyle(.plain).focusable(false).disabled(!isEnabled).opacity(isEnabled ? 1 : 0.4).accessibilityLabel(title)
+    .buttonStyle(.stashPlain).focusable(false).disabled(!isEnabled).accessibilityLabel(title)
   }
 }

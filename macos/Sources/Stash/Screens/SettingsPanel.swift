@@ -22,6 +22,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 struct SettingsPanel: View {
   let app: AppModel
   @State private var query = ""
+  @State private var searchFocus: FieldFocus = .none
 
   private var list: SettingsList { SettingsList(app: app) }
   private var words: [Substring] { query.split(whereSeparator: \.isWhitespace) }
@@ -35,7 +36,7 @@ struct SettingsPanel: View {
       sidebar
       VStack(spacing: 0) {
         HStack {
-          Text(words.isEmpty ? app.settingsPage.title : "Results").font(.system(size: 22, weight: .bold)).accessibilityAddTraits(.isHeader)
+          Text(words.isEmpty ? app.settingsPage.title : "Results").font(.interface(size: 22, weight: .bold)).accessibilityAddTraits(.isHeader)
           Spacer()
           IconButton(title: "Close", symbol: "x") { app.dismissOverlay() }.keyboardShortcut(.cancelAction)
         }
@@ -53,6 +54,7 @@ struct SettingsPanel: View {
           .frame(maxWidth: .infinity, alignment: .leading)
         }
         .id(words.isEmpty ? app.settingsPage.rawValue : "")
+        .pageReveal(on: app.settingsPage)
       }
     }
     .foregroundStyle(Color.ink)
@@ -76,31 +78,31 @@ struct SettingsPanel: View {
   }
   private var sidebar: some View {
     VStack(spacing: 2) {
-      InputField(text: $query, placeholder: "Search settings", onKey: { key, _ in
+      InputField(text: $query, placeholder: "Search settings", onFocus: { searchFocus = $0 }, onKey: { key, _ in
         guard key == .escape else { return false }
         if query.isEmpty { app.dismissOverlay() } else { query = "" }
         return true
       })
       .padding(.horizontal, 10).frame(height: 36)
-      .background(Color.raised, in: .rect(cornerRadius: 9))
-      .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.raisedLine))
+      .background(Color.raised, in: .rect(cornerRadius: CornerRadius.field))
+      .overlay(FieldOutline(focus: searchFocus, resting: .raisedLine))
       .padding(.bottom, 10)
       ForEach(SettingsPage.allCases) { page in
         let isOn = app.settingsPage == page && words.isEmpty
         Button { (app.settingsPage, query) = (page, "") } label: {
           Hoverable { isHovered in
             HStack(spacing: 10) {
-              Icon(page.symbol, size: 17).frame(width: 18)
-              Text(page.title).font(.system(size: 15, weight: .medium))
+              Icon(page.symbol)
+              Text(page.title).font(.interface(size: 15, weight: .medium))
               Spacer(minLength: 0)
             }
             .foregroundStyle(isOn ? Color.paper : .ink)
             .padding(.horizontal, 10).frame(height: 36)
-            .background(isOn ? Color.ink : isHovered ? .raisedHover : .clear, in: .rect(cornerRadius: 9))
-            .contentShape(.rect(cornerRadius: 9))
+            .background(isOn ? Color.ink : isHovered ? .raisedHover : .clear, in: .rect(cornerRadius: CornerRadius.listRow))
+            .contentShape(.rect(cornerRadius: CornerRadius.listRow))
           }
         }
-        .buttonStyle(.plain).focusable(false)
+        .buttonStyle(.stashPlain).focusable(false)
         .accessibilityAddTraits(isOn ? .isSelected : [])
       }
       Spacer(minLength: 0)
@@ -119,8 +121,8 @@ struct SettingRow<Control: View>: View {
   var body: some View {
     HStack(spacing: 18) {
       VStack(alignment: .leading, spacing: 2) {
-        Text(title).font(.system(size: 15))
-        if !details.isEmpty { Text(details).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).lineLimit(2) }
+        Text(title).font(.interface(size: 15))
+        if !details.isEmpty { Text(details).font(.interface(size: 13)).foregroundStyle(Color.secondaryInk).lineLimit(2) }
       }
       Spacer(minLength: 0)
       control
@@ -131,7 +133,7 @@ struct SettingRow<Control: View>: View {
 }
 extension View {
   func settingsNote() -> some View {
-    font(.system(size: 14)).lineSpacing(3).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
+    font(.interface(size: 14)).lineSpacing(3).foregroundStyle(Color.secondaryInk).fixedSize(horizontal: false, vertical: true)
   }
 }
 
@@ -180,7 +182,7 @@ private struct SyncMessages: View {
   private func message(_ text: String, _ symbol: String, _ color: Color) -> some View {
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       Icon(symbol, size: 16).foregroundStyle(color).accessibilityHidden(true)
-      Text(text).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+      Text(text).font(.interface(size: 14)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
       Spacer(minLength: 0)
     }
   }
@@ -212,18 +214,18 @@ struct SyncPopover: View {
   var body: some View {
     let state = storage.sync
     VStack(alignment: .leading, spacing: 0) {
-      Text("Sync").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.secondaryInk).padding(.horizontal, 10).padding(.vertical, 6)
+      Text("Sync").font(.interface(size: 14, weight: .semibold)).foregroundStyle(Color.secondaryInk).padding(.horizontal, 10).padding(.vertical, 6)
       if state.isConnected {
         row("Your server") {
           VStack(alignment: .trailing, spacing: 1) {
             Text(state.summary())
             if !state.waiting.isEmpty { Text(state.waiting) }
           }
-          .font(.system(size: 14)).foregroundStyle(Color.secondaryInk).monospacedDigit().fixedSize()
+          .font(.interface(size: 14)).foregroundStyle(Color.secondaryInk).monospacedDigit().fixedSize()
         }
         row("Automatic") { AutomaticSwitch(storage: storage) }
         if state.problem != nil || !state.warnings.isEmpty { SyncMessages(sync: state).padding(.horizontal, 10).padding(.vertical, 6) }
-        item("Sync now", "refresh-cw", sync).disabled(state.isRunning).opacity(state.isRunning ? 0.4 : 1)
+        item("Sync now", "refresh-cw", sync).disabled(state.isRunning)
         item("Sync settings", "settings-2", showSettings)
       } else {
         Text("Keep your notes, tasks and habits the same on your devices, with a server of your own.").settingsNote()
@@ -232,14 +234,14 @@ struct SyncPopover: View {
       }
     }
     .foregroundStyle(Color.ink)
-    .padding(7)
+    .padding(DropdownList.inset)
     .frame(width: 300)
-    .background(Color.raised)
+    .background(Color.raised).dropdownPresentation()
     .task { await storage.refreshSync() }
   }
   private func row(_ title: String, @ViewBuilder _ control: () -> some View) -> some View {
     HStack(spacing: 18) {
-      Text(title).font(.system(size: 15)).lineLimit(1).truncationMode(.middle)
+      Text(title).font(.interface(size: 15)).lineLimit(1).truncationMode(.middle)
       Spacer(minLength: 0)
       control()
     }
@@ -247,111 +249,95 @@ struct SyncPopover: View {
   }
   private func item(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
     Button(action: action) {
-      HStack(spacing: 10) {
-        Icon(symbol, size: 17).frame(width: 18)
-        Text(title).font(.system(size: 15))
+      MenuRowLabel {
+        Icon(symbol, size: IconSize.compact)
+        Text(title).font(DropdownList.rowFont)
         Spacer(minLength: 0)
       }
-      .padding(.horizontal, 10).frame(height: 36)
     }
-    .buttonStyle(RowButtonStyle(radius: 9, isRaised: true)).focusable(false)
+    .buttonStyle(.menuRow()).focusable(false)
   }
 }
 
 private struct SyncSettings: View {
   let app: AppModel
   let storage: Storage
-  /// Signing in again, for example after the password changed.
-  @State private var signsIn = false
+  @State private var editingConnection = false
   var body: some View {
     let sync = storage.sync
     VStack(alignment: .leading, spacing: 0) {
       if sync.isConnected {
         SettingRow(title: "Your server", details: sync.serverName) {
           HStack(spacing: 12) {
-            if !signsIn && !sync.needsCredentials { Text("Connected").font(.system(size: 14)).foregroundStyle(Color.secondaryInk) }
-            Button(signsIn ? "Cancel" : "Sign in again") { signsIn.toggle() }.buttonStyle(BlockButtonStyle(isRaised: true)).disabled(sync.isRunning)
+            if !editingConnection && !sync.needsCredentials { Text("Connected").font(.interface(size: 14)).foregroundStyle(Color.secondaryInk) }
+            Button(editingConnection ? "Cancel" : "Edit connection") { editingConnection.toggle() }.buttonStyle(BlockButtonStyle(isRaised: true)).disabled(sync.isRunning)
           }
         }
-        if signsIn {
-          SignInForm(storage: storage) { signsIn = false }.padding(.vertical, 10)
+        if editingConnection {
+          SyncConnectionForm(storage: storage) { editingConnection = false }.padding(.vertical, 10)
         }
         SettingRow(title: "Sync automatically", details: "Every \(sync.minutes > 0 ? sync.minutes : AutomaticSwitch.usual) minutes, once you pause for a moment") {
           AutomaticSwitch(storage: storage)
         }
         SettingRow(title: sync.summary(), details: sync.waiting) {
-          Button("Sync now", action: app.sync).buttonStyle(BlockButtonStyle(isPrimary: true)).disabled(sync.isRunning).opacity(sync.isRunning ? 0.4 : 1)
+          Button("Sync now", action: app.sync).buttonStyle(BlockButtonStyle(isPrimary: true)).disabled(sync.isRunning)
         }
         SyncMessages(sync: sync).padding(.top, 6)
       } else {
-        Text("Keep your notes, tasks, projects and habits the same on all your devices, with a server of your own. Nothing is sent until you press Sync now.")
+        Text("Connect to your sync server, then choose Sync now to sync your library.")
           .settingsNote().padding(.bottom, 16)
-        SignInForm(storage: storage) {}
+        SyncConnectionForm(storage: storage) {}
       }
     }
     .task { await storage.refreshSync() }
   }
 }
 
-private struct SignInForm: View {
+private struct SyncConnectionForm: View {
   let storage: Storage
   let done: () -> Void
-  private enum Field { case server, username, password, token }
+  private enum Field { case server, apiKey }
   @State private var server = ""
-  @State private var username = ""
-  @State private var password = ""
-  @State private var token = ""
-  @State private var usesToken = false
+  @State private var apiKey = ""
   @State private var isBusy = false
   @State private var problem: String?
   @FocusState private var focus: Field?
 
   private var canSubmit: Bool {
-    let isFilled = usesToken ? !token.isEmpty : !username.isEmpty && !password.isEmpty
-    return !isBusy && !server.isEmpty && isFilled
+    !isBusy && !storage.sync.isRunning && !server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      && !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      field("Server", .server) { TextField("Server", text: $server, prompt: Text(verbatim: "https://stash.example.com")).autocorrectionDisabled() }
-      if usesToken {
-        field("Token", .token) { SecureField("Device token", text: $token, prompt: Text("Made on the server")) }
-      } else {
-        field("Username", .username) { TextField("Username", text: $username, prompt: Text("")).textContentType(.username).autocorrectionDisabled() }
-        field("Password", .password) { SecureField("Password", text: $password, prompt: Text("")).textContentType(.password) }
-      }
-      Text(usesToken ? "The token is kept in your Mac’s Keychain." : "Your password isn’t saved. This Mac keeps its own key in the Keychain.")
-        .font(.system(size: 13)).foregroundStyle(Color.secondaryInk).padding(.leading, 96)
+      field("Server URL", .server) { TextField("Server URL", text: $server, prompt: Text(verbatim: "https://stash.example.com")).autocorrectionDisabled() }
+      field("API key", .apiKey) { SecureField("API key", text: $apiKey, prompt: Text("Paste the key from your server")) }
+      Text("Saved in your Mac’s Keychain.")
+        .font(.interface(size: 13)).foregroundStyle(Color.secondaryInk).padding(.leading, 96)
       if let problem {
-        Text(problem).font(.system(size: 14)).foregroundStyle(Color.late).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        Text(problem).font(InterfaceType.message).foregroundStyle(Color.late).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
           .padding(.leading, 96)
       }
-      HStack(spacing: 8) {
-        Button(isBusy ? "Connecting…" : usesToken ? "Connect" : "Sign in", action: submit)
-          .buttonStyle(BlockButtonStyle(isPrimary: true)).disabled(!canSubmit).opacity(canSubmit ? 1 : 0.4)
-        Button(usesToken ? "Use a password" : "Use a device token") {
-          (usesToken, problem) = (!usesToken, nil)
-        }
-        .buttonStyle(BlockButtonStyle(isRaised: true)).disabled(isBusy)
-      }
-      .padding(.leading, 96).padding(.top, 6)
+      Button(isBusy ? "Connecting…" : "Connect", action: submit)
+        .buttonStyle(BlockButtonStyle(isPrimary: true)).disabled(!canSubmit)
+        .padding(.leading, 96).padding(.top, 6)
     }
     .onSubmit(submit)
     .task {
       server = storage.sync.server
       // The panel has to be on screen first.
       try? await Task.sleep(for: .milliseconds(100))
-      focus = server.isEmpty ? .server : .username
+      focus = server.isEmpty ? .server : .apiKey
     }
   }
   private func field(_ title: String, _ field: Field, @ViewBuilder _ input: () -> some View) -> some View {
     HStack(spacing: 12) {
-      Text(title).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).frame(width: 84, alignment: .leading).accessibilityHidden(true)
+      Text(title).font(.interface(size: 14)).foregroundStyle(Color.secondaryInk).frame(width: 84, alignment: .leading).accessibilityHidden(true)
       input()
         .accessibilityLabel(title)
-        .textFieldStyle(.plain).font(.system(size: 15)).focused($focus, equals: field).disabled(isBusy)
-        .padding(.horizontal, 10).frame(height: 38)
-        .background(Color.raisedFill, in: .rect(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(focus == field ? Color.ink : .clear, lineWidth: 2))
+        .textFieldStyle(.plain).font(.interface(size: 15)).focused($focus, equals: field).disabled(isBusy)
+        .padding(.horizontal, Spacing.fieldInset).frame(height: 38)
+        .background(Color.raisedFill, in: .rect(cornerRadius: CornerRadius.field))
+        .fieldOutline(isFocused: focus == field)
         .contentShape(.rect).onTapGesture { focus = field }
     }
     .frame(maxWidth: 470)
@@ -361,12 +347,8 @@ private struct SignInForm: View {
     (isBusy, problem) = (true, nil)
     Task {
       do {
-        if usesToken {
-          try await storage.connect(server: server, token: token)
-        } else {
-          try await storage.signIn(server: server, username: username, password: password)
-        }
-        (password, token) = ("", "")
+        try await storage.connect(server: server, apiKey: apiKey)
+        apiKey = ""
         done()
       } catch {
         problem = error.localizedDescription

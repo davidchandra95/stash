@@ -40,7 +40,11 @@ internal fun Priority.color(colors: StashColors) = when (this) {
     Priority.NONE -> colors.secondary
 }
 
-// The phone Inbox only shows unscheduled tasks. All also reaches projects and dates beyond next week.
+// Only explicit stage headings get a badge. The filter's "To do" group can also include Doing.
+private val TaskSection.headingStage: TaskStage?
+    get() = tasks.firstOrNull()?.takeIf { !it.isOpen && title == it.stage.label }?.stage
+
+// Inbox keeps undated open tasks and a separate group for cancelled tasks.
 internal enum class PhoneList(val label: String) {
     TODAY("Today"), NEXT("Next 7 days"), INBOX("Inbox"), DONE("Completed"), ALL("All");
 
@@ -51,12 +55,14 @@ internal enum class PhoneList(val label: String) {
         NEXT -> state.sections(TaskList.NEXT7, today)
         DONE -> state.sections(TaskList.COMPLETED, today)
         INBOX -> state.sections(TaskList.INBOX, today).mapNotNull {
+            if (it.headingStage == TaskStage.CANCELLED) return@mapNotNull it
             val tasks = it.tasks.filter { task -> task.due == null }
             if (tasks.isEmpty()) null else TaskSection("No date yet", tasks)
         }
-        ALL -> state.tasks.filterNot { it.isDone }.sortedBy { it.sort }.let {
-            if (it.isEmpty()) emptyList() else listOf(TaskSection("Open tasks", it))
-        }
+        ALL -> listOf(
+            TaskSection("Open tasks", state.tasks.filter { it.isOpen }.sortedBy { it.sort }),
+            TaskSection(TaskStage.CANCELLED.label, state.tasks.filter { it.isCancelled }.sortedBy { it.sort }),
+        ).filter { it.tasks.isNotEmpty() }
     }
 }
 
@@ -77,10 +83,12 @@ internal fun RowScope.PageSwitch(left: String, right: String, second: Boolean, c
     BoxWithConstraints(Modifier.weight(1f)) {
         val gap = if (maxWidth < 245.dp) 12.dp else 18.dp
         val size = fittingLabelSize(left + right, StashType.title, maxWidth - gap - 3.dp, 16.sp)
-        Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), Arrangement.spacedBy(gap)) {
+        val tabs = remember { TabTrack() }
+        Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup()
+            .then(tabs.indicator(second, underlineInset = 0.dp)), Arrangement.spacedBy(gap)) {
             for (show in listOf(false, true)) {
                 val active = second == show
-                Box(Modifier.heightIn(min = 48.dp).selectable(active, role = Role.Tab, onClick = { choose(show) }),
+                Box(Modifier.heightIn(min = 48.dp).then(tabs.target(show)).selectable(active, role = Role.Tab, onClick = { choose(show) }),
                     Alignment.CenterStart) {
                     BasicText(if (show) right else left, style = StashType.title.copy(
                         fontSize = size, color = if (active) colors.ink else colors.secondary.copy(alpha = .68f)))
@@ -101,8 +109,10 @@ internal fun TasksPage(app: AppState, state: LibraryState) {
             IconButton(R.drawable.ic_search, "Search") { app.isSearching = true }
             if (projects.showingProjects) ProjectViewMenu(projects) else ReminderBell(app)
         }
-        pages.SaveableStateProvider(projects.showingProjects) {
-            if (projects.showingProjects) Projects(app, state, today) else TaskLists(app, state, today)
+        Box(Modifier.fillMaxSize().tabReveal(projects.showingProjects)) {
+            pages.SaveableStateProvider(projects.showingProjects) {
+                if (projects.showingProjects) Projects(app, state, today) else TaskLists(app, state, today)
+            }
         }
     }
 }
@@ -139,16 +149,18 @@ private fun TaskLists(app: AppState, state: LibraryState, today: LocalDate) {
         if (strip.layoutInfo.visibleItemsInfo.none { it.index == index && it.offset >= 0 &&
                 it.offset + it.size <= strip.layoutInfo.viewportEndOffset }) strip.scrollToItem(index)
     }
-    LazyRow(state = strip, contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    val tabs = remember { TabTrack() }
+    val current = if (filter == null) list.name else selected
+    LazyRow(tabs.indicator(current, resting = colors.fill, tint = colors.background), state = strip, contentPadding = PaddingValues(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         items(PhoneList.entries) { item ->
-            val number = if (item == PhoneList.DONE) null else count(groups.getValue(item).sumOf { it.tasks.count { task -> !task.isDone } })
-            Pill(item.label, filter == null && item == list, count = number) { selected = item.name }
+            val number = if (item == PhoneList.DONE) null else count(groups.getValue(item).sumOf { it.tasks.count { task -> task.isOpen } })
+            Pill(item.label, filter == null && item == list, count = number, tab = tabs.target(item.name)) { selected = item.name }
         }
         items(filters, key = { it.id }) { value ->
             val menu = rememberHoldMenu()
             Box(menu.track) {
                 Pill(value.name, value == filter, icon = R.drawable.ic_funnel, count = count(matches.getValue(value.id).size),
-                    onHold = menu::show) { selected = "filter:${value.id}" }
+                    onHold = menu::show, tab = tabs.target("filter:${value.id}")) { selected = "filter:${value.id}" }
                 if (menu.visible) Menu(menu::close, at = menu.at) {
                     MenuItem("Edit filter", R.drawable.ic_pencil) { menu.close(); formId = value.id }
                     MenuItem("Duplicate", R.drawable.ic_copy) { menu.close(); save(value.copied()) }
@@ -170,7 +182,7 @@ private fun TaskLists(app: AppState, state: LibraryState, today: LocalDate) {
         }
         item { Pill("Filter", icon = R.drawable.ic_plus) { formId = newId() } }
     }
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().tabReveal(current)) {
         val sections = if (filter == null) groups.getValue(list) else {
             val results = matches.getValue(filter.id)
             if (results.isEmpty()) emptyList() else listOf(TaskSection(filter.name, results))
@@ -189,12 +201,16 @@ private fun TaskLists(app: AppState, state: LibraryState, today: LocalDate) {
                 BasicText(detail, style = StashType.body.copy(color = colors.secondary))
             }
         } else key(selected) {
-            LazyColumn(Modifier.fillMaxSize(), state = rememberTabList(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 108.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), state = rememberTabList(), contentPadding = PaddingValues(start = StashSize.pageInset, end = StashSize.pageInset, bottom = 108.dp)) {
                 for (section in sections) {
                     item {
-                        Row(Modifier.padding(top = 22.dp, bottom = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                            BasicText(section.title, Modifier.weight(1f, fill = false).semantics { heading() }, StashType.section.copy(color = colors.ink))
-                            if (counts) BasicText(section.tasks.size.toString(), style = StashType.medium.copy(color = colors.secondary, fontSize = 15.sp))
+                        Row(Modifier.padding(top = 20.dp, bottom = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                            val heading = Modifier.weight(1f, fill = false).semantics { heading() }
+                            val stage = section.headingStage
+                            if (stage != null) {
+                                TaskStageBadge(stage, heading)
+                            } else BasicText(section.title, heading, StashType.section.copy(color = colors.ink))
+                            if (counts) BasicText(section.tasks.size.toString(), style = StashType.sectionCount.copy(color = colors.secondary))
                         }
                     }
                     items(section.tasks, key = { it.id }) { task ->
@@ -220,7 +236,7 @@ internal fun TaskRow(app: AppState, state: LibraryState, task: TaskItem, today: 
     val project = if (drag == null) state.project(task.projectId) else null
     val notebook = if (drag == null) state.taskNotebook(task) else null
     val actions = rememberHoldMenu()
-    val check = @Composable { TaskCheck(task.title, task.isDone, task.priority) { app.toggleTask(task, today) } }
+    val check = @Composable { TaskCheck(task) { app.toggleTask(task, today) } }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (settings.checkboxLeft) check()
         Box(Modifier.weight(1f)) {
@@ -234,13 +250,15 @@ internal fun TaskRow(app: AppState, state: LibraryState, task: TaskItem, today: 
             Column(Modifier.fillMaxWidth().then(target)
                 .heightIn(min = if (settings.compact) 48.dp else 56.dp).padding(vertical = 8.dp),
                 Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
-                BasicText(task.title, style = StashType.medium.copy(color = if (task.isDone) colors.secondary else colors.ink, lineHeight = 21.sp,
-                    textDecoration = if (task.isDone) TextDecoration.LineThrough else TextDecoration.None))
+                BasicText(task.title, style = StashType.medium.copy(color = if (!task.isOpen) colors.secondary else colors.ink, lineHeight = 21.sp,
+                    textDecoration = if (!task.isOpen) TextDecoration.LineThrough else TextDecoration.None))
                 if (task.details.isNotEmpty()) BasicText(task.details, style = StashType.small.copy(color = colors.secondary),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (date != null || task.tags.isNotEmpty() || project != null || notebook != null || task.steps.isNotEmpty() || task.repeats != null) {
+                if (task.isCancelled && drag != null || date != null || task.tags.isNotEmpty() || project != null || notebook != null || task.steps.isNotEmpty() || task.repeats != null) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                        if (date != null) BasicText(date, style = StashType.small.copy(color = if (overdue) colors.danger else colors.secondary))
+                        if (task.isCancelled && drag != null) TaskStageBadge(task.stage, compact = true)
+                        if (date != null) BasicText(date, style = if (overdue) StashType.overdue.copy(color = colors.danger)
+                            else StashType.supporting.copy(color = colors.secondary))
                         if (task.id in app.reminders.plan.ahead) Icon(R.drawable.ic_bell, 15.dp, colors.secondary)
                         if (task.repeats != null) Icon(R.drawable.ic_repeat, 15.dp, colors.secondary)
                         if (task.steps.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {

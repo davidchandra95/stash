@@ -59,6 +59,47 @@ struct PDFTests {
     #expect(app.overlay == nil && app.pdfs.reader?.item.id == reader.item.id)
   }
 
+  @Test func deepBookmarksKeepTheDestinationAndSpaceForTheTitle() async throws {
+    defer { finish() }
+    let reader = try await open("text")
+    let document = try #require(reader.view.document)
+    let page = try #require(document.page(at: 2))
+    let root = PDFOutline()
+    var parent = root, path = IndexPath(), expanded = Set<IndexPath>()
+    for i in 1...32 {
+      let child = PDFOutline()
+      child.label = "Chapter \(i) with a long descriptive title"
+      parent.insertChild(child, at: 0)
+      path.append(0)
+      expanded.insert(path)
+      parent = child
+    }
+    parent.destination = PDFDestination(page: page, at: .zero)
+    let sibling = PDFOutline()
+    sibling.label = "Appendix"
+    root.insertChild(sibling, at: 1)
+    document.outlineRoot = root
+    let rows = PDFBookmarks.rows(root, expanded: expanded)
+    try #require(rows.count == 33)
+    #expect(rows[31].bookmark.destination?.page === page)
+    #expect(rows[31].indent <= 64 && rows[32].indent == 0)
+    #expect(Set(rows.map(\.id)).count == rows.count)
+    expanded.remove(IndexPath(index: 0))
+    #expect(PDFBookmarks.rows(root, expanded: expanded).map(\.name) == [rows[0].name, "Appendix"])
+    expanded.insert(IndexPath(index: 0))
+    let contents = PDFContents(reader: reader, dismissOnJump: true)
+    let bookmarks = PDFBookmarks(root: root, contents: contents, expanded: expanded)
+    let host = NSHostingView(rootView: VStack(alignment: .leading, spacing: 2) { bookmarks }.frame(width: 240))
+    host.setFrameSize(host.fittingSize)
+    try #require(host.bounds.width == 240 && host.bounds.height > 900)
+    if let folder = ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] {
+      let rect = CGRect(x: 0, y: host.isFlipped ? host.bounds.maxY - 380 : 0, width: 240, height: 380)
+      let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: rect))
+      host.cacheDisplay(in: rect, to: bitmap)
+      try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: "deep-bookmarks.png"))
+    }
+  }
+
   @Test func contentsAndToolsKeepReadingPosition() async throws {
     defer { finish() }
     let reader = try await open("text")
@@ -98,7 +139,11 @@ struct PDFTests {
     app.newNote(titled: "Keep open")
     let id = try #require(app.noteID)
     let reader = try await open("text")
+    try await settle()
+    try snapshot("tabs-pdf")
     app.cycleTab(1)
+    try await settle()
+    try snapshot("tabs-note")
     #expect(app.noteID == id && app.pdfs.reader == nil)
     app.cycleTab(-1)
     #expect(app.pdfs.reader?.item.id == reader.item.id)

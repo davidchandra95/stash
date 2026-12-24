@@ -168,7 +168,7 @@ class DeviceChecks : Instrumentation() {
             check(runCatching { tokens.load(device) }.isFailure) { "Took the token of another device" }
             check(runCatching { tokens.save(device, "short") }.isFailure)
             check(runCatching { tokens.load("missing") }.isFailure)
-            return "tokens are encrypted, and only read back for their device"
+            return "sync API keys are encrypted and only read back for their device"
         } finally {
             file.delete()
             otherFile.delete()
@@ -182,7 +182,7 @@ class DeviceChecks : Instrumentation() {
         initTls(targetContext)
         val folder = File(targetContext.cacheDir, "check-tls")
         folder.deleteRecursively()
-        // The app itself only signs in through its own screens.
+        // Use a dummy key with valid syntax so the call reaches certificate verification.
         val type = Class.forName("local.stash.storage.Native")
         val native = type.getField("INSTANCE").get(null)
         val open = type.getMethod("open", String::class.java, TokenStore::class.java)
@@ -190,8 +190,8 @@ class DeviceChecks : Instrumentation() {
         val library = open.invoke(native, folder.path, SyncTokens(targetContext)) as Long
         try {
             fun reply(server: String): String {
-                val input = """{"url":"https://$server","username":"nobody","password":"nothing"}"""
-                return (call.invoke(native, library, "sign_in_sync", input.toByteArray()) as ByteArray).decodeToString()
+                val input = """{"url":"https://$server","apiKey":"${"0".repeat(64)}"}"""
+                return (call.invoke(native, library, "configure_sync", input.toByteArray()) as ByteArray).decodeToString()
             }
             val refused = reply("nobody.invalid")
             // Let's Encrypt only offers a list of withdrawn certificates, which Android has to be allowed to fetch.

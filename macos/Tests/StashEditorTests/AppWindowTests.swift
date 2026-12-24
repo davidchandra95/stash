@@ -62,6 +62,9 @@ struct AppWindowTests {
   }
 
   @Test func clicksCheckboxesAndSections() throws {
+    // Keep both markers in the window for cursor hit testing.
+    window.setContentSize(NSSize(width: 1080, height: 1450))
+    window.contentView!.layoutSubtreeIfNeeded()
     let checked = { note.view.editor.state.doc.child(1).child(1).attrs["checked"]?.bool }
     #expect(checked() == false)
     try click(blockContaining: "Charge both")
@@ -85,6 +88,11 @@ struct AppWindowTests {
     let origin = view.textContainerOrigin
     let point = NSPoint(
       x: origin.x + marker.midX, y: origin.y + fragment.layoutFragmentFrame.minY + marker.midY)
+    let previous = NSCursor.current
+    defer { previous.set() }
+    view.updatePointer(at: view.convert(point, to: nil), modifiers: [])
+    #expect(NSCursor.current == .pointingHand)
+    #expect(view.pointer(at: point, modifiers: .shift) == .iBeam)
     view.mouseDown(
       with: NSEvent.mouseEvent(
         with: .leftMouseDown, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0,

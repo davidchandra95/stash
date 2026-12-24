@@ -396,6 +396,14 @@ public final class NoteTextView: BlockTextView {
   public override func mouseMoved(with event: NSEvent) {
     super.mouseMoved(with: event)
     onBlockHover?(convert(event.locationInWindow, from: nil))
+    updatePointer(at: event.locationInWindow, modifiers: event.modifierFlags)
+  }
+
+  // Leave overlaid buttons, resize grips and the title to their own views.
+  func updatePointer(at location: NSPoint, modifiers: NSEvent.ModifierFlags) {
+    guard let content = window?.contentView,
+      let text = content.hitTest(content.convert(location, from: nil)) as? BlockTextView, text.root === self else { return }
+    text.pointer(at: text.convert(location, from: nil), modifiers: modifiers).set()
   }
   public override func mouseExited(with event: NSEvent) {
     super.mouseExited(with: event)

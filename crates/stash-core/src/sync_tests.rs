@@ -286,7 +286,7 @@ fn cursor_gaps_and_server_identity_changes_are_rejected() {
 fn two_sqlite_clients_through_real_http_service() {
     let file = std::env::var("STASH_SYNC_TEST_DEVICE_FILE").expect("test device file");
     let credentials = std::fs::read_to_string(file).unwrap();
-    let token = credentials.lines().nth(1).unwrap();
+    let token = credentials.lines().last().unwrap();
     let url = std::env::var("STASH_SYNC_TEST_URL").unwrap_or("http://127.0.0.1:18089".into());
     let info: Value = reqwest::blocking::Client::new()
         .get(format!("{url}/v1/info"))
@@ -772,7 +772,7 @@ fn device_only_notebook_links_stay_local() {
 fn two_clients_sync_tasks_through_real_http_service() {
     let file = std::env::var("STASH_SYNC_TEST_DEVICE_FILE").expect("test device file");
     let credentials = std::fs::read_to_string(file).unwrap();
-    let token = credentials.lines().nth(1).unwrap();
+    let token = credentials.lines().last().unwrap();
     let url = std::env::var("STASH_SYNC_TEST_URL").unwrap_or("http://127.0.0.1:18089".into());
     let info: Value = reqwest::blocking::Client::new()
         .get(format!("{url}/v1/info"))
@@ -977,38 +977,14 @@ fn synced_status_applies_and_missing_or_unknown_status_is_handled() {
 }
 
 #[test]
-#[ignore = "requires isolated HTTP service and STASH_SYNC_TEST_LOGIN_FILE"]
-fn a_password_signs_in_through_real_http_service() {
-    let file = std::env::var("STASH_SYNC_TEST_LOGIN_FILE").expect("test login file");
-    let login = std::fs::read_to_string(file).unwrap();
-    let mut lines = login.lines();
-    let (username, password) = (lines.next().unwrap(), lines.next().unwrap());
-    let url = std::env::var("STASH_SYNC_TEST_URL").unwrap_or("http://127.0.0.1:18089".into());
-    let http = http_client().unwrap();
-    let wrong = sign_in(&http, &url, username, "not the password", "device").unwrap_err();
-    assert_eq!(wrong, "Wrong username or password.");
-
-    let (a_dir, b_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let mut a = Store::open(a_dir.path()).unwrap();
-    let mut b = Store::open(b_dir.path()).unwrap();
-    let mut tokens = vec![];
-    for s in [&a, &b] {
-        let device = s.sync_device().unwrap();
-        let token = sign_in(&http, &url, username, password, &device).unwrap();
-        let info = fetch_server_info(&http, &url, &token).unwrap();
-        s.save_sync_endpoint(&url, &info.library_id).unwrap();
-        tokens.push(token);
+fn sync_requires_an_https_origin_and_complete_api_key() {
+    let url = "https://notes.example.com";
+    let key = "a1".repeat(32);
+    assert_eq!(validate_sync_config(&format!(" {url}/ "), &format!(" {key} ")).unwrap(), url);
+    for bad in ["http://notes.example.com", "https://user:pass@notes.example.com", "https://notes.example.com/?key=secret"] {
+        assert!(validate_sync_config(bad, &key).is_err());
     }
-    let id = uuid::Uuid::new_v4().to_string();
-    a.save_note_record(&note(&id, "signed in", 0)).unwrap();
-    a.sync_with(&url, &tokens[0], |_| {}).unwrap();
-    b.sync_with(&url, &tokens[1], |_| {}).unwrap();
-    assert_eq!(b.note(&id, true).unwrap().title, "signed in");
-
-    // Signing in again from the same device replaces its token.
-    let device = a.sync_device().unwrap();
-    let renewed = sign_in(&http, &url, username, password, &device).unwrap();
-    let error = a.sync_with(&url, &tokens[0], |_| {}).err().unwrap();
-    assert!(error.contains("signed out"), "{error}");
-    a.sync_with(&url, &renewed, |_| {}).unwrap();
+    for bad in [String::new(), "0".repeat(63), "g".repeat(64), "0".repeat(65)] {
+        assert!(validate_sync_config(url, &bad).unwrap_err().contains("API key"));
+    }
 }

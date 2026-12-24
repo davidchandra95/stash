@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - Paper waves</title>
+  <defs>
+    <g id="page">
+      <path fill="#000000" d="M38 65C88 16 133 85 190 62L183 99C125 116 88 54 38 101Z"/>
+      <path d="M189 62.4Q205 55 218 52C218 75 205 93 182 99.3Z"/>
+    </g>
+  </defs>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <use xlink:href="#page" fill="#f4623a" y="-1"/>
+  <use xlink:href="#page" fill="#7fbb3c" y="53"/>
+  <use xlink:href="#page" fill="#4f86f7" y="107"/>
+</svg>

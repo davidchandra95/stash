@@ -84,7 +84,7 @@ struct TaskCalendarWorkspace<Content: View>: View {
         .frame(width: hovered || resizingBy != 0 ? 2 : 1)
         .frame(width: 8).contentShape(.rect)
     }
-    .pointerStyle(.frameResize(position: .trailing))
+    .pointerStyle(.columnResize)
     .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
       .updating($resizingBy) { value, delta, _ in delta = value.translation.width }
       .onEnded { save(saved - $0.translation.width) })

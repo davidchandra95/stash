@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -89,14 +88,14 @@ internal fun NotePreview(state: LibraryState, note: Note, modifier: Modifier = M
     val large = LocalDensity.current.fontScale > 1.3f
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.heightIn(min = if (compact) 56.dp else 68.dp).padding(vertical = if (large) 8.dp else 4.dp),
-            Arrangement.spacedBy(if (compact) 10.dp else 13.dp), Alignment.CenterVertically) {
+            Arrangement.spacedBy(if (compact) 10.dp else StashSize.rowGap), Alignment.CenterVertically) {
             Thumb(notebook?.tint, note.id, if (compact) 38.dp else 44.dp, Modifier.noteCover(note.id))
             Column(Modifier.weight(1f)) {
-                BasicText(note.displayTitle, Modifier.noteTitle(note.id, 16), style = StashType.button.copy(color = colors.ink),
+                BasicText(note.displayTitle, Modifier.noteTitle(note.id, 16), style = StashType.resultTitle.copy(color = colors.ink),
                     maxLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis)
                 val preview = note.text.take(100)
                 if (preview.isNotEmpty()) {
-                    BasicText(preview, style = StashType.small.copy(color = colors.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText(preview, style = StashType.supporting.copy(color = colors.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (large) Badge(notebook, Modifier.padding(top = 4.dp))
             }
@@ -112,7 +111,7 @@ internal fun NoteCard(app: AppState, state: LibraryState, note: Note, drag: Note
     val large = LocalDensity.current.fontScale > 1.35f
     NoteTarget(app, note, Modifier, drag) {
         Column {
-            Box(Modifier.fillMaxWidth().aspectRatio(if (large) 1.3f else 1 / 1.06f).noteCover(note.id).clip(RoundedCornerShape(18.dp)).cover(notebook?.tint, note.id)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(if (large) 1.3f else 1 / 1.06f).noteCover(note.id).clip(StashShape.card).cover(notebook?.tint, note.id)) {
                 BasicText(
                     note.displayTitle, Modifier.padding(start = 15.dp, end = 15.dp, top = 14.dp, bottom = if (large) 56.dp else 44.dp).noteTitle(note.id, 19, notebook?.tint.shades.ink),
                     StashType.section.copy(color = notebook?.tint.shades.ink, fontWeight = FontWeight(720), letterSpacing = (-0.02).em), maxLines = 4, overflow = TextOverflow.Ellipsis,
@@ -202,9 +201,9 @@ fun NoteMenu(app: AppState, id: String, onFind: (() -> Unit)? = null, onContents
 }
 @Composable
 fun NotebookItems(app: AppState, chosen: String?, onChoose: (String?) -> Unit) {
-    MenuItem("No notebook", isChosen = chosen == null, thumb = { Thumb(null, "", 24.dp) }) { onChoose(null) }
+    MenuItem("No notebook", isChosen = chosen == null, thumb = { Thumb(null, "", StashSize.menuThumb) }) { onChoose(null) }
     for ((notebook, depth) in app.library.state.notebooksInOrder) {
-        MenuItem(notebook.name, isChosen = chosen == notebook.id, indent = depth, thumb = { Thumb(notebook.tint, notebook.id, 24.dp) }) {
+        MenuItem(notebook.name, isChosen = chosen == notebook.id, indent = depth, thumb = { Thumb(notebook.tint, notebook.id, StashSize.menuThumb) }) {
             onChoose(notebook.id)
         }
     }

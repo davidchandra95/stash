@@ -3,7 +3,6 @@ package local.stash.app
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -22,7 +21,7 @@ import local.stash.model.TaskItem
 internal fun List<TaskItem>.suggestions(text: String): List<TaskItem> {
     val q = text.trim()
     return filter { it.title.contains(q, ignoreCase = true) }
-        .sortedWith(compareBy<TaskItem> { it.isDone }.thenByDescending { it.title.startsWith(q, true) }.thenByDescending { it.created })
+        .sortedWith(compareBy<TaskItem> { !it.isOpen }.thenByDescending { it.title.startsWith(q, true) }.thenByDescending { it.created })
         .take(8)
 }
 
@@ -82,21 +81,21 @@ internal fun EditorSuggestions(app: AppState, state: LibraryState, open: OpenNot
             if (title.isNotEmpty()) form.type(TextFieldValue(title, TextRange(title.length)))
         }
     }
-    val shape = RoundedCornerShape(18.dp)
+    val shape = StashShape.menu
     key(query.text) {
         Column(Modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(shape).background(colors.raised)
-            .border(1.dp, colors.line, shape).heightIn(max = if (compact) 56.dp else 176.dp)
-            .verticalScroll(rememberScrollState()).padding(4.dp)) {
+            .border(1.dp, colors.line, shape).heightIn(max = if (compact) StashSize.control + StashSize.menuInset * 2 else 176.dp)
+            .verticalScroll(rememberScrollState()).padding(StashSize.menuInset)) {
             if (query.task) {
                 for (task in state.tasks.suggestions(q)) Option({ open.insertTask(task, query) }) {
-                    Icon(if (task.isDone) R.drawable.ic_circle_check else R.drawable.ic_circle, 20.dp)
-                    BasicText(task.title, Modifier.weight(1f), StashType.body.copy(color = colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TaskStageMark(task.stage, 18.dp)
+                    BasicText(task.title, Modifier.weight(1f), StashType.menuLabel(false).copy(color = colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     BasicText(state.taskDestination(task), Modifier.widthIn(max = 108.dp),
-                        StashType.small.copy(color = colors.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        StashType.supporting.copy(color = colors.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Option({ createTask(q) }) {
-                    Icon(R.drawable.ic_plus, 20.dp)
-                    BasicText(if (q.isEmpty()) "New task" else "Create “$q”", style = StashType.body.copy(color = colors.ink), maxLines = 1)
+                    Icon(R.drawable.ic_plus, StashSize.menuIcon)
+                    BasicText(if (q.isEmpty()) "New task" else "Create “$q”", style = StashType.menuLabel(false).copy(color = colors.ink), maxLines = 1)
                 }
             } else for (item in items) Option({
                 if (item.sheet == Sheet.NOTE) pickNote(query)
@@ -111,8 +110,8 @@ internal fun EditorSuggestions(app: AppState, state: LibraryState, open: OpenNot
                     if (item.sheet == Sheet.PICTURE) picture()
                 }
             }) {
-                Icon(item.icon, 20.dp)
-                BasicText(item.name, style = StashType.body.copy(color = colors.ink))
+                Icon(item.icon, StashSize.menuIcon)
+                BasicText(item.name, style = StashType.menuLabel(false).copy(color = colors.ink))
             }
         }
     }

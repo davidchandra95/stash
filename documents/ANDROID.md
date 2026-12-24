@@ -71,7 +71,7 @@ npm run android:build -- --target aarch64
 make release
 ```
 
-Use an isolated server/database for sync acceptance. Never use a real library as a test fixture. The existing two-client HTTP integration test takes a file with device ID on line 1 and token on line 2:
+Use an isolated server/database for sync acceptance. Never use a real library as a test fixture. The existing two-client HTTP integration test takes a file containing the test API key from `/stash create-api-key`:
 
 ```sh
 STASH_SYNC_TEST_DEVICE_FILE=/absolute/path/test.device \

@@ -11,8 +11,8 @@ struct MenuBarView: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Text(page == .today ? "Today" : "Notes").font(.system(size: 22, weight: .heavy)).tracking(-0.4).accessibilityAddTraits(.isHeader)
-        if page == .today { Text(Day.format(app.today, "EEEE d MMMM")).font(.system(size: 14)).foregroundStyle(Color.secondaryInk) }
+        Text(page == .today ? "Today" : "Notes").font(.interface(size: 22, weight: .heavy)).tracking(-0.4).accessibilityAddTraits(.isHeader)
+        if page == .today { Text(Day.format(app.today, "EEEE d MMMM")).font(.interface(size: 14)).foregroundStyle(Color.secondaryInk) }
         Spacer()
       }
       .overlay(alignment: .trailing) {
@@ -37,10 +37,11 @@ struct MenuBarView: View {
           case .notes: NoteRows(app: app)
           }
         }
-        .padding(.horizontal, 10).padding(.bottom, 12)
+        .padding(.horizontal, DropdownList.inset).padding(.bottom, DropdownList.inset)
       }
       .scrollIndicators(.never)
       .id(page)
+      .tabReveal(on: page)
       Divider().overlay(Color.line)
       HStack {
         Tabs("Show", selection: $page, [.today: "Today", .notes: "Notes"], isRaised: true)
@@ -56,6 +57,7 @@ struct MenuBarView: View {
     .messageMotion(app, isOff: !app.preferences.hasMotion || reducesMotion)
     .environment(\.showsCounts, app.preferences.showsCounts)
     .environment(\.calendarFirstWeekday, app.calendar.options.firstWeekday)
+    .font(.interface(size: NSFont.systemFontSize))
     .environment(app.reminders)
     .foregroundStyle(Color.ink)
     .tint(.accent)
@@ -75,8 +77,8 @@ private struct Heading: View {
       Text(title).foregroundStyle(isLate ? Color.late : .ink)
       if showsCounts, let count { Text(count).foregroundStyle(Color.secondaryInk).monospacedDigit() }
     }
-    .font(.system(size: 13, weight: .semibold))
-    .padding(.horizontal, 8).padding(.top, 16).padding(.bottom, 4)
+    .font(.interface(size: 13, weight: .semibold))
+    .padding(.horizontal, DropdownList.rowInset).padding(.top, 16).padding(.bottom, 4)
     .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
   }
 }
@@ -92,14 +94,14 @@ private struct TodayRows: View {
       Heading(title: section.title, count: "\(section.tasks.count)", isLate: isLate)
       ForEach(section.tasks) { task in
         HStack(spacing: 0) {
-          Button { app.toggle(task) } label: { Checkbox(isDone: task.isDone, priority: task.priority) }
-            .buttonStyle(.plain).focusable(false).accessibilityLabel("Complete \(task.title)")
+          Button { app.toggle(task) } label: { TaskCheck(task: task, hitHeight: DropdownList.rowHeight) }
+            .buttonStyle(.stashPlain).focusable(false).accessibilityLabel("Complete \(task.title)")
           row(task.title, { app.reveal(task) }) {
             if let project = app.library.project(task.projectID) {
               Circle().fill(project.tint.waves[0]).frame(width: 8, height: 8).help(project.name).accessibilityLabel(project.name)
             }
             if let when = isLate ? app.calendar.clock.due(of: task)?.name(today: app.calendar.today) : app.calendar.clock.schedule(of: task).time?.text {
-              Text(when).font(.system(size: 13)).foregroundStyle(isLate ? Color.late : .secondaryInk).monospacedDigit().fixedSize()
+              Text(when).font(.interface(size: 13)).foregroundStyle(isLate ? Color.late : .secondaryInk).monospacedDigit().fixedSize()
             }
           }
         }
@@ -109,7 +111,7 @@ private struct TodayRows: View {
       Heading(title: "Habits", count: "\(habits.count { app.library.checkIns[$0.id]?[app.today]?.isDone == true }) of \(habits.count)")
       ForEach(habits) { habit in
         HStack(spacing: 0) {
-          HabitDay(app: app, habit: habit, day: app.today, isSmall: true).frame(width: 36)
+          HabitDay(app: app, habit: habit, day: app.today, isSmall: true, hitHeight: DropdownList.rowHeight).frame(width: 36)
           row(habit.name, { app.openHabit(habit.id) }) {}
         }
       }
@@ -117,14 +119,13 @@ private struct TodayRows: View {
   }
   private func row(_ title: String, _ action: @escaping () -> Void, @ViewBuilder _ details: () -> some View) -> some View {
     Button(action: action) {
-      HStack(spacing: 8) {
-        Text(title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+      MenuRowLabel {
+        Text(title).font(DropdownList.rowFont).lineLimit(1)
         Spacer(minLength: 4)
         details()
       }
-      .padding(.horizontal, 8).frame(height: 36)
     }
-    .buttonStyle(RowButtonStyle(radius: 8, isRaised: true)).focusable(false)
+    .buttonStyle(.menuRow()).focusable(false)
   }
 }
 
@@ -142,15 +143,14 @@ private struct NoteRows: View {
     if !notes.isEmpty { Heading(title: title) }
     ForEach(notes) { note in
       Button { app.open(note.id) } label: {
-        HStack(spacing: 10) {
+        MenuRowLabel {
           Thumbnail(tint: app.tint(of: note), seed: note.id, size: 24)
-          Text(note.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
+          Text(note.displayTitle).font(DropdownList.rowFont).lineLimit(1)
           Spacer(minLength: 4)
-          Text(note.updated.ago()).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit().fixedSize()
+          Text(note.updated.ago()).font(InterfaceType.supporting).foregroundStyle(Color.secondaryInk).monospacedDigit().fixedSize()
         }
-        .padding(.horizontal, 8).frame(height: 38)
       }
-      .buttonStyle(RowButtonStyle(radius: 8, isRaised: true)).focusable(false)
+      .buttonStyle(.menuRow()).focusable(false)
     }
   }
 }
@@ -159,9 +159,9 @@ private struct NoteRows: View {
 private struct NoteField: View {
   let app: AppModel
   @State private var text = ""
-  @State private var isFocused = false
+  @State private var focus: FieldFocus = .none
   var body: some View {
-    InputField(text: $text, placeholder: "Write a quick note", size: 16, onFocus: { isFocused = $0 }) { key, _ in
+    InputField(text: $text, placeholder: "Write a quick note", size: 16, onFocus: { focus = $0 }) { key, _ in
       switch key {
       case .submit:
         app.keepNote(titled: text)
@@ -172,6 +172,6 @@ private struct NoteField: View {
       return true
     }
     .padding(.horizontal, 14).padding(.vertical, 12)
-    .background { ComposerFrame(isOpen: isFocused, isRaised: true) }
+    .background { ComposerFrame(focus: focus, isOpen: focus != .none, isRaised: true) }
   }
 }

@@ -22,7 +22,7 @@ struct TaskPanel: View {
   var body: some View {
     StashScrollView {
       VStack(alignment: .leading, spacing: 0) {
-        HStack(spacing: 6) {
+        HStack(spacing: Spacing.toolbar) {
           Button {
             if task.isCancelled { app.move(task, to: .toDo) } else { app.toggle(task) }
           } label: {
@@ -35,12 +35,12 @@ struct TaskPanel: View {
           IconButton(title: "Close task details", symbol: "x") { app.selectedTaskID = nil }
         }
         TextField("Title", text: bind(\.title), axis: .vertical)
-          .textFieldStyle(.plain).font(.system(size: 22, weight: .bold)).tracking(-0.4)
+          .textFieldStyle(.plain).font(.interface(size: 22, weight: .bold)).tracking(-0.4)
           .padding(.top, 16)
         TaskDescription(text: bind(\.details))
           .overlay(alignment: .topLeading) {
             if task.details.isEmpty {
-              Text("Add a description").font(.system(size: 15)).foregroundStyle(Color.secondaryInk)
+              Text("Add a description").font(.interface(size: 15)).foregroundStyle(Color.secondaryInk)
                 .allowsHitTesting(false).accessibilityHidden(true)
             }
           }
@@ -49,7 +49,7 @@ struct TaskPanel: View {
         steps.padding(.top, 26)
         mentionList.padding(.top, 28)
       }
-      .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 28)
+      .padding(.horizontal, Spacing.panelInset).padding(.top, 16).padding(.bottom, 28)
     }
     .task(id: app.library.notes) {
       do {
@@ -140,7 +140,7 @@ struct TaskPanel: View {
     _ title: String, _ symbol: String, _ value: String?, color: Color = .ink, _ choice: Choice, @ViewBuilder _ picker: @escaping () -> some View
   ) -> some View {
     Button { self.choice = choice } label: { PropertyLine(title: title, symbol: symbol, value: value, color: color) {} }
-      .buttonStyle(.plain).focusable(false)
+      .buttonStyle(.stashPlain).focusable(false)
       .accessibilityLabel("\(title), \(value ?? "none")")
       .popover(isPresented: Binding(get: { self.choice == choice }) { if !$0, self.choice == choice { self.choice = nil } }, arrowEdge: .leading) { picker() }
   }
@@ -149,24 +149,24 @@ struct TaskPanel: View {
 
   private var steps: some View {
     VStack(alignment: .leading, spacing: 0) {
-      SectionHeading(title: "Subtasks").padding(.bottom, 4)
+      SectionHeading(title: "Subtasks", inPanel: true).padding(.bottom, 4)
       ForEach(task.steps) { step in
         Button { toggle(step) } label: {
           HStack(spacing: 8) {
-            Text(step.title).font(.system(size: 15)).strikethrough(step.isDone).foregroundStyle(step.isDone ? Color.secondaryInk : .ink)
+            Text(step.title).font(.interface(size: 15)).strikethrough(step.isDone).foregroundStyle(step.isDone ? Color.secondaryInk : .ink)
               .multilineTextAlignment(.leading).padding(.vertical, 12)
             Spacer(minLength: 0)
-            Checkbox(isDone: step.isDone).padding(.trailing, -8)
+            SubtaskCheck(isDone: step.isDone).padding(.trailing, -8)
           }
           .contentShape(.rect)
         }
-        .buttonStyle(.plain).focusable(false)
+        .buttonStyle(.stashPlain).focusable(false)
         .accessibilityLabel(step.isDone ? "Mark “\(step.title)” not done" : "Mark “\(step.title)” done")
         Divider().overlay(Color.line)
       }
       HStack(spacing: 12) {
         Icon("plus").foregroundStyle(Color.secondaryInk).accessibilityHidden(true)
-        TextField("Add a subtask", text: $newStep, prompt: Text("Add a subtask").foregroundStyle(Color.secondaryInk)).textFieldStyle(.plain).font(.system(size: 15)).frame(height: 44)
+        TextField("Add a subtask", text: $newStep, prompt: Text("Add a subtask").foregroundStyle(Color.secondaryInk)).textFieldStyle(.plain).font(.interface(size: 15)).frame(height: 44)
           .onSubmit {
             let title = newStep.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty else { return }
@@ -186,24 +186,15 @@ struct TaskPanel: View {
 
   private var mentionList: some View {
     VStack(alignment: .leading, spacing: 0) {
-      SectionHeading(title: "Mentioned in").padding(.bottom, 6)
+      SectionHeading(title: "Mentioned in", inPanel: true).padding(.bottom, 6)
       if mentionsFailed {
-        Text("Couldn’t load mentions.").foregroundStyle(Color.secondaryInk)
+        Text("Couldn’t load mentions.").font(InterfaceType.message).foregroundStyle(Color.secondaryInk)
       } else if let mentions {
         if mentions.isEmpty {
-          Text("No notes yet.").font(.system(size: 14)).foregroundStyle(Color.secondaryInk)
+          Text("No notes yet.").font(InterfaceType.message).foregroundStyle(Color.secondaryInk)
         }
         ForEach(mentions.compactMap(app.library.note)) { note in
-          Button { app.open(note.id) } label: {
-            HStack(spacing: 10) {
-              Thumbnail(tint: app.tint(of: note), seed: note.id, size: 24)
-              Text(note.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
-              Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10).frame(height: 42)
-          }
-          .buttonStyle(RowButtonStyle()).help(note.displayTitle)
-          .padding(.horizontal, -10)
+          LinkedNoteRow(app: app, note: note) { app.open(note.id) }
         }
       }
     }
@@ -228,7 +219,7 @@ private struct PropertyLabel: View {
   var body: some View {
     HStack(spacing: 0) {
       Icon(symbol).frame(width: 30, alignment: .leading)
-      Text(title).font(.system(size: 15)).frame(width: 88, alignment: .leading)
+      Text(title).font(InterfaceType.propertyLabel).frame(width: 88, alignment: .leading)
     }
     .foregroundStyle(Color.secondaryInk)
   }
@@ -238,15 +229,7 @@ private struct TaskStatusRow: View {
   let app: AppModel
   let task: TaskItem
 
-  private var title: String { task.stage.label }
-  private var color: Color {
-    switch task.stage {
-    case .toDo, .cancelled: Color(nsColor: .adaptive(0x636870, 0x52565f))
-    case .doing: Color(hex: 0x0877dc)
-    case .done: Self.green
-    }
-  }
-  private static let green = Color(hex: 0x158347)
+  private var color: Color { task.stage.color }
 
   var body: some View {
     HStack(spacing: 0) {
@@ -254,41 +237,37 @@ private struct TaskStatusRow: View {
         HStack(spacing: 0) {
           PropertyLabel(title: "Status", symbol: "target")
           Hoverable { hovered in
-            Text(title.uppercased()).font(.system(size: 12, weight: .semibold))
-              .foregroundStyle(.white).padding(.horizontal, 10).frame(height: 26)
-              .background(hovered ? color.opacity(0.86) : color)
-              .clipShape(.rect(topLeadingRadius: 6, bottomLeadingRadius: 6,
-                               bottomTrailingRadius: task.isDone ? 6 : 0, topTrailingRadius: task.isDone ? 6 : 0))
+            TaskStageBadge(stage: task.stage, joined: task.stage.next != nil, hovered: hovered)
           }
         }
         .frame(height: 44).contentShape(.rect)
       }
-      .accessibilityLabel("Status, \(title)")
+      .accessibilityLabel("Status, \(task.stage.label)")
       if let next = task.stage.next {
         Button { app.move(task, to: next) } label: {
           Hoverable { hovered in
-            Icon("chevron-right", size: 15, stroke: 3).foregroundStyle(.white)
-              .frame(width: 26, height: 26)
-              .background(hovered ? color.opacity(0.82) : color)
-              .overlay(alignment: .leading) { Rectangle().fill(.white.opacity(0.35)).frame(width: 1) }
+            Icon("chevron-right", size: 15, stroke: 3).foregroundStyle(color)
+              .frame(width: 26, height: 25)
+              .background(color.opacity(hovered ? 0.21 : 0.13))
+              .overlay(alignment: .leading) { Rectangle().fill(color.opacity(0.25)).frame(width: 1) }
               .clipShape(.rect(bottomTrailingRadius: 6, topTrailingRadius: 6))
               .contentShape(.rect)
           }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.stashPlain)
         .help("Move to \(next.label)")
         .accessibilityLabel("Move to \(next.label)")
       }
       Button { app.toggle(task) } label: {
         Hoverable { hovered in
           Icon("check", size: 16, stroke: 3)
-            .foregroundStyle(hovered || task.isDone ? Color.white : .secondaryInk)
+            .foregroundStyle(hovered || task.isDone ? TaskStage.done.color : .secondaryInk)
             .frame(width: 26, height: 26)
-            .background(hovered || task.isDone ? Self.green : Color.fill, in: .rect(cornerRadius: 6))
+            .background(hovered || task.isDone ? TaskStage.done.color.opacity(0.13) : Color.fill, in: .rect(cornerRadius: 6))
             .contentShape(.rect)
         }
       }
-      .buttonStyle(.plain).padding(.leading, 5)
+      .buttonStyle(.stashPlain).padding(.leading, 5)
       .help(task.isDone ? "Reopen task" : "Mark done")
       .accessibilityLabel(task.isDone ? "Reopen task" : "Mark done")
       Spacer(minLength: 0)
@@ -310,16 +289,17 @@ private struct PropertyLine<Mark: View>: View {
         PropertyLabel(title: title, symbol: symbol)
         HStack(spacing: 8) {
           mark
-          Text(value ?? "None").monospacedDigit().lineLimit(2).multilineTextAlignment(.leading)
+          Text(value ?? "None")
+            .font(value == nil ? InterfaceType.propertyLabel : InterfaceType.propertyValue)
+            .monospacedDigit().lineLimit(2).multilineTextAlignment(.leading)
             .help(value ?? "None")
         }
         .foregroundStyle(value == nil ? Color.secondaryInk : color)
         Spacer(minLength: 0)
       }
-      .font(.system(size: 15))
       .padding(.horizontal, 10).padding(.vertical, 4)
       .frame(maxWidth: .infinity, minHeight: 44)
-      .background(isHovered ? Color.fill : .clear, in: .rect(cornerRadius: 10))
+      .background(isHovered ? Color.fill : .clear, in: .rect(cornerRadius: CornerRadius.listRow))
       .contentShape(.rect)
     }
     .padding(.horizontal, -10)
@@ -361,7 +341,7 @@ struct TaskDescription: NSViewRepresentable {
     let view = NSTextView()
     view.isRichText = false
     view.drawsBackground = false
-    view.font = .systemFont(ofSize: 15)
+    view.font = .interface(size: 15)
     view.textColor = NSColor(Color.ink)
     view.textContainerInset = .zero
     view.textContainer?.lineFragmentPadding = 0
@@ -381,7 +361,7 @@ struct TaskDescription: NSViewRepresentable {
 
   func sizeThatFits(_ proposal: ProposedViewSize, nsView view: NSTextView, context: Context) -> CGSize? {
     guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
-    let font = view.font ?? .systemFont(ofSize: 15)
+    let font = view.font ?? .interface(size: 15)
     // Include a final empty line when the insertion point follows Return.
     let measured = (text + "\u{200B}" as NSString).boundingRect(
       with: CGSize(width: width, height: .greatestFiniteMagnitude),

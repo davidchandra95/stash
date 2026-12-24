@@ -14,7 +14,8 @@ pub fn run() -> Result<(), String> {
         #[serde(deny_unknown_fields)]
         struct Config {
             url: String,
-            token: String,
+            #[serde(rename = "apiKey", alias = "token")]
+            api_key: String,
         }
         let mut input = String::new();
         std::io::stdin()
@@ -25,12 +26,12 @@ pub fn run() -> Result<(), String> {
             return Err("Connection configuration is too large.".into());
         }
         let config: Config = serde_json::from_str(&input)
-            .map_err(|_| "Expected JSON with url and token on stdin.")?;
+            .map_err(|_| "Expected JSON with url and apiKey on stdin.")?;
         let home = std::env::var_os("HOME").ok_or("Could not locate the Mac home directory.")?;
         let dir = std::path::PathBuf::from(home)
             .join("Library/Application Support/local.upnote2.prototype");
         let mut store = crate::storage::Store::open(&dir)?;
-        store.configure_sync(config.url, config.token)?;
+        store.configure_sync(config.url, config.api_key)?;
         println!("Sync connection saved. Open Stash and press Sync.");
         Ok(())
     }

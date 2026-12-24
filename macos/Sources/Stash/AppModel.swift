@@ -112,7 +112,7 @@ final class AppModel {
 
   var settingsPage = SettingsPage.appearance
 
-  enum CreationOrigin: Hashable { case toolbar, page, empty, newFilter, editFilter, filterTab(String) }
+  enum CreationOrigin: Hashable { case toolbar, page, empty, editProject(String), chooseNotebook, newFilter, editFilter, filterTab(String) }
   private(set) var creationOrigin: CreationOrigin = .toolbar
   private(set) var overlay: Overlay?
   /// Counts openings, so that opening again never brings back a panel that is still fading out.
@@ -387,7 +387,7 @@ final class AppModel {
   private func connect(_ open: OpenNote) {
     connectLinks(open)
     if storage != nil { open.rememberFolds() }
-    open.onSettle = { [weak self] in self?.save($0) }
+    open.onSettle = { [weak self] in self?.updatePreview($0) }
     open.onEdit = { [weak self, id = open.id] in self?.storage?.typed(in: id) }
   }
   /// Opens a second note to the right of the open one.
@@ -557,10 +557,12 @@ final class AppModel {
   private func isBlank(_ id: String) -> Bool {
     library.note(id).map { $0.title.isEmpty && $0.content == Schema.notes.emptyDocument } ?? false
   }
-  private func save(_ open: OpenNote) {
+  private func updatePreview(_ open: OpenNote) {
     let title = library.note(open.id)?.title
     defer { if title != open.title { renameLinks() } }
-    library.updateNote(open.id) { note in
+    // onEdit already queued the draft. Reporting it again after the 600 ms
+    // preview delay would restart the 750 ms idle save at that point.
+    library.adopt(open.id) { note in
       guard note.title != open.title || note.content !== open.doc && note.content != open.doc else { return }
       // The library finds the same tags when it saves the text.
       (note.title, note.content, note.tags, note.updated) = (open.title, open.doc, open.doc.tags.sorted(), Date())
@@ -689,7 +691,8 @@ final class AppModel {
     editedProject = Project(name: "", tint: tint)
     present(.project)
   }
-  func editProject(_ id: String) {
+  func editProject(_ id: String, from origin: CreationOrigin? = nil) {
+    creationOrigin = origin ?? .editProject(id)
     editedProject = library.project(id)
     if editedProject != nil { present(.editProject) }
   }

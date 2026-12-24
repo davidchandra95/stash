@@ -21,6 +21,23 @@ class ProjectsTest {
         assertEquals("2 Jan 2026", LocalDate.of(2026, 1, 2).projectDate(today))
     }
 
+    @Test fun cancelledCardsShareDoneWithoutChangingProgressOrCompletingOnReorder() {
+        val skip = task("skip", 1).at(TaskStage.CANCELLED, now)
+        val done = task("done", 2).at(TaskStage.DONE, now)
+        val lib = library(skip, done)
+        assertEquals(3, TaskStage.columns.size)
+        assertEquals(1, lib.state.summaries(today).single().total)
+        assertEquals(TaskStage.DONE, skip.stage.column)
+        lib.placeInStage("skip", TaskStage.DONE, 1, today, now)!!
+        assertEquals(listOf("done", "skip"), lib.state.tasksIn(project.id).map { it.id })
+        assertTrue(lib.state.task("skip")!!.isCancelled)
+        val undo = lib.placeInStage("skip", TaskStage.DOING, 0, today, now)!!
+        assertTrue(lib.state.task("skip")!!.isOpen)
+        undo()
+        assertTrue(lib.state.task("skip")!!.isCancelled)
+        assertEquals("Won't do", PhoneList.ALL.sections(lib.state, today).single().title)
+    }
+
     @Test fun draggingAndMenuMovesUseOnlyNeighboursInTheDestination() {
         val lib = library(task("a", 1), task("b", 2, true), task("c", 3), task("d", 4, true))
         val undo = lib.placeInStage("a", TaskStage.DOING, 1, today, now)!!

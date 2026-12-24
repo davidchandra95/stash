@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use stash_core::{credentials::CredentialStore, db_err, service::Service, Result};
 use std::{ffi::CString, sync::Arc};
 
-/// The app's `TokenStore`, which keeps tokens encrypted with a key that never leaves the phone.
+/// The app's `TokenStore`, which keeps sync API keys encrypted with a key that never leaves the phone.
 struct AppTokens {
     vm: JavaVM,
     store: Global<JObject<'static>>,
@@ -40,7 +40,7 @@ impl CredentialStore for AppTokens {
                 env.exception_clear();
                 saved.map(|_| ())
             })
-            .map_err(|_: Error| "Could not securely save the device token. Try connecting again.".into())
+            .map_err(|_: Error| "Could not securely save the sync API key. Try connecting again.".into())
     }
     fn load(&self, device: &str) -> Result<String> {
         self.vm
@@ -57,7 +57,7 @@ impl CredentialStore for AppTokens {
                 env.cast_local::<JString>(token)?.try_to_string(env)
             })
             .map_err(|_: Error| {
-                "Could not read the saved device token. Open Sync settings to reconnect.".into()
+                "Could not read the saved sync API key. Open Sync settings to reconnect.".into()
             })
     }
 }

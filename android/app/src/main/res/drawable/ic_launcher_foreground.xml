@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="384" android:viewportHeight="384">
+    <!-- The visible 256-unit tile has 64 units of adaptive padding on each side.
+         Move the list 6 units toward the corner inside that tile. -->
+    <group android:translateX="70" android:translateY="70">
+        <path android:strokeColor="#000000" android:strokeWidth="7" android:strokeLineCap="round"
+            android:pathData="M210 122V194A23 23 0 0 1 187 217H109"/>
+        <path android:strokeColor="#000000" android:strokeWidth="8"
+            android:pathData="M103 101H185A13 13 0 0 1 198 114V192A13 13 0 0 1 185 205H103A13 13 0 0 1 90 192V114A13 13 0 0 1 103 101Z"/>
+        <path android:strokeColor="#000000" android:strokeWidth="12" android:strokeLineCap="round"
+            android:pathData="M134 128H177M134 153H177M134 178H177"/>
+        <path android:fillColor="#F4623A" android:pathData="M103 128a9 9 0 1 0 18 0a9 9 0 1 0 -18 0Z"/>
+        <path android:fillColor="#7FBB3C" android:pathData="M103 153a9 9 0 1 0 18 0a9 9 0 1 0 -18 0Z"/>
+        <path android:fillColor="#4F86F7" android:pathData="M103 178a9 9 0 1 0 18 0a9 9 0 1 0 -18 0Z"/>
+    </group>
+</vector>

@@ -36,7 +36,9 @@ public struct TaskAppearance: Equatable {
   let doing: Bool
   let cancelled: Bool
   let detail: String
-  public init(done: Bool, doing: Bool, cancelled: Bool = false, detail: String) {
+  let mark: NSImage?
+  public init(done: Bool, doing: Bool, cancelled: Bool = false, detail: String, mark: NSImage? = nil) {
+    self.mark = mark
     (self.done, self.doing, self.cancelled, self.detail) = (done, doing, cancelled, detail)
   }
 }
@@ -119,8 +121,12 @@ final class InlineAttachment: NSTextAttachment {
         if task == nil { outline.setLineDash([3, 2], count: 2, phase: 0) }
         outline.stroke()
         let side = font.pointSize
-        drawCheckbox(NSRect(x: 5, y: bounds.midY - side / 2, width: side, height: side),
-          done: task?.done == true, doing: task?.doing == true, cancelled: task?.cancelled == true)
+        let icon = NSRect(x: 5, y: bounds.midY - side / 2, width: side, height: side)
+        if let mark = task?.mark {
+          mark.draw(in: icon, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        } else {
+          drawCheckbox(icon, done: task?.done == true, doing: task?.doing == true, cancelled: task?.cancelled == true)
+        }
         let text = NSRect(x: side + 10, y: bounds.midY - label.size().height / 2,
           width: max(0, bounds.width - side - 17), height: label.size().height + 1)
         label.draw(with: text, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])

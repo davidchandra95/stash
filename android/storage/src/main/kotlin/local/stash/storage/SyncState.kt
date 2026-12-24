@@ -18,6 +18,8 @@ data class SyncState(
     val problem: String? = null,
     /** Syncs every few minutes. 0 is only by hand. */
     val minutes: Int = 0,
+    /** Pause automatic retries after a 401 without changing the user's interval. */
+    val needsApiKey: Boolean = false,
 )
 
 /** The part of it that is in the library file. */

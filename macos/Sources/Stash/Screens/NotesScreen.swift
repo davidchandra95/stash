@@ -5,6 +5,11 @@ extension AppModel {
   func tint(of note: Note) -> Tint { library.notebook(of: note)?.tint ?? .grey }
 }
 
+private struct NoteSelection: Equatable {
+  let scope: NoteScope
+  let covers: Bool
+}
+
 struct NotesScreen: View {
   let app: AppModel
 
@@ -13,12 +18,12 @@ struct NotesScreen: View {
     let notes = app.library.notes(in: app.scope, filter: app.noteFilter, sort: app.noteSort)
     StashScrollView {
       VStack(alignment: .leading, spacing: 0) {
-        HStack(spacing: 10) {
+        HStack(spacing: Spacing.pageActions) {
           scopeTitle
           Spacer(minLength: 0)
           if case .notebook(let id) = app.scope, let notebook = app.library.notebook(id) {
             Dropdown(width: 274) { NotebookActions(app: app, notebook: notebook).choices } label: {
-              Icon("ellipsis").frame(width: 36, height: 36).contentShape(.rect)
+              ToolbarIcon(symbol: "ellipsis")
             }
             .fixedSize().help("More for “\(notebook.name)”").accessibilityLabel("More for \(notebook.name)")
           }
@@ -49,29 +54,29 @@ struct NotesScreen: View {
             Button { app.folderTask { try await $0.refreshFolder(root.id) } } label: { Icon("refresh-cw", size: 14) }
               .help("Refresh folder").accessibilityLabel("Refresh folder")
           }
-          .font(.system(size: 13)).foregroundStyle(Color.secondaryInk).buttonStyle(.plain).padding(.top, 12)
+          .font(.interface(size: 13)).foregroundStyle(Color.secondaryInk).buttonStyle(.stashPlain).padding(.top, 12)
         }
         HStack(spacing: 8) {
           NoteFilters(app: app)
           Spacer(minLength: 0)
           Text("\(notes.count) \(notes.count == 1 ? "note" : "notes")")
-            .font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit().fixedSize()
+            .font(.interface(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit().fixedSize()
         }
         .padding(.top, 18).padding(.bottom, 22)
-        if notes.isEmpty {
-          empty
-        } else if app.showsCovers {
-          LazyVGrid(columns: [GridItem(.adaptive(minimum: 208, maximum: 320), spacing: 20, alignment: .top)], spacing: 26) {
-            ForEach(notes) { NoteCard(app: app, note: $0) }
+        VStack(alignment: .leading, spacing: 0) {
+          if notes.isEmpty {
+            empty
+          } else if app.showsCovers {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 208, maximum: 320), spacing: 20, alignment: .top)], spacing: 26) {
+              ForEach(notes) { NoteCard(app: app, note: $0) }
+            }
+          } else {
+            LazyVStack(spacing: 0) { ForEach(notes) { NoteRow(app: app, note: $0) } }
           }
-        } else {
-          LazyVStack(spacing: 0) { ForEach(notes) { NoteRow(app: app, note: $0) } }
         }
+        .tabReveal(on: NoteSelection(scope: app.scope, covers: app.showsCovers))
       }
-      .padding(.horizontal, 32)
-      .padding(.top, 28)
-      .padding(.bottom, 60)
-      .frame(maxWidth: 1120)
+      .pageFrame(.library)
       .frame(maxWidth: .infinity)
     }
   }
@@ -118,12 +123,12 @@ struct MenuPill: View {
   var isRaised = false
   var body: some View {
     Hoverable { isHovered in
-      HStack(spacing: 6) {
-        if let symbol { Icon(symbol, size: 15) }
+      HStack(spacing: Spacing.pillLabel) {
+        if let symbol { Icon(symbol, size: IconSize.pill) }
         Text(title).lineLimit(1)
-        Icon("chevron-down", size: 13)
+        Icon("chevron-down", size: IconSize.pillArrow)
       }
-      .font(.system(size: 14, weight: .medium))
+      .font(.interface(size: 14, weight: .medium))
       .foregroundStyle(isOn ? Color.paper : .ink)
       .padding(.horizontal, 13)
       .frame(height: 32)
@@ -137,7 +142,7 @@ struct PillLabel: View {
   let title: String
   let symbol: String
   init(_ title: String, _ symbol: String) { (self.title, self.symbol) = (title, symbol) }
-  var body: some View { HStack(spacing: 7) { Icon(symbol, size: 15); Text(title) } }
+  var body: some View { HStack(spacing: Spacing.pillLabel) { Icon(symbol, size: IconSize.pill); Text(title) } }
 }
 
 /// Show an edge control only when there are more destinations in that direction.
@@ -171,7 +176,7 @@ private struct NotebookScrolling: ViewModifier {
         .overlay(Circle().strokeBorder(Color.raisedLine))
         .frame(width: 32, height: 32).contentShape(.rect)
     }
-    .buttonStyle(.plain).help(title).accessibilityLabel(title)
+    .buttonStyle(.stashPlain).help(title).accessibilityLabel(title)
     .background(LinearGradient(colors: [.paper.opacity(0), .paper],
                                startPoint: forward ? .leading : .trailing, endPoint: forward ? .trailing : .leading))
   }
@@ -207,16 +212,22 @@ private struct NotebookStrip: View {
                 .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color.strongFill, style: .init(lineWidth: 2, dash: [5, 4])))
             }
           }
-          .buttonStyle(.plain).accessibilityLabel("New notebook")
+          .buttonStyle(.stashPlain).accessibilityLabel("New notebook")
           .notebookPopover(app, draft: $draft)
           Spacer(minLength: 12)
           if let storage = app.storage {
             Button { app.chooseFolder() } label: { label("Link Folder", isOn: false) { symbol("folder-symlink") } }
-              .buttonStyle(.plain).disabled(storage.workingOnFolder)
+              .buttonStyle(.stashPlain).disabled(storage.workingOnFolder)
             Button { app.pdfs.showingLibrary = true } label: { label("PDFs", isOn: false) { symbol("file-type") } }
-              .buttonStyle(.plain)
+              .buttonStyle(.stashPlain)
           }
           tile("Trash", .trash, scope) { symbol("trash") }
+        }
+        .slidingTab(selection: scope) {
+          VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            Capsule().fill(Color.ink).frame(height: 3).padding(.horizontal, 12)
+          }
         }
         .padding(.horizontal, 4)
         .frame(minWidth: stripWidth)
@@ -235,10 +246,11 @@ private struct NotebookStrip: View {
         let siblings = children.isEmpty ? app.library.children(of: parent.id) : children
         ScrollViewReader { proxy in
           ScrollView(.horizontal) {
-            HStack(spacing: 6) {
+            HStack(spacing: Spacing.filters) {
               pill("All of \(parent.name)", parent)
               ForEach(siblings) { child in pill(child.name, child) }
             }
+            .slidingTab(selection: selected.id) { Capsule().fill(Color.ink) }
           }
           .modifier(NotebookScrolling())
           .onChange(of: selected.id, initial: true) { proxy.scrollTo(selected.id) }
@@ -256,11 +268,11 @@ private struct NotebookStrip: View {
           ForEach(path) { book in
             if book.id != path.first?.id { Icon("chevron-right", size: 12) }
             Button(book.name) { app.scope = .notebook(book.id) }
-              .buttonStyle(.plain).lineLimit(1).frame(maxWidth: 220).help(book.name)
+              .buttonStyle(.stashPlain).lineLimit(1).frame(maxWidth: 220).help(book.name)
               .contextMenu { NotebookActions(app: app, notebook: book) }.id(book.id)
           }
         }
-        .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk)
+        .font(.interface(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk)
       }
       .modifier(NotebookScrolling())
       .onChange(of: path.last?.id, initial: true) { if let id = path.last?.id { proxy.scrollTo(id, anchor: .trailing) } }
@@ -270,12 +282,13 @@ private struct NotebookStrip: View {
 
   private func pill(_ title: String, _ book: Notebook) -> some View {
     Button { app.scope = .notebook(book.id) } label: {
-      HStack(spacing: 7) {
+      HStack(spacing: Spacing.pillLabel) {
         Thumbnail(tint: book.tint, seed: book.id, size: 20)
         Text(title).lineLimit(1).truncationMode(.middle).frame(maxWidth: 200)
+          .foregroundStyle(app.scope == .notebook(book.id) ? Color.paper : .ink)
       }
     }
-    .buttonStyle(PillStyle(isOn: app.scope == .notebook(book.id), leading: 6))
+    .buttonStyle(PillStyle(isOn: app.scope == .notebook(book.id), isTab: true, leading: 6))
     .focusable(false).help(title).contextMenu { NotebookActions(app: app, notebook: book) }.id(book.id)
   }
 
@@ -285,7 +298,7 @@ private struct NotebookStrip: View {
 
   private func tile(_ title: String, _ target: NoteScope, _ scope: NoteScope, linked: Bool = false, @ViewBuilder icon: () -> some View) -> some View {
     Button { app.scope = target } label: { label(title, isOn: target == scope, linked: linked, icon: icon) }
-      .buttonStyle(.plain).focusable(false)
+      .buttonStyle(.stashPlain).focusable(false)
       .accessibilityAddTraits(scope == target ? .isSelected : []).id(target)
   }
 
@@ -296,13 +309,13 @@ private struct NotebookStrip: View {
         icon
         HStack(spacing: 4) {
           if linked { Icon("folder-symlink", size: 14) }
-          Text(title).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+          Text(title).font(.interface(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.tail)
         }
         .frame(maxWidth: 138).fixedSize(horizontal: true, vertical: false)
       }
       .foregroundStyle(isOn || isHovered ? Color.ink : .secondaryInk)
       .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 13)
-      .overlay(alignment: .bottom) { if isOn { Capsule().fill(Color.ink).frame(height: 3).padding(.horizontal, 12) } }
+      .tabTarget(isOn)
       .contentShape(.rect).help(title)
     }
   }
@@ -312,7 +325,7 @@ private struct NoteFilters: View {
   let app: AppModel
   var body: some View {
     @Bindable var app = app
-    Flow(spacing: 6) {
+    Flow(spacing: Spacing.filters) {
       Button { app.noteFilter.isPinned.toggle() } label: { PillLabel("Pinned", "pin") }.buttonStyle(PillStyle(isOn: app.noteFilter.isPinned))
       Button { app.noteFilter.hasOpenTasks.toggle() } label: { PillLabel("Open to-dos", "list-checks") }.buttonStyle(PillStyle(isOn: app.noteFilter.hasOpenTasks))
       Dropdown {
@@ -332,7 +345,7 @@ private struct NoteFilters: View {
       .frame(maxWidth: 142).fixedSize().help(app.noteFilter.tag ?? "Tags")
       if app.noteFilter.isActive {
         Button { app.noteFilter = NoteFilter() } label: { PillLabel("Clear", "x").frame(height: 32) }
-          .buttonStyle(.plain).font(.system(size: 14, weight: .medium))
+          .buttonStyle(.stashPlain).font(.interface(size: 14, weight: .medium))
           .foregroundStyle(Color.secondaryInk).padding(.leading, 4)
       }
     }
@@ -351,7 +364,7 @@ struct NoteCard: View {
         ZStack(alignment: .topLeading) {
           Cover(tint: tint, seed: note.id)
           HStack(alignment: .top, spacing: 8) {
-            Text(note.displayTitle).font(.system(size: 22, weight: .heavy)).tracking(-0.3).lineLimit(4).multilineTextAlignment(.leading)
+            Text(note.displayTitle).font(InterfaceType.cardTitle).tracking(-0.3).lineLimit(4).multilineTextAlignment(.leading)
             Spacer(minLength: 0)
           }
           .foregroundStyle(tint.coverInk)
@@ -371,12 +384,13 @@ struct NoteCard: View {
         }
         .aspectRatio(1 / 1.08, contentMode: .fit)
         .clipShape(.rect(cornerRadius: 16))
-        Text(note.text.isEmpty ? "No text yet" : note.text)
-          .font(.system(size: 14)).lineSpacing(2).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+        let preview = app.library.preview(of: note)
+        Text(preview.isEmpty ? "No text yet" : preview)
+          .font(.interface(size: 14)).lineSpacing(2).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
           .padding(.top, 10)
         HStack(spacing: 8) {
           Text([note.updated.ago(), note.progress.map { "\($0.done)/\($0.total) done" }].compactMap { $0 }.joined(separator: ", "))
-            .font(.system(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit().lineLimit(1)
+            .font(.interface(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit().lineLimit(1)
           Spacer(minLength: 0)
           if let status = note.status { Badge(title: status.label, tint: status.tint) }
         }
@@ -385,7 +399,7 @@ struct NoteCard: View {
       }
       .contentShape(.rect)
     }
-    .buttonStyle(.plain)
+    .buttonStyle(.stashPlain)
     .contextMenu { NoteItems(app: app, note: note) }
   }
 }
@@ -403,16 +417,19 @@ struct NoteRow: View {
         Thumbnail(tint: notebook?.tint ?? .grey, seed: note.id, size: isCompact ? 28 : isPlain ? 52 : 44)
         VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 6) {
-            Text(note.displayTitle).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+            Text(note.displayTitle).font(.interface(size: 16, weight: .semibold)).lineLimit(1)
             if note.isPinned { Icon("pin", size: 14).foregroundStyle(Color.secondaryInk).accessibilityLabel("Pinned") }
           }
-          if !isCompact { Text(note.text.isEmpty ? "No text yet" : note.text).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).lineLimit(1) }
+          if !isCompact {
+            let preview = app.library.preview(of: note)
+            Text(preview.isEmpty ? "No text yet" : preview).font(.interface(size: 14)).foregroundStyle(Color.secondaryInk).lineLimit(1)
+          }
         }
         Spacer(minLength: 12)
         if let status = note.status, !isPlain { Badge(title: status.label, tint: status.tint) }
         if let notebook { Badge(title: notebook.name, tint: notebook.tint) }
         if !isPlain {
-          Text(note.updated.ago()).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit()
+          Text(note.updated.ago()).font(.interface(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit()
             .frame(width: 88, alignment: .trailing)
         }
       }

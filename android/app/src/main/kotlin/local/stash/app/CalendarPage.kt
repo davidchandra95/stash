@@ -71,7 +71,7 @@ internal fun CalendarPage(app: AppState, state: LibraryState) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().calendarGestures(drag)) {
                 val short = maxHeight < 385.dp
                 Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                    Box(Modifier.weight(1f).fillMaxWidth().tabReveal(mode)) {
                         when (mode) {
                             CalendarMode.MONTH -> Column {
                                 MonthDays(state, tasks, day, first, expanded, short, drag, ::shift) { picked ->
@@ -148,7 +148,7 @@ private fun CalendarList(app: AppState, state: LibraryState, today: LocalDate, s
     week: CalendarDrag? = null, date: (String) -> Unit) {
     val colors = LocalStashColors.current
     val counts = LocalAppearance.current.value.counts
-    LazyColumn(Modifier.fillMaxSize(), state = rememberTabList(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 110.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = rememberTabList(), contentPadding = PaddingValues(start = StashSize.pageInset, end = StashSize.pageInset, bottom = 110.dp)) {
         if (sections.isEmpty()) item {
             BasicText("Nothing planned for these two weeks.", Modifier.padding(top = 22.dp), StashType.body.copy(color = colors.secondary))
         }
@@ -156,7 +156,7 @@ private fun CalendarList(app: AppState, state: LibraryState, today: LocalDate, s
             item {
                 Row(Modifier.padding(top = 20.dp, bottom = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     BasicText(section.title, Modifier.semantics { heading() }, StashType.section.copy(color = colors.ink))
-                    if (counts) BasicText(section.tasks.size.toString(), style = StashType.body.copy(color = colors.secondary))
+                    if (counts) BasicText(section.tasks.size.toString(), style = StashType.sectionCount.copy(color = colors.secondary))
                 }
             }
             if (section.tasks.isEmpty()) item {
@@ -175,11 +175,11 @@ private fun ArrangeTasks(tasks: List<TaskItem>, drag: CalendarDrag, short: Boole
     Line()
     if (!short) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            BasicText("Find a time for", Modifier.weight(1f), StashType.section.copy(color = colors.ink))
+            BasicText("Find a time for", Modifier.weight(1f), StashType.panelHeading.copy(color = colors.ink))
             IconButton(R.drawable.ic_x, "Close Arrange tasks", onClick = close)
         }
         if (tasks.isNotEmpty()) BasicText("Hold a task, then drag it onto a day.",
-            Modifier.padding(horizontal = 18.dp), StashType.small.copy(color = colors.secondary))
+            Modifier.padding(horizontal = StashSize.pageInset), StashType.small.copy(color = colors.secondary))
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 14.dp, vertical = if (short) 2.dp else 10.dp),

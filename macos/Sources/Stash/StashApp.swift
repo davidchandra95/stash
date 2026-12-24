@@ -66,7 +66,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     return StartModel(isSample: isSample, notifier: isSample ? nil : SystemNotifier.make())
   }()
 
+  private var popoverMotion: PopoverMotion?
   func applicationDidFinishLaunching(_ notification: Notification) {
+    popoverMotion = PopoverMotion { [start] in start.app.preferences.hasMotion }
     start.onReady = { [weak self] in self?.showMenuBarIcon() }
     if start.state == .ready { showMenuBarIcon() }
   }
@@ -110,8 +112,8 @@ private struct StartProblem: View {
   let retry: () -> Void
   var body: some View {
     VStack(spacing: 10) {
-      Text("Your library could not be opened").font(.system(size: 24, weight: .bold))
-      Text(reason).font(.system(size: 15)).foregroundStyle(Color.secondaryInk).multilineTextAlignment(.center)
+      Text("Your library could not be opened").font(.interface(size: 24, weight: .bold))
+      Text(reason).font(.interface(size: 15)).foregroundStyle(Color.secondaryInk).multilineTextAlignment(.center)
         .textSelection(.enabled)
       HStack(spacing: 8) {
         Button("Try again", action: retry).buttonStyle(BlockButtonStyle(isPrimary: true)).keyboardShortcut(.defaultAction)

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - Striped pencil</title>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <g transform="translate(96 214) rotate(-45)">
+    <path fill="#000000" d="M4 -2Q0 0 4 2L36 20H101V-20H36Z"/>
+    <path fill="#4f86f7" d="M105 -20H116V20H105Z"/>
+    <path fill="#7fbb3c" d="M120 -20H131V20H120Z"/>
+    <path fill="#f4623a" d="M135 -20H144Q148 -20 148 -16V16Q148 20 144 20H135Z"/>
+  </g>
+  <path fill="#000000" d="M117 214L146 205H195a4.5 4.5 0 0 1 0 9Z"/>
+</svg>

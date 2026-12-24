@@ -4,11 +4,69 @@ import Testing
 
 @testable import Stash
 @testable import StashDocument
+@testable import StashEditor
 @testable import StashModel
 
 /// Icons, and the details of a task.
 @MainActor
 struct LookTests {
+  @Test func interfaceFontIsIndependentOfWritingFonts() {
+    let weights: [NSFont.Weight] = [.regular, .medium, .semibold, .bold, .heavy]
+    let faces = weights.map { NSFont.interface(size: 15, weight: $0) }
+    #expect(faces.allSatisfy { $0.familyName == "Inter" && $0.pointSize == 15 })
+    #expect(Set(faces.map(\.fontName)).count == weights.count)
+    #expect(Theme.font(size: 15, weight: .regular).familyName != "Inter")
+    #expect(Theme.font(size: 15, weight: .regular, code: true).isFixedPitch)
+  }
+
+  @Test func menuEmphasisKeepsRowsAligned() {
+    #expect(DropdownList.rowFont(selected: false) == .interface(size: 14, weight: .medium))
+    #expect(DropdownList.rowFont(selected: true) == .interface(size: 14, weight: .bold))
+    #expect(InterfaceType.supporting == .interface(size: 13))
+    for selected in [false, true] {
+      let row = NSHostingView(rootView: MenuRowLabel {
+        Text("Garden")
+        Spacer(minLength: 0)
+        Text("Personal").font(InterfaceType.supporting)
+        if selected { MenuCheckmark() }
+      }.font(DropdownList.rowFont(selected: selected)))
+      #expect(row.fittingSize.height == DropdownList.rowHeight)
+    }
+    for value in [nil, "Garden"] {
+      let field = NSHostingView(rootView: CreationValue(value))
+      #expect(field.fittingSize.height == 38)
+    }
+  }
+
+  @Test func menuAndFilterSpacing() {
+    let row = NSHostingView(rootView: MenuRowLabel {
+      Icon("clock", size: IconSize.compact)
+      Color.clear.frame(width: 60, height: 16)
+      MenuCheckmark()
+    })
+    // Two 9 pt margins, two 16 pt icons and two 8 pt gaps around a 60 pt label.
+    #expect(row.fittingSize == NSSize(width: 126, height: 32))
+    let check = NSHostingView(rootView: MenuCheckmark())
+    #expect(check.fittingSize == NSSize(width: 16, height: 16))
+    let pill = NSHostingView(rootView: PillLabel("Pinned", "pin"))
+    let title = NSHostingView(rootView: Text("Pinned"))
+    #expect(pill.fittingSize.width - title.fittingSize.width == 21)
+  }
+
+  @Test func compactPickersAndNoteLinksUseConsistentSizes() throws {
+    let search = NSHostingView(rootView: PickerSearchField(text: .constant("a"), placeholder: "Find") { _, _ in false })
+    #expect(search.fittingSize.height == 34)
+    let tags = NSHostingView(rootView: TagPicker(library: Library(), tags: ["garden", "work"]) { _, _ in })
+    let zones = NSHostingView(rootView: CalendarZoneList(selected: nil) { _ in })
+    // Both lists have 5 pt above, between and below the field and choices.
+    #expect(tags.fittingSize.height == 113)
+    #expect(zones.fittingSize.height == 305)
+    let app = AppModel.sample()
+    let note = try #require(app.library.note("garden"))
+    let link = NSHostingView(rootView: LinkedNoteRow(app: app, note: note) {}.frame(width: 225))
+    #expect(link.fittingSize.height == 36)
+  }
+
   @Test func drawsEveryIcon() throws {
     #expect(Icons.shapes.count > 90)
     for name in Icons.shapes.keys {
@@ -70,6 +128,31 @@ struct LookTests {
         try image.representation(using: .png, properties: [:])!.write(to: folder.appending(path: "\(name)\(suffix).png"))
       }
     }
+  }
+
+  @Test func distinguishesDirectFocusFromTabAndBacktab() async throws {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 100), styleMask: .titled, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    var focus = [FieldFocus.none, .none]
+    let lines = (0...1).map { index in
+      let line = LineView(size: 15, weight: .regular)
+      line.owner = InputField(text: .constant(""), placeholder: "Name", onFocus: { focus[index] = $0 })
+      let scroll = LineScroll(line)
+      scroll.frame = NSRect(x: 0, y: index * 40, width: 300, height: 36)
+      window.contentView?.addSubview(scroll)
+      return line
+    }
+    lines[0].nextKeyView = lines[1]
+    window.makeFirstResponder(lines[0])
+    try await Task.sleep(for: .milliseconds(30))
+    #expect(focus == [.direct, .none])
+    lines[0].doCommand(by: #selector(NSResponder.insertTab(_:)))
+    try await Task.sleep(for: .milliseconds(30))
+    #expect(focus == [.none, .keyboard])
+    lines[1].doCommand(by: #selector(NSResponder.insertBacktab(_:)))
+    try await Task.sleep(for: .milliseconds(30))
+    #expect(focus == [.keyboard, .none])
   }
 
   /// The outlines of the fields being typed in, for screens of either density.

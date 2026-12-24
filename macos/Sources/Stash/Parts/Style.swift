@@ -2,22 +2,57 @@ import StashEditor
 import StashModel
 import SwiftUI
 
+/// Layout shared by controls with the same role across screens.
+enum Spacing {
+  static let findActions: CGFloat = 4
+  static let toolbar: CGFloat = 6
+  static let pillLabel: CGFloat = 6
+  static let filters: CGFloat = 8
+  static let pageActions: CGFloat = 10
+  static let formHeading: CGFloat = 12
+  static let fieldInset: CGFloat = 12
+  static let buttonInset: CGFloat = 14
+  static let formTop: CGFloat = 18
+  static let panelInset: CGFloat = 18
+  static let dockBottom: CGFloat = 22
+  static let pageInset: CGFloat = 32
+}
+
+enum CornerRadius {
+  static let field: CGFloat = 9
+  static let button: CGFloat = 10
+  static let listRow: CGFloat = 10
+  static let tile: CGFloat = 12
+  static let form: CGFloat = 14
+}
+
 extension Color {
-  static let ink = Color(nsColor: Theme.ink)
-  static let paper = Color(nsColor: Theme.background)
-  static let raised = Color(nsColor: .adaptive(0xffffff, 0x1d1d1f))
-  /// A card on a grey column.
-  static let card = Color(nsColor: .adaptive(0xffffff, 0x2f2f34))
-  static let secondaryInk = Color(nsColor: Theme.secondary)
-  static let fill = Color(nsColor: Theme.fill)
-  static let strongFill = Color(nsColor: Theme.strongFill)
-  static let line = Color(nsColor: Theme.line)
-  /// The same on something raised, which is as light as `fill` in the dark.
-  static let raisedFill = Color(nsColor: .adaptive(0xf0f0f1, 0x2c2c30))
-  static let raisedHover = Color(nsColor: .adaptive(0xe3e3e6, 0x3a3a40))
-  static let raisedLine = Color(nsColor: .adaptive(0xdcdce0, 0x3a3a40))
-  /// The chosen one of some tabs.
-  static let thumb = Color(nsColor: .adaptive(0xffffff, 0x404046))
+  // Read the palette in the view body so even a Light to Paper change updates every surface.
+  static var ink: Color { Color(nsColor: Theme.ink) }
+  static var selectionOutline: Color { ink.opacity(0.5) }
+  static var paper: Color { Color(nsColor: Theme.background) }
+  static var secondaryInk: Color { Color(nsColor: Theme.secondary) }
+  static var fill: Color { Color(nsColor: Theme.fill) }
+  static var strongFill: Color { Color(nsColor: Theme.strongFill) }
+  static var line: Color { Color(nsColor: Theme.line) }
+
+  private static let standardRaised = Color(nsColor: .adaptive(0xffffff, 0x1d1d1f))
+  private static let standardCard = Color(nsColor: .adaptive(0xffffff, 0x2f2f34))
+  private static let standardRaisedFill = Color(nsColor: .adaptive(0xf0f0f1, 0x2c2c30))
+  private static let standardRaisedHover = Color(nsColor: .adaptive(0xe3e3e6, 0x3a3a40))
+  private static let standardRaisedLine = Color(nsColor: .adaptive(0xdcdce0, 0x3a3a40))
+  private static let standardThumb = Color(nsColor: .adaptive(0xffffff, 0x404046))
+  private static let standardDock = Color(nsColor: .adaptive(0x0c0c0d, 0x2d2d31))
+  private static let standardTrack = Color(nsColor: .adaptive(0xc9c9cf, 0x46464d))
+  private static let paperRaised = Color(hex: 0xfbf5e6)
+  static var raised: Color { Look.current.isPaper ? paperRaised : standardRaised }
+  static var card: Color { Look.current.isPaper ? paperRaised : standardCard }
+  static var raisedFill: Color { Look.current.isPaper ? Color(hex: 0xefe6d2) : standardRaisedFill }
+  static var raisedHover: Color { Look.current.isPaper ? .strongFill : standardRaisedHover }
+  static var raisedLine: Color { Look.current.isPaper ? Color(hex: 0xd4c6ad) : standardRaisedLine }
+  static var thumb: Color { Look.current.isPaper ? paperRaised : standardThumb }
+  static var dock: Color { Look.current.isPaper ? .ink : standardDock }
+  static var switchTrack: Color { Look.current.isPaper ? Color(hex: 0xc6b69c) : standardTrack }
   /// Read while drawing a view, so that it follows the setting.
   static var accent: Color { Color(nsColor: Theme.accent) }
   static let late = Color(nsColor: .adaptive(0xc32414, 0xff8f7d))
@@ -95,10 +130,72 @@ extension Date {
   }
 }
 
+/// Keep the outline inside the control, even when Tab makes it more prominent.
+struct FieldOutline: View {
+  let focus: FieldFocus
+  var radius: CGFloat = CornerRadius.field
+  var resting: Color = .clear
+
+  private var color: Color {
+    switch focus {
+    case .none: resting
+    case .direct: .selectionOutline
+    case .keyboard: .accent
+    }
+  }
+
+  var body: some View {
+    RoundedRectangle(cornerRadius: radius)
+      .strokeBorder(color, lineWidth: focus == .keyboard ? 2 : 1)
+      .allowsHitTesting(false)
+  }
+}
+
+/// SwiftUI fields track focus as a Bool. Match the direct and Tab outlines of InputField.
+private struct FocusedFieldOutline: ViewModifier {
+  let isFocused: Bool
+  @State private var keyboard = false
+
+  func body(content: Content) -> some View {
+    content
+      .onChange(of: isFocused) { keyboard = isFocused && FieldFocus.isTabEvent }
+      .simultaneousGesture(TapGesture().onEnded { keyboard = false })
+      .overlay(FieldOutline(focus: isFocused ? (keyboard ? .keyboard : .direct) : .none))
+  }
+}
+
+extension View {
+  func fieldOutline(isFocused: Bool) -> some View { modifier(FocusedFieldOutline(isFocused: isFocused)) }
+}
+
+private struct ActionPointer: ViewModifier {
+  @Environment(\.isEnabled) private var enabled
+  var dimsDisabled = false
+
+  func body(content: Content) -> some View {
+    content.pointerStyle(enabled ? .link : .default).opacity(dimsDisabled && !enabled ? 0.4 : 1)
+  }
+}
+
+extension View {
+  func actionPointer() -> some View { modifier(ActionPointer()) }
+  fileprivate func buttonFeedback() -> some View { modifier(ActionPointer(dimsDisabled: true)) }
+}
+
+struct StashPlainButtonStyle: PrimitiveButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    Button(configuration).buttonStyle(.plain).buttonFeedback()
+  }
+}
+
+extension PrimitiveButtonStyle where Self == StashPlainButtonStyle {
+  static var stashPlain: Self { Self() }
+}
+
 /// A row that lights up under the pointer.
 struct RowButtonStyle: ButtonStyle {
   var isSelected = false
-  var radius: CGFloat = 10
+  var radius: CGFloat = CornerRadius.listRow
   /// In a popover.
   var isRaised = false
   func makeBody(configuration: Configuration) -> some View {
@@ -109,12 +206,14 @@ struct RowButtonStyle: ButtonStyle {
           in: .rect(cornerRadius: radius))
         .contentShape(.rect(cornerRadius: radius))
     }
+    .buttonFeedback()
   }
 }
 struct Hoverable<Content: View>: View {
   @ViewBuilder let content: (Bool) -> Content
   @State private var isHovered = false
-  var body: some View { content(isHovered).onHover { isHovered = $0 } }
+  @Environment(\.isEnabled) private var enabled
+  var body: some View { content(enabled && isHovered).onHover { isHovered = $0 } }
 }
 
 /// The black button for the main action, or a quiet grey one.
@@ -125,33 +224,37 @@ struct BlockButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     Hoverable { isHovered in
       configuration.label
-        .font(.system(size: 15, weight: .semibold))
+        .font(.interface(size: 15, weight: .semibold))
         .foregroundStyle(isPrimary ? Color.paper : .ink)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, Spacing.buttonInset)
         .frame(height: 36)
-        .background(isPrimary ? Color.ink.opacity(isHovered ? 0.85 : 1) : isRaised ? (isHovered ? .raisedHover : .raisedFill) : isHovered ? .strongFill : .fill, in: .rect(cornerRadius: 10))
-        .contentShape(.rect(cornerRadius: 10))
+        .background(isPrimary ? Color.ink.opacity(isHovered ? 0.85 : 1) : isRaised ? (isHovered ? .raisedHover : .raisedFill) : isHovered ? .strongFill : .fill, in: .rect(cornerRadius: CornerRadius.button))
+        .contentShape(.rect(cornerRadius: CornerRadius.button))
         .opacity(configuration.isPressed ? 0.8 : 1)
     }
+    .buttonFeedback()
   }
 }
 struct PillStyle: ButtonStyle {
   var isOn = false
+  var isTab = false
   /// On a floating box.
   var isRaised = false
   /// Less when it starts with a picture.
   var leading: CGFloat = 13
   func makeBody(configuration: Configuration) -> some View {
     Hoverable { isHovered in
-      configuration.label
-        .font(.system(size: 14, weight: .medium))
-        .foregroundStyle(isOn ? Color.paper : .ink)
+      let fill: Color = isHovered || configuration.isPressed ? (isRaised ? .raisedHover : .strongFill) : isRaised ? .raisedFill : .fill
+      let label = configuration.label
+        .font(.interface(size: 14, weight: .medium))
+        .foregroundStyle(isOn && !isTab ? Color.paper : .ink)
         .padding(.leading, leading).padding(.trailing, 13)
         .frame(height: 32)
-        .background(
-          isOn ? Color.ink : isHovered || configuration.isPressed ? (isRaised ? .raisedHover : .strongFill) : isRaised ? .raisedFill : .fill, in: .capsule)
         .contentShape(.capsule)
+      if isTab { label.tabTarget(isOn, fill: fill) }
+      else { label.background(isOn ? Color.ink : fill, in: .capsule) }
     }
+    .buttonFeedback()
     .accessibilityAddTraits(isOn ? .isSelected : [])
   }
 }
@@ -184,49 +287,60 @@ struct Tabs<Value: Hashable>: View {
             Group {
               if let symbol = choice.symbol { Icon(symbol).frame(width: 34) } else { Text(choice.title).padding(.horizontal, 12) }
             }
-            .font(.system(size: 14, weight: .semibold))
+            .font(.interface(size: 14, weight: .semibold))
             .foregroundStyle(isOn || isHovered ? Color.ink : .secondaryInk)
             .frame(height: 30)
-            .background {
-              if isOn { RoundedRectangle(cornerRadius: 8).fill(Color.thumb).shadow(color: .black.opacity(0.13), radius: 1.5, y: 1) }
-            }
+            .tabTarget(isOn)
             .contentShape(.rect)
           }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.stashPlain)
         .focusable(false)
         .help(choice.symbol == nil ? "" : choice.title)
         .accessibilityLabel(choice.title)
         .accessibilityAddTraits(isOn ? .isSelected : [])
       }
     }
+    .slidingTab(selection: selection) {
+      RoundedRectangle(cornerRadius: 8).fill(Color.thumb).shadow(color: .black.opacity(0.13), radius: 1.5, y: 1)
+    }
     .padding(3)
-    .background(isRaised ? Color.raisedFill : .fill, in: .rect(cornerRadius: 10))
+    .background(isRaised ? Color.raisedFill : .fill, in: .rect(cornerRadius: CornerRadius.button))
     .fixedSize()
     .accessibilityElement(children: .contain)
     .accessibilityLabel(title)
   }
 }
+/// The same hover target for toolbar actions and dropdown triggers.
+struct ToolbarIcon: View {
+  let symbol: String
+  var isOn = false
+  var isTurning = false
+
+  var body: some View {
+    Hoverable { hovered in
+      Icon(symbol)
+        .rotationEffect(.degrees(isTurning ? 360 : 0))
+        .animation(isTurning ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: isTurning)
+        .foregroundStyle(Color.ink)
+        .frame(width: 36, height: 36)
+        .background(isOn ? Color.strongFill : hovered ? .raisedFill : .clear, in: .rect(cornerRadius: CornerRadius.button))
+        .contentShape(.rect(cornerRadius: CornerRadius.button))
+    }
+  }
+}
+
 struct IconButton: View {
   let title: String
   let symbol: String
   var isOn = false
-  /// While what it started is going on.
   var isTurning = false
   let action: () -> Void
   var body: some View {
     Button(action: action) {
-      Hoverable { isHovered in
-        Icon(symbol)
-          .rotationEffect(.degrees(isTurning ? 360 : 0))
-          .animation(isTurning ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: isTurning)
-          .foregroundStyle(Color.ink)
-          .frame(width: 36, height: 36)
-          .background(isOn ? Color.strongFill : isHovered ? .raisedFill : .clear, in: .rect(cornerRadius: 10))
-          .contentShape(.rect(cornerRadius: 10))
-      }
+      ToolbarIcon(symbol: symbol, isOn: isOn, isTurning: isTurning)
     }
-    .buttonStyle(.plain)
+    .buttonStyle(.stashPlain)
     .focusable(false)
     .help(title)
     .accessibilityLabel(title)
@@ -238,14 +352,14 @@ struct IconButton: View {
 struct SwitchStyle: ToggleStyle {
   func makeBody(configuration: Configuration) -> some View {
     Button { configuration.isOn.toggle() } label: {
-      Capsule().fill(configuration.isOn ? Color.ink : Color(nsColor: .adaptive(0xc9c9cf, 0x46464d)))
+      Capsule().fill(configuration.isOn ? Color.ink : .switchTrack)
         .frame(width: 42, height: 26)
         .overlay(alignment: configuration.isOn ? .trailing : .leading) {
           Circle().fill(configuration.isOn ? Color.paper : .white).shadow(color: .black.opacity(0.25), radius: 1, y: 1).padding(3)
         }
         .contentShape(.capsule)
     }
-    .buttonStyle(.plain)
+    .buttonStyle(.stashPlain)
     .animation(.easeOut(duration: 0.14), value: configuration.isOn)
     .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
   }
@@ -282,21 +396,40 @@ extension EnvironmentValues {
   @Entry var showsCounts = true
 }
 
+enum PageWidth: CGFloat {
+  case list = 994
+  case library = 1120
+  case wide = 1364
+}
+
+extension View {
+  /// Measure this frame before centering so timelines can use the actual content width.
+  func pageFrame(_ width: PageWidth) -> some View {
+    padding(.horizontal, Spacing.pageInset)
+      .padding(.top, 28)
+      .padding(.bottom, 60)
+      .frame(maxWidth: width.rawValue)
+  }
+}
+
 struct PageTitle: View {
   let title: String
   init(_ title: String) { self.title = title }
   var body: some View {
-    Text(title).font(.system(size: 32, weight: .heavy)).tracking(-0.7).accessibilityAddTraits(.isHeader)
+    Text(title).font(.interface(size: 32, weight: .heavy)).tracking(-0.7).accessibilityAddTraits(.isHeader)
   }
 }
 struct SectionHeading: View {
   let title: String
   var count: Int?
+  var taskStage: TaskStage?
+  var inPanel = false
   @Environment(\.showsCounts) private var showsCounts
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 9) {
-      Text(title).font(.system(size: 19, weight: .bold))
-      if showsCounts, let count { Text("\(count)").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit() }
+      if let taskStage { TaskStageBadge(stage: taskStage) }
+      else { Text(title).font(inPanel ? InterfaceType.panelHeading : .interface(size: 19, weight: .bold)) }
+      if showsCounts, let count { Text("\(count)").font(.interface(size: 14, weight: .medium)).foregroundStyle(Color.secondaryInk).monospacedDigit() }
     }
     .accessibilityElement(children: .combine)
     .accessibilityAddTraits(.isHeader)
@@ -309,8 +442,8 @@ struct EmptyMessage: View {
   var action: (title: String, run: () -> Void)? = nil
   var body: some View {
     VStack(spacing: 4) {
-      Text(title).font(.system(size: 19, weight: .semibold))
-      Text(message).font(.system(size: 15)).foregroundStyle(Color.secondaryInk).multilineTextAlignment(.center)
+      Text(title).font(.interface(size: 19, weight: .semibold))
+      Text(message).font(.interface(size: 15)).foregroundStyle(Color.secondaryInk).multilineTextAlignment(.center)
       if let action {
         Button(action.title, action: action.run).buttonStyle(BlockButtonStyle()).creationAnchor(.empty).padding(.top, 12)
       }

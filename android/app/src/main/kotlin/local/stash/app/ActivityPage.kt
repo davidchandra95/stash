@@ -63,7 +63,7 @@ internal fun ActivityPage(app: AppState, state: LibraryState, today: LocalDate) 
     }
     val data = summary ?: return
     var allTasks by rememberSaveable { mutableStateOf(false) }
-    LazyColumn(Modifier.fillMaxSize(), state = rememberTabList(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 52.dp),
+    LazyColumn(Modifier.fillMaxSize(), state = rememberTabList(), contentPadding = PaddingValues(start = StashSize.pageInset, end = StashSize.pageInset, bottom = 52.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         item {
             StatPair(data.notesThisWeek, if (data.notesThisWeek == 1) "note this week" else "notes this week",

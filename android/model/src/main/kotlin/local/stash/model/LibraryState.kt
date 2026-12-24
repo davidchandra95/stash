@@ -114,12 +114,12 @@ data class LibraryState(
         val own = tasks.groupBy { it.projectId }
         return projects.map { project ->
             val tasks = own[project.id].orEmpty()
-            ProjectSummary.of(project, tasks.count { it.isDone }, tasks.size, today)
+            ProjectSummary.of(project, tasks.count { it.isDone }, tasks.count { !it.isCancelled }, today)
         }
     }
     /** A project's tasks, the open ones first. */
     fun tasksIn(projectId: String): List<TaskItem> =
-        tasks.filter { it.projectId == projectId }.sortedWith(compareBy<TaskItem> { it.isDone }.then(byHand))
+        tasks.filter { it.projectId == projectId }.sortedWith(compareBy<TaskItem> { !it.isOpen }.then(byHand))
 
     // Tasks
 
@@ -128,7 +128,7 @@ data class LibraryState(
 
     fun sections(list: TaskList, today: LocalDate): List<TaskSection> {
         val sorted = tasks.sortedWith(byTime)
-        val open = sorted.filter { !it.isDone }
+        val open = sorted.filter { it.isOpen }
         fun section(title: String, tasks: List<TaskItem>, order: TaskSection.Order = TaskSection.Order.Fixed): List<TaskSection> {
             if (tasks.isEmpty()) return emptyList()
             val ordered = when (order) {
@@ -143,21 +143,22 @@ data class LibraryState(
         return when (list) {
             TaskList.TODAY -> overdue + onDay(today) + section("Done", sorted.filter { it.isDone && it.due == today })
             TaskList.NEXT7 -> overdue + today.following(7).flatMap(::onDay)
-            TaskList.INBOX -> section("Inbox", open.filter { it.projectId == null }, TaskSection.Order.ByHand)
+            TaskList.INBOX -> section("Inbox", open.filter { it.projectId == null }, TaskSection.Order.ByHand) +
+                section(TaskStage.CANCELLED.label, sorted.filter { it.projectId == null && it.isCancelled })
             TaskList.HIGH -> section("High priority", open.filter { it.priority == Priority.HIGH }, TaskSection.Order.ByHand)
             TaskList.COMPLETED -> section("Completed", tasks.filter { it.isDone }.sortedByDescending { it.completed })
         }
     }
     /** All dated tasks, including completed ones, with all-day entries first on each day. */
-    fun calendarTasks(): List<TaskItem> = tasks.filter { it.due != null }.sortedWith(byTime)
+    fun calendarTasks(): List<TaskItem> = tasks.filter { !it.isCancelled && it.due != null }.sortedWith(byTime)
 
     /** Open tasks to find a time for: without a date, or on a day up to today. */
     fun unplanned(today: LocalDate): List<TaskItem> = tasks.filter { task ->
-        !task.isDone && task.time == null && task.due.let { it == null || it <= today }
+        task.isOpen && task.time == null && task.due.let { it == null || it <= today }
     }.sortedWith(byTime)
     /** How many open tasks a list has. */
     fun count(list: TaskList, today: LocalDate): Int =
-        if (list == TaskList.COMPLETED) 0 else sections(list, today).sumOf { section -> section.tasks.count { !it.isDone } }
+        if (list == TaskList.COMPLETED) 0 else sections(list, today).sumOf { section -> section.tasks.count { it.isOpen } }
 
     // Habits
 
@@ -203,7 +204,7 @@ data class LibraryState(
                 has(it.title.folded(), project(it.projectId)?.name.orEmpty().folded(),
                     taskNotebook(it)?.name.orEmpty().folded(), it.tags.asTags())
             }
-                .sortedWith(compareBy<TaskItem> { it.isDone }.then(byTime)).take(limit),
+                .sortedWith(compareBy<TaskItem> { !it.isOpen }.then(byTime)).take(limit),
             projects.filter { has(it.name.folded()) }.take(limit),
             habits.filter { has(it.name.folded()) }.take(limit),
         )

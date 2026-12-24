@@ -7,7 +7,7 @@ extension Preferences.Mode {
   var appearance: NSAppearance? {
     switch self {
     case .system: nil
-    case .light: NSAppearance(named: .aqua)
+    case .light, .paper: NSAppearance(named: .aqua)
     case .dark: NSAppearance(named: .darkAqua)
     }
   }
@@ -28,14 +28,16 @@ extension Preferences.Accent {
 extension Preferences {
   /// Whether open notes can stay as they are.
   func looks(like other: Preferences) -> Bool {
-    (accent, noteFont, textSize, writingWidth, lineSpacing) == (other.accent, other.noteFont, other.textSize, other.writingWidth, other.lineSpacing)
+    (mode == .paper) == (other.mode == .paper)
+      && (activeAccent, activeNoteFont, textSize, writingWidth, lineSpacing) == (other.activeAccent, other.activeNoteFont, other.textSize, other.writingWidth, other.lineSpacing)
       && (usesMarkdownShortcuts, checksSpelling, isTypewriter) == (other.usesMarkdownShortcuts, other.checksSpelling, other.isTypewriter)
   }
 }
 extension Look {
   func follow(_ preferences: Preferences) {
-    (accent, selection) = (preferences.accent.color, preferences.accent.selection)
-    design = switch preferences.noteFont { case .sans: .default; case .serif: .serif; case .mono: .monospaced }
+    isPaper = preferences.mode == .paper
+    (accent, selection) = (preferences.activeAccent.color, preferences.activeAccent.selection)
+    design = switch preferences.activeNoteFont { case .sans: .default; case .serif: .serif; case .mono: .monospaced }
     size = switch preferences.textSize { case .small: 15; case .medium: 17; case .large: 19 }
     writingWidth = switch preferences.writingWidth { case .narrow: 580; case .normal: 660; case .wide: 820 }
     lineHeight = switch preferences.lineSpacing { case .tight: 1.5; case .normal: 1.65; case .airy: 1.85 }

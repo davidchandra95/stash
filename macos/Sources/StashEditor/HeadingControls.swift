@@ -90,6 +90,8 @@ extension NoteTextView {
 }
 
 final class FoldButton: NSButton {
+  override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
   private weak var note: NoteTextView?
   private let position: Int
   var folded = false {

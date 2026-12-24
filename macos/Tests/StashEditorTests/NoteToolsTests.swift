@@ -125,6 +125,7 @@ struct NoteToolsTests {
     #expect(picker.options.first?.noteID == "garden" && picker.options.last?.noteID == nil)
     #expect(note.linkList?.superview === note.view)
     let line = try #require(note.view.rect(at: picker.query.from)), list = try #require(note.linkList?.frame)
+    #expect(list.height == CGFloat(picker.options.count) * 32 + 10, "Link suggestions use the same rows and insets as the action menu")
     #expect(list.minY == line.maxY + 6 && line.height > 10 && line.minX > list.minX - 1,
       "It is under the brackets: \(list) \(line)")
     let middle = note.view.convert(NSPoint(x: list.midX, y: list.minY + 24), to: window.contentView!.superview)
@@ -205,7 +206,10 @@ struct NoteToolsTests {
     note.settle()
     #expect(app.library.note("tags")?.tags == ["brand-new", known].sorted())
     let place = try #require(note.view.rect(at: 6))
-    #expect(note.view.click(at: NSPoint(x: place.minX + 1, y: place.midY), withCommand: true))
+    let tagPoint = NSPoint(x: place.minX + 1, y: place.midY)
+    #expect(note.view.pointer(at: tagPoint, modifiers: []) == .iBeam)
+    #expect(note.view.pointer(at: tagPoint, modifiers: .command) == .pointingHand)
+    #expect(note.view.click(at: tagPoint, withCommand: true))
     #expect(app.area == .notes && app.noteID == nil && app.noteFilter.tag == known)
     #expect(app.library.notes(in: app.scope, filter: app.noteFilter, sort: app.noteSort).contains { $0.id == "tags" })
   }
@@ -245,6 +249,7 @@ struct NoteToolsTests {
     let start = note.view.editor.state.doc.firstChild!.nodeSize + 1
     var rect = try #require(note.view.rect(at: start))
     rect.origin.x += 8
+    #expect(note.view.pointer(at: NSPoint(x: rect.minX, y: rect.midY), modifiers: []) == .pointingHand)
     #expect(note.view.click(at: NSPoint(x: rect.minX, y: rect.midY)))
     try await settle()
     #expect(app.noteID == "target" && app.tabs == ["target"] && app.previousNote?.id == "from")

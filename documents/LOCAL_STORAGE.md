@@ -113,4 +113,4 @@ See [Folder notebooks](FOLDER_NOTEBOOKS.md) for supported Markdown, refresh beha
 
 ## Manual sync (schema 6)
 
-Schema 6 adds durable manual synchronization with PostgreSQL through an authenticated HTTPS API. Existing version 5 libraries receive a consistent pre-upgrade backup. Local saves remain authoritative for offline editing; synced state and local-save revisions are separate. See [Manual sync](SYNC.md) for scope, conflict handling, recovery, device tokens and verification. Earlier no-sync statements above describe the original storage release.
+Schema 6 adds durable manual synchronization with PostgreSQL through an authenticated HTTPS API. Existing version 5 libraries receive a consistent pre-upgrade backup. Local saves remain authoritative for offline editing; synced state and local-save revisions are separate. See [Manual sync](SYNC.md) for scope, conflict handling, recovery, API keys and verification. Earlier no-sync statements above describe the original storage release.

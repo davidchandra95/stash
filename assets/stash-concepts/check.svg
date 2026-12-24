@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - Project check</title>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <defs>
+    <clipPath id="tick">
+      <path d="M43 151Q31 139 43 127L51 119Q63 107 75 119L108 152L182 56Q192 43 206 53L214 59Q227 69 217 82L126 200Q110 219 93 201Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#tick)">
+    <path fill="#000000" d="M0 160L256 96V256H0Z"/>
+    <path fill="#4f86f7" d="M0 140L256 76V91L0 155Z"/>
+    <path fill="#7fbb3c" d="M0 120L256 56V71L0 135Z"/>
+    <path fill="#f4623a" d="M0 115L256 51V0H0Z"/>
+    <path fill="#000000" d="M0 100H110V175H0Z"/>
+  </g>
+</svg>

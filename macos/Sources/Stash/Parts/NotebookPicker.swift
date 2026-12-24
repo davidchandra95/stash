@@ -75,11 +75,10 @@ struct NotebookDropdown<Label: View>: View {
 
   var body: some View {
     Button { open.toggle() } label: { label }
-      .buttonStyle(.plain)
+      .buttonStyle(.stashPlain)
       .popover(isPresented: $open, arrowEdge: .bottom) {
         NotebookPicker(options: options()) { open = false }
-          .presentationBackground(Color.raised)
-          .presentationCornerRadius(12)
+          .dropdownPresentation()
       }
   }
 }
@@ -91,7 +90,7 @@ struct NotebookPicker: View {
   @State private var collapsed: Set<String> = []
   @State private var query = ""
   @State private var highlight: Int?
-  private let height: CGFloat = 36
+  private let height = DropdownList.rowHeight
   private var searching: Bool { !query.isEmpty }
   private var filtering: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
@@ -102,51 +101,48 @@ struct NotebookPicker: View {
     VStack(spacing: 0) {
       if let back, !searching {
         Button(action: back) {
-          Label("Back", icon: "chevron-left", size: 15).font(.system(size: 13, weight: .medium))
-            .padding(.horizontal, 9).frame(maxWidth: .infinity, alignment: .leading).frame(height: height).contentShape(.rect)
+          MenuRowLabel {
+            Icon("chevron-left", size: IconSize.compact)
+            Text("Back").font(DropdownList.rowFont)
+            Spacer(minLength: 0)
+          }
         }
-        .buttonStyle(RowButtonStyle(radius: 7, isRaised: true)).focusable(false).padding(.horizontal, 5)
-        Divider().padding(.horizontal, 14).frame(height: 9)
+        .buttonStyle(.menuRow()).focusable(false).padding(.horizontal, DropdownList.inset)
+        Divider().padding(.horizontal, DropdownList.inset + DropdownList.rowInset).frame(height: DropdownList.dividerHeight)
       }
       // Keep the field connected to the input method from the very first keystroke.
-      HStack(spacing: 7) {
-        Icon("search", size: 15).foregroundStyle(Color.secondaryInk)
-        InputField(text: $query, placeholder: "Find a notebook", size: 14, takesFocus: true, onKey: { key, _ in
-          handle(key, rows: rows, current: current)
-        })
-        Button { query = "" } label: { Icon("x", size: 14).frame(width: 20, height: 24) }
-          .buttonStyle(.plain).focusable(false).accessibilityLabel("Clear search")
+      PickerSearchField(text: $query, placeholder: "Find a notebook") { key, _ in
+        handle(key, rows: rows, current: current)
       }
-      .padding(.leading, 9).padding(.trailing, 5).frame(height: 30)
-      .background(Color.raisedFill, in: .rect(cornerRadius: 8))
-      .padding(.horizontal, 7).padding(.top, 2).padding(.bottom, 4)
-      .frame(height: searching ? 36 : 0, alignment: .top).clipped().allowsHitTesting(searching)
+      .padding(.bottom, DropdownList.inset)
+      .frame(height: searching ? PickerSearchField.height + DropdownList.inset : 0, alignment: .top)
+      .clipped().allowsHitTesting(searching)
       if rows.isEmpty {
-        Text("No matching notebooks").font(.system(size: 13)).foregroundStyle(Color.secondaryInk).frame(height: 52)
+        Text("No matching notebooks").font(InterfaceType.message).foregroundStyle(Color.secondaryInk).frame(height: 52)
       } else {
         ScrollViewReader { proxy in
-          StashScrollView(rowInset: 5) {
+          StashScrollView(rowInset: DropdownList.inset) {
             LazyVStack(spacing: 0) {
               ForEach(rows.indices, id: \.self) { index in
                 VStack(spacing: 0) {
                   entry(rows[index], index: index)
-                  if index == 0 && separator { Divider().padding(.horizontal, 9).frame(height: 9) }
+                  if index == 0 && separator { Divider().padding(.horizontal, DropdownList.rowInset).frame(height: DropdownList.dividerHeight) }
                 }
                 .id(index)
               }
             }
           }
           .scrollBounceBehavior(.basedOnSize)
-          .frame(height: min(CGFloat(rows.count) * height + (separator ? 9 : 0), 369))
+          .frame(height: CGFloat(min(10, rows.count)) * height + (separator ? DropdownList.dividerHeight : 0))
           .onChange(of: query, initial: true) { proxy.scrollTo(filtering ? 0 : current ?? 0, anchor: .center) }
           .onChange(of: highlight) { if let highlight { proxy.scrollTo(highlight) } }
         }
       }
     }
     .onChange(of: query) { highlight = filtering && !rows.isEmpty ? 0 : nil }
-    .padding(.vertical, 5).frame(width: 282)
-    .background(Color.raised, in: .rect(cornerRadius: 12))
-    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.raisedLine).allowsHitTesting(false))
+    .padding(.vertical, DropdownList.inset).frame(width: 282)
+    .background(Color.raised, in: .rect(cornerRadius: DropdownList.radius))
+    .overlay(RoundedRectangle(cornerRadius: DropdownList.radius).strokeBorder(Color.raisedLine).allowsHitTesting(false))
     .accessibilityHint("Type to search notebooks")
   }
 
@@ -154,26 +150,26 @@ struct NotebookPicker: View {
     let branch = row.hasChildren && !filtering
     let expanded = row.id.map { !collapsed.contains($0) } ?? false
     let depth = filtering ? 0 : min(4, row.depth)
-    let inset: CGFloat = filtering ? 10 : 22 + 32 * CGFloat(depth)
+    let inset: CGFloat = filtering ? DropdownList.rowInset : 22 + 32 * CGFloat(depth)
     return Button { select(row) } label: {
-      HStack(spacing: 10) {
+      HStack(spacing: DropdownList.gap) {
         if let book = row.book {
           Thumbnail(tint: book.tint, seed: book.id, size: 22)
         } else {
-          Icon("minus", size: 15).frame(width: 22)
+          Icon("minus", size: IconSize.compact).frame(width: 22)
         }
         Text(row.title).lineLimit(1).truncationMode(.middle).layoutPriority(1)
         Spacer(minLength: 0)
         if filtering && !row.path.isEmpty {
-          Text(row.path).font(.system(size: 12)).lineLimit(1).truncationMode(.head).foregroundStyle(Color.secondaryInk)
+          Text(row.path).font(InterfaceType.supporting).lineLimit(1).truncationMode(.head).foregroundStyle(Color.secondaryInk)
         }
-        if row.id == options.current { Icon("check", size: 16).foregroundStyle(Color.accent) }
+        if row.id == options.current { MenuCheckmark() }
       }
-      .font(.system(size: 14.5, weight: .medium))
+      .font(DropdownList.rowFont(selected: row.id == options.current))
       .foregroundStyle(row.book == nil ? Color.secondaryInk : .ink)
-      .padding(.leading, inset).padding(.trailing, 10).frame(height: height).contentShape(.rect)
+      .padding(.leading, inset).padding(.trailing, DropdownList.rowInset).frame(height: height).contentShape(.rect)
     }
-    .buttonStyle(.plain).focusable(false)
+    .buttonStyle(.stashPlain).focusable(false)
     .accessibilityLabel(row.title).accessibilityValue(row.path)
     .accessibilityAddTraits(row.id == options.current ? .isSelected : [])
     .help(row.path.isEmpty ? row.title : "\(row.path) › \(row.title)")
@@ -200,7 +196,7 @@ struct NotebookPicker: View {
         .padding(.leading, inset - 22)
       }
     }
-    .background(highlight == index ? Color.raisedHover : .clear, in: .rect(cornerRadius: 7))
+    .background(highlight == index ? Color.raisedHover : .clear, in: .rect(cornerRadius: DropdownList.rowRadius))
     .onHover { over in
       if over { highlight = index } else if highlight == index { highlight = nil }
     }

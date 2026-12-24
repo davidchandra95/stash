@@ -36,6 +36,10 @@ final class BlockHandle: NSButton, NSPopoverDelegate {
   let foldable: Bool
   private(set) var copyButton: NSButton?
   private var popup: NSPopover?
+  private final class CopyButton: NSButton {
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+  }
+
   private var dragging = false
   var busy: Bool { dragging || popup?.isShown == true }
 
@@ -51,9 +55,9 @@ final class BlockHandle: NSButton, NSPopoverDelegate {
     target = self
     action = #selector(showActions)
     if block.node.type.name == "codeBlock" {
-      let copy = NSButton(title: "Copy", target: self, action: #selector(copyCode))
+      let copy = CopyButton(title: "Copy", target: self, action: #selector(copyCode))
       copy.isBordered = false
-      copy.font = .systemFont(ofSize: 12, weight: .medium)
+      copy.font = .interface(size: 12, weight: .medium)
       copy.contentTintColor = Theme.secondary
       copy.setAccessibilityLabel("Copy code")
       copyButton = copy
@@ -107,7 +111,11 @@ final class BlockHandle: NSButton, NSPopoverDelegate {
     line.wantsLayer = true
     line.layer?.backgroundColor = Theme.accent.cgColor
     var drop: Int?
-    defer { dragging = false; line.removeFromSuperview() }
+    defer {
+      if dragging { NSCursor.pop() }
+      dragging = false
+      line.removeFromSuperview()
+    }
     while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
       let point = next.locationInWindow
       if next.type == .leftMouseUp {
@@ -116,6 +124,7 @@ final class BlockHandle: NSButton, NSPopoverDelegate {
         return
       }
       guard dragging || hypot(point.x - start.x, point.y - start.y) > 6 else { continue }
+      if !dragging { NSCursor.closedHand.push() }
       dragging = true
       view.autoscroll(with: next)
       let location = view.convert(point, from: nil)

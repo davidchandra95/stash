@@ -206,7 +206,7 @@ private fun TimedCard(
             contentDescription = "${task.title}, ${task.schedule.label(LocalDate.now())}"
         }) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) {
-            @Composable fun checkbox() = TaskCheck(task.title, task.isDone, task.priority) { app.toggleTask(task, LocalDate.now()) }
+            @Composable fun checkbox() = TaskCheck(task) { app.toggleTask(task, LocalDate.now()) }
             if (check && left) checkbox()
             Column(Modifier.weight(1f).clearAndSetSemantics {}.padding(horizontal = if (width > 70.dp) 7.dp else 3.dp, vertical = 4.dp)) {
                 BasicText(task.title, style = StashType.label.copy(color = ink,

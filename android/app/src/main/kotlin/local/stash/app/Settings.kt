@@ -35,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -85,7 +84,7 @@ fun SettingsLayout(app: AppState, title: String, content: @Composable () -> Unit
             BasicText(title, Modifier.weight(1f).semantics { heading() }, StashType.section.copy(color = LocalStashColors.current.ink))
         }
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(start = 18.dp, end = 18.dp, bottom = 24.dp)) { content() }
+            .padding(start = StashSize.pageInset, end = StashSize.pageInset, bottom = 24.dp)) { content() }
     }
 }
 
@@ -103,10 +102,10 @@ private fun SettingsLink(title: String, icon: Int, onClick: () -> Unit) {
     val colors = LocalStashColors.current
     Line()
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 54.dp),
-        Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
-        Icon(icon, 20.dp)
+        Arrangement.spacedBy(StashSize.rowGap), Alignment.CenterVertically) {
+        Icon(icon, StashSize.menuIcon)
         BasicText(title, Modifier.weight(1f), StashType.button.copy(color = colors.ink))
-        Icon(R.drawable.ic_chevron_right, 18.dp, colors.secondary)
+        Icon(R.drawable.ic_chevron_right, StashSize.disclosure, colors.secondary)
     }
 }
 
@@ -115,7 +114,7 @@ fun Setting(title: String, detail: String?, modifier: Modifier = Modifier, contr
     val colors = LocalStashColors.current
     Line()
     Row(modifier.fillMaxWidth().heightIn(min = if (detail == null) 54.dp else 68.dp).padding(vertical = 8.dp),
-        Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
+        Arrangement.spacedBy(StashSize.rowGap), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             BasicText(title, style = StashType.button.copy(color = colors.ink))
             if (!detail.isNullOrEmpty()) BasicText(detail, style = StashType.small.copy(color = colors.secondary))
@@ -170,11 +169,13 @@ private fun ColorSetting(title: String, control: @Composable () -> Unit) {
 private fun Modes(mode: ColorMode, onSelect: (ColorMode) -> Unit) {
     val colors = LocalStashColors.current
     val selected = if (colors.isDark) Color(0xFF46464D) else Color.White
-    FlowRow(Modifier.selectableGroup().clip(RoundedCornerShape(12.dp)).background(colors.fill).padding(3.dp)) {
+    val tabs = remember { TabTrack() }
+    FlowRow(Modifier.selectableGroup().clip(RoundedCornerShape(12.dp)).background(colors.fill).padding(3.dp)
+        .then(tabs.indicator(mode, selected, radius = 9.dp))) {
         for (option in ColorMode.entries) {
             val active = mode == option
             val shape = RoundedCornerShape(9.dp)
-            Box(Modifier.then(if (active) Modifier.shadow(1.dp, shape).background(selected) else Modifier)
+            Box(tabs.target(option)
                 .clip(shape).selectable(active, role = Role.RadioButton) { onSelect(option) }
                 .widthIn(min = 56.dp).heightIn(min = 36.dp).padding(horizontal = 10.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center) {
@@ -206,8 +207,8 @@ private fun Choice(title: String, first: String, second: String, isSecond: Boole
     Setting(title, null, Modifier.clickable(role = Role.Button) { expanded = true }) {
         Box {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BasicText(if (isSecond) second else first, style = StashType.body.copy(color = colors.secondary))
-                Icon(R.drawable.ic_chevron_down, 18.dp, colors.secondary)
+                BasicText(if (isSecond) second else first, style = StashType.propertyValue.copy(color = colors.secondary))
+                Icon(R.drawable.ic_chevron_down, StashSize.disclosure, colors.secondary)
             }
             if (expanded) Menu({ expanded = false }) {
                 MenuItem(first, isChosen = !isSecond) { expanded = false; onSelect(false) }
@@ -226,9 +227,9 @@ fun DefaultsPage(app: AppState) = SettingsLayout(app, "Defaults") {
     Setting("Notebook", null, Modifier.clickable(role = Role.Button) { books = true }) {
         Box {
             Row(Modifier.widthIn(max = 172.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BasicText(notebook?.name ?: "No notebook", Modifier.weight(1f, fill = false), StashType.body.copy(color = colors.secondary),
+                BasicText(notebook?.name ?: "No notebook", Modifier.weight(1f, fill = false), propertyStyle(notebook == null, colors.secondary),
                     maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Icon(R.drawable.ic_chevron_down, 18.dp, colors.secondary)
+                Icon(R.drawable.ic_chevron_down, StashSize.disclosure, colors.secondary)
             }
             if (books) Menu({ books = false }) {
                 NotebookItems(app, notebook?.id) { app.chooseNotebook(it); books = false }
@@ -239,12 +240,12 @@ fun DefaultsPage(app: AppState) = SettingsLayout(app, "Defaults") {
     Setting("Task priority", null, Modifier.clickable(role = Role.Button) { expanded = true }) {
         Box {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BasicText(app.taskPriority.label, style = StashType.body.copy(color = colors.secondary))
-                Icon(R.drawable.ic_chevron_down, 18.dp, colors.secondary)
+                BasicText(app.taskPriority.label, style = StashType.propertyValue.copy(color = colors.secondary))
+                Icon(R.drawable.ic_chevron_down, StashSize.disclosure, colors.secondary)
             }
             if (expanded) Menu({ expanded = false }) {
                 for (level in Priority.entries.reversed()) MenuItem(level.label, isChosen = level == app.taskPriority,
-                    thumb = { Icon(R.drawable.ic_flag, 20.dp, level.color(colors)) }) {
+                    thumb = { Icon(R.drawable.ic_flag, StashSize.menuIcon, level.color(colors)) }) {
                     expanded = false
                     app.defaultPriority(level)
                 }
@@ -265,8 +266,8 @@ internal fun <T> DefaultChoice(name: String, choices: List<T>, current: T, label
     Setting(name, null, Modifier.clickable(role = Role.Button) { open = true }) {
         Box {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BasicText(label(current), style = StashType.body.copy(color = colors.secondary))
-                Icon(R.drawable.ic_chevron_down, 18.dp, colors.secondary)
+                BasicText(label(current), style = StashType.propertyValue.copy(color = colors.secondary))
+                Icon(R.drawable.ic_chevron_down, StashSize.disclosure, colors.secondary)
             }
             if (open) Menu({ open = false }) {
                 for (value in choices) MenuItem(label(value), isChosen = value == current) {

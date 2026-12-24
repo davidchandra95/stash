@@ -241,6 +241,42 @@ func TestConcurrentWritesAndStablePagination(t *testing.T) {
 		t.Fatal(total)
 	}
 }
+func TestAPIKeysSurviveUpgradeAndRevokeIndependently(t *testing.T) {
+	s, id, first := setup(t)
+	ctx := context.Background()
+	// Older installations retain an account table. Only existing keys should still work.
+	if _, err := s.DB.Exec(ctx, "CREATE TABLE account(id integer PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if w := request(s, "", "POST", "/v1/login", nil); w.Code != http.StatusNotFound {
+		t.Fatalf("password login is still routed: %d", w.Code)
+	}
+	_, second, err := s.CreateDevice(ctx, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second) != 64 || first == second {
+		t.Fatal("expected a new 64-character API key")
+	}
+	for _, key := range []string{first, second} {
+		if w := request(s, key, "GET", "/v1/info", nil); w.Code != http.StatusOK {
+			t.Fatalf("key rejected: %d", w.Code)
+		}
+	}
+	if _, err := s.DB.Exec(ctx, "UPDATE devices SET revoked=true WHERE id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	if w := request(s, first, "POST", "/v1/push", noteOp("n", "x", 0)); w.Code != http.StatusUnauthorized {
+		t.Fatal(w.Code)
+	}
+	if w := request(s, second, "GET", "/v1/info", nil); w.Code != http.StatusOK {
+		t.Fatal(w.Code)
+	}
+}
+
 func TestAuthenticationValidationAndDatabaseFailure(t *testing.T) {
 	s, id, token := setup(t)
 	for _, bad := range []string{"", NewID() + NewID()} {

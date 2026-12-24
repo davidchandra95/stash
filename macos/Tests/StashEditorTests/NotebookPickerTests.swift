@@ -102,6 +102,19 @@ struct NotebookPickerTests {
     #expect(!regular.rows.contains { $0.id == "read" })
   }
 
+  @Test func notebookRowsMatchActionMenuRows() {
+    let options = NotebookOptions(library, current: "work") { _ in }
+    var items = options.rows.map { MenuChoice($0.title, "notebook") {} }
+    items.insert(.divider, at: 1)
+    let menu = NSHostingView(rootView: DropdownList(items: items, width: 282) {})
+    let picker = NSHostingView(rootView: NotebookPicker(options: options) {})
+    let submenu = NSHostingView(rootView: NotebookPicker(options: options, back: {}) {})
+    // Both menus have one divider and 5 points of padding at each end.
+    #expect(menu.fittingSize.height == CGFloat(options.rows.count) * 32 + 9 + 10)
+    #expect(picker.fittingSize.height == menu.fittingSize.height)
+    #expect(submenu.fittingSize.height == menu.fittingSize.height + 32 + 9)
+  }
+
   @Test(arguments: [false, true]) func typingAndChoosing(dark: Bool) async throws {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 408), styleMask: .borderless, backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -114,6 +127,7 @@ struct NotebookPickerTests {
     try await Task.sleep(for: .milliseconds(130))
     try snapshot(host, "notebooks", dark)
     let field = try #require(window.firstResponder as? LineView)
+    #expect(field.font?.pointSize == 15)
     func type(_ value: String) async throws {
       field.insertText(value, replacementRange: NSRange(location: NSNotFound, length: 0))
       try await Task.sleep(for: .milliseconds(90))
@@ -132,6 +146,24 @@ struct NotebookPickerTests {
     field.doCommand(by: #selector(NSResponder.insertNewline(_:)))
     try await Task.sleep(for: .milliseconds(80))
     #expect(closed && chosen == ["more"])
+  }
+
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
+  func drawsNoteMenus() async throws {
+    let app = AppModel.sample()
+    let note = try #require(app.library.note("garden"))
+    let items = NoteItems(app: app, note: note, place: .open)
+    let host = NSHostingView(rootView: HStack(alignment: .top, spacing: 20) {
+      DropdownList(items: items.choices, width: 264) {}
+      NotebookPicker(options: items.notebooks) {}
+    }.padding(20).background(Color.paper))
+    let window = NSWindow(contentRect: .init(origin: .zero, size: host.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = host
+    for dark in [false, true] {
+      window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      try await Task.sleep(for: .milliseconds(150))
+      try snapshot(host, "note-menus", dark)
+    }
   }
 
   @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))

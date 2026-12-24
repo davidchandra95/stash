@@ -69,7 +69,7 @@ internal fun MonthDays(
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp).padding(bottom = 6.dp).periodSwipe(drag, shift)) {
         Row(Modifier.padding(bottom = 4.dp)) {
             for (date in weeks.first()) BasicText(date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.US),
-                Modifier.weight(1f), StashType.label.copy(color = colors.secondary, textAlign = TextAlign.Center), maxLines = 1)
+                Modifier.weight(1f), StashType.calendarWeekday.copy(color = colors.secondary, textAlign = TextAlign.Center), maxLines = 1)
         }
         val space = if (expanded) Modifier.height(if (short) 46.dp else 62.dp) else Modifier.weight(1f)
         BoxWithConstraints(space.fillMaxWidth()) {
@@ -103,7 +103,7 @@ internal fun MonthDays(
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Box(Modifier.size(number.dp).background(if (today) colors.ink else Color.Transparent, CircleShape),
                                     Alignment.Center) {
-                                    BasicText(date.dayOfMonth.toString(), style = StashType.button.copy(
+                                    BasicText(date.dayOfMonth.toString(), style = StashType.calendarDay(today || selectedDay).copy(
                                         color = if (today) colors.background else if (outside) colors.secondary else colors.ink,
                                         fontSize = minOf(15f, number * .64f / scale).sp), maxLines = 1)
                                 }

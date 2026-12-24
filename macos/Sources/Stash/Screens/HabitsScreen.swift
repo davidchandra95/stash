@@ -11,23 +11,23 @@ struct HabitsScreen: View {
       StashScrollView {
         VStack(alignment: .leading, spacing: 0) {
           ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) {
+            HStack(spacing: Spacing.pageActions) {
               title
               Spacer(minLength: 0)
               controls
             }
             VStack(alignment: .leading, spacing: 8) {
               title
-              HStack(spacing: 14) { controls }
+              HStack(spacing: Spacing.pageActions) { controls }
             }
           }
           .frame(minHeight: 40)
-          if app.showsActivity { ActivityView(app: app).task { await app.refreshActivity() } } else { HabitList(app: app) }
+          VStack(alignment: .leading, spacing: 0) {
+            if app.showsActivity { ActivityView(app: app).task { await app.refreshActivity() } } else { HabitList(app: app) }
+          }
+          .tabReveal(on: app.showsActivity)
         }
-        .padding(.horizontal, 32)
-        .padding(.top, 28)
-        .padding(.bottom, 60)
-        .frame(maxWidth: 994)
+        .pageFrame(.list)
         .frame(maxWidth: .infinity)
       }
       if let habit = app.library.habit(app.habitID) {
@@ -59,7 +59,7 @@ private struct HabitList: View {
       let today = app.library.dailyProgress(on: app.today)
       if today.total > 0 {
         let summary = today.done == today.total ? "All done today" : "\(today.done) of \(today.total) done today"
-        Text(summary).font(.system(size: 15)).foregroundStyle(Color.secondaryInk).monospacedDigit().padding(.top, 2)
+        Text(summary).font(.interface(size: 15)).foregroundStyle(Color.secondaryInk).monospacedDigit().padding(.top, 2)
       }
       if habits.isEmpty {
         EmptyMessage(title: "No habits yet", message: "Add something you’d like to do often.", action: ("New habit", { app.newHabit(from: .empty) }))
@@ -70,8 +70,8 @@ private struct HabitList: View {
           ForEach(days, id: \.self) { day in
             let progress = app.library.dailyProgress(on: day)
             VStack(spacing: 4) {
-              Text(Day.format(day, "EEE").prefix(2)).font(.system(size: 12, weight: .medium))
-              Text("\(day.day)").font(.system(size: 14, weight: day == app.today ? .heavy : .medium)).monospacedDigit()
+              Text(Day.format(day, "EEE").prefix(2)).font(.interface(size: 12, weight: .medium))
+              Text("\(day.day)").font(.interface(size: 14, weight: day == app.today ? .heavy : .medium)).monospacedDigit()
               ZStack {
                 Circle().stroke(Color.line, lineWidth: 2.5)
                 if progress.total > 0 {
@@ -89,7 +89,7 @@ private struct HabitList: View {
             .help(progress.total == 0 ? "No habits due" : "\(progress.done) of \(progress.total) done")
           }
         } streak: {
-          Text("Streak").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk)
+          Text("Streak").font(.interface(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk)
         }
         .padding(.top, 20).padding(.bottom, 8)
         ForEach(habits) { habit in
@@ -110,16 +110,16 @@ private struct HabitList: View {
       }
       .frame(height: 40).contentShape(.rect)
     }
-    .buttonStyle(.plain).focusable(false).padding(.top, 28)
+    .buttonStyle(.stashPlain).focusable(false).padding(.top, 28)
     .accessibilityValue(app.showsArchivedHabits ? "Shown" : "Hidden")
     if app.showsArchivedHabits {
       ForEach(habits) { habit in
         HStack(spacing: 10) {
-          Button { app.selectHabit(habit.id) } label: { HabitName(habit: habit, detail: habit.frequency.label) }.buttonStyle(.plain)
+          Button { app.selectHabit(habit.id) } label: { HabitName(habit: habit, detail: habit.frequency.label) }.buttonStyle(.stashPlain)
           Button("Restore") { app.setArchived(false, habit) }.buttonStyle(PillStyle()).focusable(false)
         }
         .padding(.trailing, 8)
-        .background(app.habitID == habit.id ? Color.fill : .clear, in: .rect(cornerRadius: 10))
+        .background(app.habitID == habit.id ? Color.fill : .clear, in: .rect(cornerRadius: CornerRadius.listRow))
         .contentShape(.rect)
         .contextMenu { HabitItems(app: app, habit: habit) }
         Divider().overlay(Color.line)
@@ -167,8 +167,8 @@ private struct HabitName: View {
     HStack(spacing: 12) {
       RoundedRectangle(cornerRadius: 3).fill(habit.tint.waves[0]).frame(width: 5, height: 30)
       VStack(alignment: .leading, spacing: 2) {
-        Text(habit.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-        Text(detail).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).lineLimit(1).monospacedDigit()
+        Text(habit.name).font(.interface(size: 15, weight: .semibold)).lineLimit(1)
+        Text(detail).font(.interface(size: 13)).foregroundStyle(Color.secondaryInk).lineLimit(1).monospacedDigit()
       }
     }
     .padding(.leading, 8)
@@ -186,7 +186,7 @@ private struct HabitRow: View {
     let stats = HabitStats(habit, app.library.checkIns[habit.id] ?? [:], today: app.today)
     Hoverable { isHovered in
       HabitColumns(isNarrow: isNarrow) {
-        Button { app.selectHabit(habit.id) } label: { HabitName(habit: habit, detail: detail(stats)) }.buttonStyle(.plain)
+        Button { app.selectHabit(habit.id) } label: { HabitName(habit: habit, detail: detail(stats)) }.buttonStyle(.stashPlain)
           .accessibilityHint("Shows its details")
       } days: {
         ForEach(days, id: \.self) { HabitDay(app: app, habit: habit, day: $0).habitColumn(isNarrow) }
@@ -194,9 +194,10 @@ private struct HabitRow: View {
         StreakLabel(stats: stats)
       }
       .padding(.bottom, isNarrow ? 10 : 0)
-      .background(app.habitID == habit.id || isHovered ? Color.fill : .clear, in: .rect(cornerRadius: 10))
+      .background(app.habitID == habit.id || isHovered ? Color.fill : .clear, in: .rect(cornerRadius: CornerRadius.listRow))
       .contentShape(.rect)
       .onTapGesture { app.selectHabit(habit.id) }
+      .actionPointer()
     }
     .contextMenu { HabitItems(app: app, habit: habit) }
   }
@@ -220,7 +221,7 @@ struct StreakLabel: View {
       HStack(spacing: isPlain ? 3 : 5) {
         Icon("flame", size: 15).foregroundStyle(isPlain ? Color.secondaryInk : Tint.coral.waves[0])
         Text(isPlain ? "\(stats.current)" : HabitStats.label(stats.current, stats.unit))
-          .font(.system(size: 14, weight: isPlain ? .regular : .semibold)).monospacedDigit().foregroundStyle(isPlain ? Color.secondaryInk : .ink)
+          .font(.interface(size: 14, weight: isPlain ? .regular : .semibold)).monospacedDigit().foregroundStyle(isPlain ? Color.secondaryInk : .ink)
       }
       .fixedSize()
       .help("Streak: \(HabitStats.label(stats.current, stats.unit))")
@@ -239,6 +240,7 @@ struct HabitDay: View {
   var showsNumber = false
   /// The small dot in the list on Home.
   var isSmall = false
+  var hitHeight: CGFloat = 38
   var isSelected = false
   var choose: () -> Void = {}
 
@@ -264,8 +266,8 @@ struct HabitDay: View {
             if isToday { Circle().strokeBorder(habit.tint.waves[0], lineWidth: 2) }
           }
           if showsNumber {
-            Text("\(day.day)").font(.system(size: 13, weight: checkIn.isDone || isToday ? .bold : .medium)).monospacedDigit()
-              .foregroundStyle(checkIn.isDone ? habit.tint.coverInk : canChange && isDue ? Color.ink : .secondaryInk.opacity(canChange ? 1 : 0.55))
+            Text("\(day.day)").font(.interface(size: 13, weight: checkIn.isDone || isToday ? .bold : .medium)).monospacedDigit()
+              .foregroundStyle(checkIn.isDone ? habit.tint.coverInk : canChange && isDue ? Color.ink : .secondaryInk)
           } else if isSmall {
             EmptyView()
           } else if checkIn.isDone || isLit {
@@ -275,15 +277,15 @@ struct HabitDay: View {
           }
         }
         .frame(width: isSmall ? 22 : 30, height: isSmall ? 22 : 30)
-        .overlay { if isSelected { Circle().strokeBorder(Color.ink, lineWidth: 2).padding(-4) } }
+        .overlay { if isSelected { Circle().strokeBorder(Color.selectionOutline, lineWidth: 1).padding(-3) } }
         .overlay(alignment: .bottomTrailing) {
           if checkIn.hasNote, !isSmall { Circle().fill(Color.ink).frame(width: 8, height: 8).overlay(Circle().strokeBorder(Color.paper, lineWidth: 1)) }
         }
-        .frame(maxWidth: .infinity, minHeight: 38)
+        .frame(maxWidth: .infinity, minHeight: hitHeight)
         .contentShape(.rect)
       }
     }
-    .buttonStyle(.plain)
+    .buttonStyle(.stashPlain)
     .focusable(false)
     .disabled(!canChange)
     .contextMenu {
@@ -331,13 +333,13 @@ private struct HabitPanel: View {
     let stats = HabitStats(habit, checkIns, today: app.today)
     StashScrollView {
       VStack(alignment: .leading, spacing: 0) {
-        HStack(spacing: 2) {
+        HStack(spacing: Spacing.toolbar) {
           if habit.isArchived {
             Button("Restore") { app.setArchived(false, habit) }.buttonStyle(BlockButtonStyle())
           } else {
             let isDone = checkIns[app.today]?.isDone ?? false
             Button(isDone ? "Mark not done" : "Mark done today") { app.toggle(habit, on: app.today) }.buttonStyle(BlockButtonStyle())
-              .disabled(habit.start > app.today).opacity(habit.start > app.today ? 0.4 : 1)
+              .disabled(habit.start > app.today)
           }
           Spacer()
           if !habit.isArchived { IconButton(title: "Archive habit", symbol: "archive") { app.setArchived(true, habit) } }
@@ -348,7 +350,7 @@ private struct HabitPanel: View {
           let name = Habit.limited(name.trimmingCharacters(in: .whitespacesAndNewlines), to: Habit.maxName)
           if !name.isEmpty { app.library.updateHabit(habit.id) { $0.name = name } }
         }
-        .font(.system(size: 22, weight: .bold)).padding(.vertical, 16)
+        .font(.interface(size: 22, weight: .bold)).padding(.vertical, 16)
         HStack(spacing: 8) {
           tile(stats.current, "\(stats.unit.rawValue) streak")
           tile(stats.best, "longest")
@@ -364,7 +366,7 @@ private struct HabitPanel: View {
         .padding(.top, 14)
         let notes = checkIns.filter(\.value.hasNote).sorted { $0.key > $1.key }
         if !notes.isEmpty {
-          SectionHeading(title: "Notes", count: notes.count).padding(.top, 24).padding(.bottom, 4)
+          SectionHeading(title: "Notes", count: notes.count, inPanel: true).padding(.top, 24).padding(.bottom, 4)
           LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(notes, id: \.key) { day, checkIn in
               Button {
@@ -372,8 +374,8 @@ private struct HabitPanel: View {
                 month = day.firstOfMonth
               } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                  Text(day.name(today: app.today)).font(.system(size: 13)).foregroundStyle(Color.secondaryInk)
-                  Text(checkIn.note).font(.system(size: 14)).lineLimit(4).multilineTextAlignment(.leading)
+                  Text(day.name(today: app.today)).font(.interface(size: 13)).foregroundStyle(Color.secondaryInk)
+                  Text(checkIn.note).font(.interface(size: 14)).lineLimit(4).multilineTextAlignment(.leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10).padding(.vertical, 8)
               }
@@ -383,7 +385,7 @@ private struct HabitPanel: View {
           .padding(.horizontal, -10)
         }
       }
-      .padding(18)
+      .padding(Spacing.panelInset)
     }
     .onExitCommand { app.selectHabit(nil) }
     .onChange(of: app.habitDay) { month = app.habitDay.firstOfMonth }
@@ -392,12 +394,12 @@ private struct HabitPanel: View {
   }
   private func tile(_ value: Int, _ label: String) -> some View {
     VStack(alignment: .leading, spacing: 1) {
-      Text("\(value)").font(.system(size: 24, weight: .heavy)).monospacedDigit()
-      Text(label).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).lineLimit(1)
+      Text("\(value)").font(.interface(size: 24, weight: .heavy)).monospacedDigit()
+      Text(label).font(.interface(size: 13)).foregroundStyle(Color.secondaryInk).lineLimit(1)
     }
     .padding(12)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(Color.fill, in: .rect(cornerRadius: 12))
+    .background(Color.fill, in: .rect(cornerRadius: CornerRadius.tile))
     .accessibilityElement(children: .combine)
   }
   @ViewBuilder private func note(_ checkIns: [Day: CheckIn]) -> some View {
@@ -405,20 +407,20 @@ private struct HabitPanel: View {
     if !habit.isArchived, day >= habit.start, day <= app.today {
       let name = day.name(today: app.today)
       VStack(alignment: .leading, spacing: 6) {
-        Text("Note for \(name == "Today" || name == "Yesterday" ? name.lowercased() : name)").font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk)
+        Text("Note for \(name == "Today" || name == "Yesterday" ? name.lowercased() : name)").font(.interface(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk)
         SettlingField("How did it go?", text: checkIns[day]?.note ?? "", lines: 2...8) { text in
           app.library.setCheckIn(habit.id, day, today: app.today) { $0.note = text }
         }
         .id(day)
-        .font(.system(size: 14))
+        .font(.interface(size: 14))
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(12).background(Color.fill, in: .rect(cornerRadius: 10))
+      .padding(12).background(Color.fill, in: .rect(cornerRadius: CornerRadius.tile))
     }
   }
   private func row(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
     HStack(alignment: .top) {
-      Text(title).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).frame(width: 60, height: 32, alignment: .leading)
+      Text(title).font(InterfaceType.propertyLabel).foregroundStyle(Color.secondaryInk).frame(width: 60, height: 32, alignment: .leading)
       content()
       Spacer(minLength: 0)
     }
@@ -435,17 +437,17 @@ private struct HabitMonth: View {
     let days = month.following(month.adding(months: 1).map { month.days(until: $0) } ?? 0)
     VStack(spacing: 0) {
       HStack(spacing: 0) {
-        Text(Day.format(month, "MMMM yyyy")).font(.system(size: 16, weight: .bold)).accessibilityAddTraits(.isHeader)
+        Text(Day.format(month, "MMMM yyyy")).font(.interface(size: 16, weight: .bold)).accessibilityAddTraits(.isHeader)
         Spacer()
-        Text(summary(days)).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit().padding(.trailing, 4)
+        Text(summary(days)).font(.interface(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit().padding(.trailing, 4)
         let isLast = month >= app.today.firstOfMonth
         arrow("Previous month", "chevron-left", -1)
-        arrow("Next month", "chevron-right", 1).disabled(isLast).opacity(isLast ? 0.3 : 1)
+        arrow("Next month", "chevron-right", 1).disabled(isLast)
       }
       .frame(height: 32)
       HStack(spacing: 0) {
         ForEach(TaskRepeat.weekdayNames, id: \.self) { name in
-          Text(name.prefix(2)).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.secondaryInk).frame(maxWidth: .infinity)
+          Text(name.prefix(2)).font(.interface(size: 12, weight: .medium)).foregroundStyle(Color.secondaryInk).frame(maxWidth: .infinity)
         }
       }
       .frame(height: 24).accessibilityHidden(true)
@@ -479,7 +481,7 @@ private struct HabitMonth: View {
           .frame(width: 30, height: 30).background(isHovered ? Color.fill : .clear, in: .circle).contentShape(.circle)
       }
     }
-    .buttonStyle(.plain).focusable(false).help(title).accessibilityLabel(title)
+    .buttonStyle(.stashPlain).focusable(false).help(title).accessibilityLabel(title)
   }
 }
 
@@ -504,10 +506,10 @@ struct TodaysHabits: View {
           HStack(spacing: 12) {
             HabitDay(app: app, habit: habit, day: app.today, isSmall: true).frame(width: 22)
             Button { app.openHabit(habit.id) } label: {
-              Text(habit.name).font(.system(size: 15, weight: .medium)).lineLimit(1)
+              Text(habit.name).font(.interface(size: 15, weight: .medium)).lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: app.preferences.isCompact ? 38 : 48, alignment: .leading).contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.stashPlain)
             StreakLabel(stats: HabitStats(habit, app.library.checkIns[habit.id] ?? [:], today: app.today), isPlain: true)
           }
           .padding(.trailing, 8)

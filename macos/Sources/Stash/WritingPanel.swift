@@ -91,42 +91,51 @@ private struct WritingPanel: View {
               HStack { Text(Day.format(day, format)).lineLimit(1); Icon("chevron-down", size: 14) }
             }
             Spacer()
-            Button("Insert") { submit(.date(Day.format(day, format))) }.keyboardShortcut(.defaultAction)
+            Button("Insert") { submit(.date(Day.format(day, format))) }.actionPointer().keyboardShortcut(.defaultAction)
           }
         }.padding(14).frame(width: 316)
       case .note:
         let results = library.linkOptions(for: address, from: noteID).filter { $0.noteID != nil }
-        VStack(spacing: 4) {
-          TextField("Search notes", text: $address).textFieldStyle(.plain).focused($focused)
-            .padding(10).onSubmit { if let item = results.first, let id = item.noteID { submit(.note(id, item.title)) } }
-          Divider()
-          if results.isEmpty { Text("No matching notes").foregroundStyle(Color.secondaryInk).padding(8) }
-          StashScrollView {
+        VStack(spacing: DropdownList.inset) {
+          PickerSearchField(text: $address, placeholder: "Search notes") { key, _ in
+            switch key {
+            case .submit:
+              if let item = results.first, let id = item.noteID { submit(.note(id, item.title)) }
+            case .escape:
+              if address.isEmpty { cancel() } else { address = "" }
+            default: return false
+            }
+            return true
+          }
+          if results.isEmpty { Text("No matching notes").font(InterfaceType.message).foregroundStyle(Color.secondaryInk).padding(8) }
+          StashScrollView(rowInset: DropdownList.inset) {
             LazyVStack(spacing: 0) {
               ForEach(results) { item in
                 Button { if let id = item.noteID { submit(.note(id, item.title)) } } label: {
-                  HStack {
-                    Icon("file-text", size: 16)
+                  MenuRowLabel {
+                    Icon("file-text", size: IconSize.compact)
                     Text(item.title)
-                    Spacer()
-                    Text(item.place).foregroundStyle(Color.secondaryInk)
-                  }.lineLimit(1).padding(.horizontal, 9).frame(height: 32).contentShape(.rect)
-                }.buttonStyle(RowButtonStyle(isSelected: false, radius: 7, isRaised: true))
+                    Spacer(minLength: 0)
+                    Text(item.place).font(InterfaceType.supporting).foregroundStyle(Color.secondaryInk)
+                  }.font(DropdownList.rowFont).lineLimit(1)
+                }.buttonStyle(.menuRow())
               }
             }
-          }.frame(height: CGFloat(min(7, results.count)) * 32)
-        }.padding(6).frame(width: 326).onAppear { focused = true }
+          }.frame(height: CGFloat(min(7, results.count)) * DropdownList.rowHeight)
+        }.padding(.vertical, DropdownList.inset).frame(width: 326)
       case .link:
         HStack {
           Icon("link", size: 16)
-          TextField("Web or email address", text: $address).textFieldStyle(.plain).focused($focused)
+          TextField("Web or email address", text: $address).textFieldStyle(.plain).font(InterfaceType.field).focused($focused)
+            .padding(.horizontal, 8).frame(height: 34).fieldOutline(isFocused: focused)
           Button("Apply") { submit(.link(address.trimmingCharacters(in: .whitespacesAndNewlines))) }
-            .disabled(!EditorState.isLinkAddress(address)).keyboardShortcut(.defaultAction)
+            .actionPointer().disabled(!EditorState.isLinkAddress(address)).keyboardShortcut(.defaultAction)
         }.padding(14).frame(width: 348).onAppear { focused = true }
       }
     }
+    .font(.interface(size: NSFont.systemFontSize))
     .foregroundStyle(Color.ink)
-    .background(Color.raised)
+    .background(Color.raised, in: .rect(cornerRadius: kind == .note ? DropdownList.radius : 0))
     .onExitCommand(perform: cancel)
   }
 }

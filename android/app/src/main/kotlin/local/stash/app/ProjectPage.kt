@@ -18,7 +18,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
@@ -36,7 +35,7 @@ internal fun ProjectPage(app: AppState, state: LibraryState, id: String) {
     val colors = LocalStashColors.current
     val today = currentDay()
     val tasks = remember(state.tasks, id) { state.tasksIn(id) }
-    val groups = remember(tasks) { tasks.groupBy { it.stage } }
+    val groups = remember(tasks) { tasks.groupBy { it.stage.column } }
     val board = app.projects.board
     val counts = LocalAppearance.current.value.counts
     var menu by rememberSaveable { mutableStateOf(false) }
@@ -56,13 +55,13 @@ internal fun ProjectPage(app: AppState, state: LibraryState, id: String) {
     Column(Modifier.fillMaxSize()) {
         Bar(null, onBack = app::goBack) {
             Spacer(Modifier.weight(1f))
-            Row(Modifier.background(colors.fill, RoundedCornerShape(12.dp)).padding(3.dp)) {
+            val tabs = remember { TabTrack() }
+            Row(Modifier.background(colors.fill, RoundedCornerShape(12.dp)).padding(3.dp)
+                .then(tabs.indicator(board, if (colors.isDark) colors.pressed else colors.background, radius = 9.dp))) {
                 for (choice in listOf(false, true)) {
                     val active = choice == board
                     val shape = RoundedCornerShape(9.dp)
-                    val selected = if (active) Modifier.shadow(2.dp, shape).background(if (colors.isDark) colors.pressed else colors.background)
-                        else Modifier
-                    Box(Modifier.then(selected).clip(shape).selectable(active, role = Role.Tab) { app.projects.showBoard(choice) }
+                    Box(tabs.target(choice).clip(shape).selectable(active, role = Role.Tab) { app.projects.showBoard(choice) }
                         .heightIn(min = 36.dp).padding(horizontal = 12.dp), Alignment.Center) {
                         BasicText(if (choice) "Board" else "List", style = StashType.button.copy(
                             color = if (active) colors.ink else colors.secondary, fontSize = 15.sp))
@@ -75,7 +74,7 @@ internal fun ProjectPage(app: AppState, state: LibraryState, id: String) {
             }
         }
         Box(Modifier.fillMaxSize().projectGestures(drag, app)) {
-            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 108.dp)) {
+            LazyColumn(Modifier.fillMaxSize().tabReveal(board), state = list, contentPadding = PaddingValues(bottom = 108.dp)) {
                 item("project") {
                     Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) {
                         ProjectSummaryHeader(app, state, project, tasks, today)
@@ -87,7 +86,7 @@ internal fun ProjectPage(app: AppState, state: LibraryState, id: String) {
                         LazyRow(Modifier.fillMaxWidth(), state = columns, horizontalArrangement = Arrangement.spacedBy(12.dp),
                             contentPadding = PaddingValues(horizontal = 18.dp),
                             flingBehavior = rememberSnapFlingBehavior(columns, SnapPosition.Start)) {
-                            items(TaskStage.entries, key = { it.name }) { stage ->
+                            items(TaskStage.columns, key = { it.name }) { stage ->
                                 val rows = groups[stage].orEmpty()
                                 val shape = RoundedCornerShape(20.dp)
                                 val active = stage == drag.target?.stage
@@ -96,7 +95,7 @@ internal fun ProjectPage(app: AppState, state: LibraryState, id: String) {
                                     .background(colors.fill, shape).border(2.dp, if (active) colors.accent else Color.Transparent, shape)
                                     .padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(Modifier.padding(start = 4.dp, top = 2.dp, bottom = 2.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                                        BasicText(stage.label, style = StashType.button.copy(color = colors.ink))
+                                        TaskStageBadge(stage, Modifier.weight(1f, fill = false))
                                         if (counts) BasicText(rows.size.toString(), style = StashType.medium.copy(color = colors.secondary))
                                     }
                                     if (active && rows.isEmpty()) Spacer(Modifier.fillMaxWidth().height(2.dp).background(colors.accent))
@@ -110,20 +109,20 @@ internal fun ProjectPage(app: AppState, state: LibraryState, id: String) {
                         BasicText("No tasks yet", style = StashType.section.copy(color = colors.ink))
                         BasicText("Add the first one.", style = StashType.body.copy(color = colors.secondary))
                     }
-                } else for (stage in TaskStage.entries) {
+                } else for (stage in TaskStage.columns) {
                     val rows = groups[stage].orEmpty()
                     itemsIndexed(rows, key = { _, task -> "task:${task.id}" }) { index, task ->
-                        Box(Modifier.padding(horizontal = 18.dp)) { row(task, index, index == rows.lastIndex) }
+                        Box(Modifier.padding(horizontal = StashSize.pageInset)) { row(task, index, index == rows.lastIndex) }
                     }
                 }
                 item("notes") {
-                    Column(Modifier.padding(horizontal = 18.dp)) {
+                    Column(Modifier.padding(horizontal = StashSize.pageInset)) {
                         Heading("Notes", "Link a note") { linking = true }
                         if (linked.isEmpty()) BasicText("No linked notes.", style = StashType.body.copy(color = colors.secondary))
                     }
                 }
                 items(linked, key = { "note:${it.id}" }) { note ->
-                    Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(horizontal = StashSize.pageInset), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { NoteRow(app, state, note) }
                         IconButton(R.drawable.ic_x, "Unlink ${note.displayTitle}") {
                             app.projects.link(id, links - note.id)
@@ -145,8 +144,7 @@ private fun LinkProjectNote(app: AppState, state: LibraryState, id: String, link
     val colors = LocalStashColors.current
     var query by rememberSaveable { mutableStateOf("") }
     TaskSheet("Link a note", close) {
-        Field(query, "Search notes", Modifier.fillMaxWidth().background(colors.fill, RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp)) { query = it }
+        Field(query, "Search notes", Modifier.fieldSurface(colors)) { query = it }
         BasicText("Links to this project are saved on this device.", Modifier.padding(vertical = 10.dp),
             StashType.small.copy(color = colors.secondary))
         val choices = remember(state.notes, query, links) {

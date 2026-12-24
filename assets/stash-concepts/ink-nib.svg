@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - Ink nib</title>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <path fill="#f4623a" d="M99 136H256V168H99Z"/>
+  <path fill="#7fbb3c" d="M99 168H256V200H99Z"/>
+  <path fill="#4f86f7" d="M99 200H256V232H99Z"/>
+  <path fill="#000000" d="M50 256Q50 223 28 192Q23 185 28 177Q55 133 78 88Q80 84 81 84V167a13 13 0 1 0 6 0V84Q88 84 90 88Q113 133 140 177Q145 185 140 192Q118 223 118 256Z"/>
+</svg>

@@ -27,15 +27,10 @@ struct VersionId {
 }
 
 #[derive(Deserialize)]
-struct SignIn {
+struct SyncConfig {
     url: String,
-    username: String,
-    password: String,
-}
-#[derive(Deserialize)]
-struct DeviceToken {
-    url: String,
-    token: String,
+    #[serde(rename = "apiKey")]
+    api_key: String,
 }
 #[derive(Deserialize)]
 struct Transferred {
@@ -165,13 +160,9 @@ fn call(service: &Service, name: &str, input: &[u8]) -> Result<Value> {
             Ok(Value::Bool(true))
         }
         "sync_status" => reply(service.access(|s| s.sync_status())?),
-        "sign_in_sync" => {
-            let input: SignIn = read(input)?;
-            reply(service.sign_in_sync(&input.url, &input.username, &input.password)?)
-        }
         "configure_sync" => {
-            let input: DeviceToken = read(input)?;
-            reply(service.configure_sync(&input.url, &input.token)?)
+            let input: SyncConfig = read(input)?;
+            reply(service.configure_sync(&input.url, &input.api_key)?)
         }
         "transfer_changes" | "transfer_changes_automatically" => {
             let automatic = name == "transfer_changes_automatically";
@@ -359,8 +350,8 @@ mod tests {
         assert_eq!(status["configured"], json!(false));
         assert!(call(&service, "transfer_changes", &[]).is_err());
         assert!(call(&service, "apply_changes", br#"{"protocol":3}"#).is_err());
-        let input = br#"{"url":"http://example.com","username":"a","password":"b"}"#;
-        assert!(call(&service, "sign_in_sync", input).unwrap_err().contains("HTTPS"));
+        let input = br#"{"url":"http://example.com","apiKey":"abc"}"#;
+        assert!(call(&service, "configure_sync", input).unwrap_err().contains("HTTPS"));
     }
     #[test]
     fn a_panic_becomes_an_error() {

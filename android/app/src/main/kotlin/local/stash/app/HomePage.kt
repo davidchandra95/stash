@@ -52,6 +52,7 @@ import local.stash.model.NoteScope
 import local.stash.model.NoteFilter
 import local.stash.model.TaskDraft
 import local.stash.model.TaskItem
+import local.stash.model.TaskStage
 
 @Composable
 fun HomePage(app: AppState, state: LibraryState) {
@@ -97,7 +98,7 @@ fun HomePage(app: AppState, state: LibraryState) {
         // Let the keyboard uncover the existing rows. Padding inside the scroll
         // area still lets the last row scroll clear of the keyboard.
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberTabScroll()).imePadding()
-            .padding(start = 18.dp, end = 18.dp, bottom = 24.dp)) {
+            .padding(start = StashSize.pageInset, end = StashSize.pageInset, bottom = 24.dp)) {
             BasicText(
                 "What’s on your mind?", header.padding(top = 4.dp, bottom = 16.dp).semantics { heading() }, StashType.hero.copy(color = colors.ink),
             )
@@ -109,9 +110,9 @@ fun HomePage(app: AppState, state: LibraryState) {
                 Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
             ) {
                 Field(words, "Note, task, or search", Modifier.weight(1f).focusRequester(input)
-                    .onFocusChanged { focused = it.isFocused }, ImeAction.Go, ::proceed) { words = it }
+                    .onFocusChanged { focused = it.isFocused }, ImeAction.Go, ::proceed, style = StashType.searchField) { words = it }
                 Box(
-                    Modifier.size(48.dp).pressScale(submit, .93f).clip(RoundedCornerShape(14.dp)).background(colors.ink)
+                    Modifier.size(StashSize.control).pressScale(submit, .93f).clip(StashShape.control).background(colors.ink)
                         .clickable(interactionSource = submit, role = Role.Button, onClick = ::proceed).semantics { contentDescription = "Continue" },
                     Alignment.Center,
                 ) { Icon(R.drawable.ic_arrow_right, tint = colors.background) }
@@ -130,22 +131,23 @@ private fun Suggestions(app: AppState, state: LibraryState, task: TaskDraft, add
     if (task.suggestFirst) Suggestion("New note “$query”", notebook, R.drawable.ic_file_text, write)
     val found = rememberResults(state, query, 3)
     for (note in found.notes) NoteRow(app, state, note)
-    for (item in found.tasks) Suggestion(item.title, item.schedule.label(LocalDate.now()), R.drawable.ic_circle_check) { app.taskId = item.id }
+    for (item in found.tasks) Suggestion(item.title, item.schedule.label(LocalDate.now()), stage = item.stage, onClick = { app.taskId = item.id })
     for (project in found.projects) ProjectResult(app, project)
     for (habit in found.habits) HabitResult(app, habit)
 }
 
 @Composable
-private fun Suggestion(title: String, detail: String?, icon: Int, onClick: () -> Unit) {
+private fun Suggestion(title: String, detail: String?, icon: Int? = null, onClick: () -> Unit, stage: TaskStage? = null) {
     val colors = LocalStashColors.current
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 60.dp),
-        Arrangement.spacedBy(13.dp), Alignment.CenterVertically,
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = StashSize.resultRow),
+        Arrangement.spacedBy(StashSize.rowGap), Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)).background(colors.pressed), Alignment.Center) { Icon(icon) }
+        if (stage != null) TaskStageMark(stage, 24.dp, Modifier.size(StashSize.resultThumb))
+        else if (icon != null) Box(Modifier.size(StashSize.resultThumb).clip(StashShape.resultIcon).background(colors.pressed), Alignment.Center) { Icon(icon) }
         Column {
-            BasicText(title, style = StashType.button.copy(color = colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (detail != null) BasicText(detail, style = StashType.small.copy(color = colors.secondary))
+            BasicText(title, style = StashType.resultTitle.copy(color = colors.ink), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail != null) BasicText(detail, style = StashType.supporting.copy(color = colors.secondary))
         }
     }
     Line()
@@ -159,7 +161,7 @@ private fun Recent(app: AppState, state: LibraryState, today: LocalDate) {
         Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(7.dp)) {
             for (note in quick) {
                 val tint = state.notebook(note.notebookIds.firstOrNull())?.tint
-                Pill(note.displayTitle, thumb = { Thumb(tint, note.id, 25.dp) }) { app.open(note.id) }
+                Pill(note.displayTitle, thumb = { Thumb(tint, note.id, StashSize.menuThumb) }) { app.open(note.id) }
             }
         }
     }
@@ -185,7 +187,7 @@ private fun Recent(app: AppState, state: LibraryState, today: LocalDate) {
     }
 }
 
-internal fun List<TaskItem>.homeToday(today: LocalDate) = filter { it.due == today }
+internal fun List<TaskItem>.homeToday(today: LocalDate) = filter { !it.isCancelled && it.due == today }
     .sortedWith(compareBy<TaskItem> { it.isDone }.thenBy { it.time == null }.thenBy { it.time }.thenBy { it.sort })
 
 @Composable
@@ -204,7 +206,7 @@ private fun HomeToday(app: AppState, state: LibraryState, today: LocalDate) {
     for (task in tasks) androidx.compose.runtime.key(task.id) {
         TaskRow(app, state, task, today, false) { dateId = task.id }
     }
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { app.startTask(dueToday = true) }.heightIn(min = 48.dp),
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { app.startTask(dueToday = true) }.heightIn(min = StashSize.control),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Icon(R.drawable.ic_plus, 20.dp, colors.secondary)
         BasicText("Add something for today", style = StashType.button.copy(color = colors.secondary))
@@ -216,13 +218,13 @@ internal fun Heading(
     title: String, action: String? = null, warning: Boolean = false, count: Int? = null, onAction: () -> Unit = {},
 ) {
     val colors = LocalStashColors.current
-    Row(Modifier.fillMaxWidth().padding(top = 18.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp).heightIn(min = StashSize.control), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             BasicText(title, Modifier.weight(1f, fill = false).semantics { heading() }, StashType.section.copy(color = colors.ink))
-            if (count != null) BasicText(count.toString(), style = StashType.medium.copy(color = colors.secondary, fontSize = 15.sp))
+            if (count != null) BasicText(count.toString(), style = StashType.sectionCount.copy(color = colors.secondary))
         }
         if (action != null) {
-            Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onAction), Alignment.Center) {
+            Box(Modifier.heightIn(min = StashSize.control).clickable(role = Role.Button, onClick = onAction), Alignment.Center) {
                 BasicText(action, style = StashType.button.copy(color = if (warning) colors.danger else colors.secondary, fontSize = 15.sp))
             }
         }
@@ -234,7 +236,7 @@ private fun Lead(app: AppState, state: LibraryState, note: Note) {
     val notebook = state.notebook(note.notebookIds.firstOrNull())
     val large = LocalDensity.current.fontScale > 1.3f
     NoteTarget(app, note,
-        Modifier.fillMaxWidth().noteCover(note.id).clip(RoundedCornerShape(18.dp)).cover(notebook?.tint, note.id, if (large) .33f else .46f).heightIn(min = 196.dp),
+        Modifier.fillMaxWidth().noteCover(note.id).clip(StashShape.card).cover(notebook?.tint, note.id, if (large) .33f else .46f).heightIn(min = 196.dp),
     ) {
         val ink = notebook?.tint.shades.ink
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = if (large) 78.dp else 60.dp)) {

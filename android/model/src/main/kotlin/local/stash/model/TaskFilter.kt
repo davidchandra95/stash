@@ -38,7 +38,7 @@ data class TaskFilter(
     fun copied(): TaskFilter = copy(id = newId(), name = "$name copy".take(MAX_NAME))
 
     fun matches(task: TaskItem, today: LocalDate): Boolean =
-        (status == Status.ALL || task.isDone == (status == Status.DONE)) &&
+        !task.isCancelled && (status == Status.ALL || task.isDone == (status == Status.DONE)) &&
             (projects.isEmpty() || task.projectId in projects) &&
             (tags.isEmpty() || task.tags.any { it in tags }) &&
             (priorities.isEmpty() || task.priority in priorities) &&

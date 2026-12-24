@@ -1,6 +1,6 @@
 # Native Android app: implementation plan
 
-**Status on 24 December 2026.** Work continues on `feat/native-android` with the decisions approved on 23 December. Phase 1 is complete. Phase 2 selected `EditText`. Phase 3 passed its emulator checks, and the Phase 4 and 5 screens and reminder delivery have been tested there. [Direct task assignment to notebooks](#tasks-in-notebooks---24-december-2026) is available in the Android preview.
+**Status on 24 December 2026.** The native Android preview was merged into `main` at `b2bd874`. The [API key connection](#api-key-sync---24-december-2026) follows the updated shared server and storage code. Phase 1 is complete. Phase 2 selected `EditText`. Phase 3 passed its emulator checks, and the Phase 4 and 5 screens and reminder delivery have been tested there. [Direct task assignment to notebooks](#tasks-in-notebooks---24-december-2026) is available in the Android preview.
 
 Phase 6 includes tables, sections, heading folds, numbering, references, slash commands, formatted paste and PDF reading. The first review against the phone prototype, the [second UI pass](#phone-ui-migration---24-december-2026), [six interaction fixes](#phone-interactions---24-december-2026) and [keyboard and bottom tab checks](#keyboard-and-bottom-tabs---24-december-2026) are complete on the Android 15 emulator. The [TalkBack navigation and Android 14 PDF checks](#talkback-and-android-14-pdfs---24-december-2026) passed on isolated emulators. The editor still needs speed, keyboard and voice checks on a physical phone.
 
@@ -36,7 +36,7 @@ The current Android app stays the daily app until the native one passes the cuto
 ```text
 crates/stash-core     Store, sync, search (shared, owned by the macOS branch for now)
 crates/stash-ffi      The JSON call (shared)
-crates/stash-jni      New: JNI entry points, Android token storage, TLS setup
+crates/stash-jni      New: JNI entry points, Android API key storage, TLS setup
 android/
   document            Pure Kotlin: document tree, schema, steps, undo
   model               Pure Kotlin: tasks, repeats, calendar layout, smart input
@@ -231,10 +231,10 @@ Done:
 - Typing is saved at once, and again when leaving the note or the app. Text typed right before the app was killed was still there. Reading a note never saves it. An empty new note is not kept.
 - A conflict in an open note keeps both versions and then shows the other one.
 - Light and dark, turning the phone, and the smaller release build.
-- Sync: signing in with a password or a device token, Sync now, and automatic sync every 5 minutes while the app is open. It waits until nothing was changed for 30 seconds. The merge rules are those of the macOS app.
-- `android/test-sync.sh` syncs made-up libraries through a local server that it starts and removes (8 tests). They cover typing during a sync, both sides changing a note, an unreachable server, a revoked token, duplication and permanent deletion across devices. They fail when the merge is taken out.
-- In the app, against that local server: sign-in, a wrong password, manual and automatic sync, a synced change and a deletion of the open note, two versions of a note, and an unreachable server.
-- Not tried yet: syncing with the real server, signing in with a token in the app, large system text across the rest of the app, tablets, and the tag filter in the app.
+- Sync now and automatic sync every 5 minutes while the app is open. The API key form below replaces the original password and device token choices. It waits until nothing was changed for 30 seconds. The merge rules are those of the macOS app.
+- `android/test-sync.sh` syncs made-up libraries through a local server that it starts and removes (8 tests in this phase, 11 after the API key update). They cover typing during a sync, both sides changing a note, an unreachable server, a revoked token, duplication and permanent deletion across devices. They fail when the merge is taken out.
+- The first checks on that local server covered the former password login, manual and automatic sync, a synced change and a deletion of the open note, two versions of a note, and an unreachable server.
+- At this stage, real server sync, large system text across the rest of the app, tablets and the tag filter in the app had not been checked.
 - After the move, 6,000 random edits in 40 notes had no difference. The latest local run passed all 25 document tests, including 8 link tests. It matched all 449 original notes (4,024 edits) and 8 more notes with automatic links (260 edits). The automatic link replay skips notes with tags in the text.
 - Links: typing an address, using `[[` to link to a note, editing a link, following a note link and going Back were checked on the emulator. Removing a link was covered by a document test.
 - Pictures (Android 15, debug build, 23 December 2026): the test note `Links` contained a gradient and a red circle from the photo picker. Dragging the bottom-right handle shrank the circle without changing its shape. The top-right X removed only the circle. Undo restored it at the smaller size. Both pictures and their sizes survived leaving and reopening the note and restarting the app.
@@ -253,7 +253,7 @@ Done:
 - **Appearance** (23 December 2026) is under **Home → Settings → Appearance**. Auto follows Android. Light and Dark override it. The five accent colors from the Stash 2.0 phone prototype apply to the app and note links. The **Animations** switch controls motion between pages, in menus, and on switches. Turning off animations on the phone also stops them. All six choices stay on this device.
 - **Checkbox side**, **List spacing** and **Counts** now apply to the task lists in Phase 5. The temporary preview has been removed. They leave note checklists and note rows alone. Writing settings, including note font and text size, are separate.
 - Checked all six controls on Android 15, including a force-stop and restart, Auto when the phone changed theme, both manual overrides, large text up to 200%, a narrow screen and landscape. The same note link appeared teal in dark mode and coral in light mode after changing the accent. Checked menus with motion off in the app and in Android, and opened Sync through Settings. Four tests in `AppearanceTest` cover defaults, mode overrides, the five accents and reading saved or unknown values. Both debug and release builds passed, along with 73 app, document and model tests. Physical phone checks remain open.
-- **Page transitions** (23 December 2026) follow the Stash 2.0 phone prototype. Opening a page slides it in from the right over 220 ms. Back brings the previous page in from the left over 200 ms. A visible note cover and title move between the list and editor over 280 ms. Tabs follow their order. There is one live editor. Typing, changing a filter and reopening the app do not replay a transition. Either the app’s Animations switch or Android’s reduced motion setting can turn these effects off.
+- **Page transitions** (24 December 2026) fade in over 220 ms in both directions. Tab indicators slide and resize over 200 ms, and the selected view fades in with a 4 dp rise over 300 ms. A visible note cover and title still move between the list and editor over 280 ms. There is one live editor. Typing, updating a list and reopening the app do not replay the transition. The app’s Animations switch and Android’s reduced motion setting both turn off motion.
 - **Reopen the last note** on startup before showing Home. The phone remembers the note IDs, the starting tab, list or notebook, whether Search was open, and up to 64 reading positions along the path through note links. It records the scroll position when the app pauses and loads the latest saved note from the library. Back follows the same path. Missing notes, Trash and notes in unsupported linked folders are skipped. Closing the note or leaving an untouched blank draft returns to Home on a fresh launch.
 - Checked on the Android 15 emulator in light and dark, portrait and landscape. With the app in the background, `am kill` ended the process. The next launch showed the same note, with entry 18 still at the top of a 47-entry note. Back returned to the linked source note, Quick Access and search results in separate checks. Also checked a saved new note after a force-stop, a closed note, a blank draft, moving to Trash, and both ways of turning off motion. An abrupt force-stop can skip the last scroll update.
 - Five tests in `NavigationTest` cover the saved path, unavailable notes and notebooks, malformed preferences, page direction and repeated renders. Debug and release builds passed, as did 78 app, document and model tests. Test scrolling and animation smoothness on a physical phone before closing the Phase 4 gate.
@@ -489,6 +489,13 @@ Checked the [phone prototype](stash-2/phone.html) and recorded the same actions 
 - The full Android 15 device run passed the editor, token and certificate checks. In all eight forced stops during saving, the reopened library contained at least the last acknowledged save.
 - Debug, Android test and unsigned release builds passed. Verified the debug APK signature. Lint reported 0 errors, 33 warnings and 1 hint. 200 local Android tests passed. The 10 server checks and optional private-library test were skipped. All 1,409 web tests and the web production build passed. The regular emulator and physical phone were left untouched.
 
+#### API key sync - 24 December 2026
+
+- **Settings → Sync** asks for **Server URL** and a masked **API key**. Generate a key using the [server setup instructions](SYNC.md). **Connect** verifies the server and key before saving them. Use **Sync now** to start the first manual sync.
+- **Edit connection** fills in the saved URL and leaves the key blank. A rejected replacement keeps the previous connection. Android uses the existing encrypted file and Keystore alias so previously issued device tokens can still serve as API keys. A rejected saved key pauses automatic retries for the open session without changing the saved interval. Replacing the key or completing a manual sync clears the pause.
+- On an isolated Android 15 emulator, used a test build that trusted only the temporary server’s certificate. Checked invalid input, connecting without transferring notes, manual sync, restarting and syncing again, blank key on edit, revocation, the paused status and recovery with another key. The regular debug APK passed the encrypted storage and certificate checks. Checked the form in light and dark at 360 × 780, 390 × 844, 844 × 390 and 800 × 1280, including the landscape keyboard.
+- All 11 `android/test-sync.sh` tests passed with temporary libraries and a local server, including invalid keys, a rejected replacement and automatic sync resuming after reconnecting. 200 local Android tests passed. The optional private-library test was skipped. Debug and unsigned release builds passed. Lint reported 0 errors, 33 warnings and 1 hint. The web production build and 1,442 web tests passed. No personal server, library or phone was used.
+
 **Gate:** no ordinary note opens read-only, and every **keep** feature works.
 
 ### Phase 7: Cutover
@@ -534,7 +541,7 @@ Approved 23 December 2026:
 ## Next checks
 
 1. When the phone is available, repeat keyboard open and close with the phone’s keyboard, including a rapid reopen on Home, the bottom tabs, Quick Add, the last line of a long note and a table cell. Check the cursor and drag handle during motion, finish dictation tests and measure both apps. Keep Phase 6 open until the phone checks pass.
-2. Leave sync, conflict handling and cutover for a later pass.
+2. Check sync between real devices, conflict handling and cutover separately. The API key tests used an isolated server.
 
 ## Sources
 

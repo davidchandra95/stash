@@ -173,21 +173,12 @@ impl Service {
     // save-before-quit, never stall behind a slow sync request.
 
     pub fn configure_sync(&self, url: &str, token: &str) -> Result<sync::Status> {
+        let _running = self.start_sync()?;
         let url = sync::validate_sync_config(url, token)?;
         let http = sync::http_client()?;
         let info = sync::fetch_server_info(&http, &url, token.trim())?;
         let device = self.access(|s| s.check_sync_pairing(&info.library_id))?;
         self.credentials.save(&device, token.trim())?;
-        self.access(|s| s.save_sync_endpoint(&url, &info.library_id))
-    }
-    pub fn sign_in_sync(&self, url: &str, username: &str, password: &str) -> Result<sync::Status> {
-        let url = sync::validate_sync_url(url)?;
-        let http = sync::http_client()?;
-        let device = self.access(|s| s.sync_device())?;
-        let token = sync::sign_in(&http, &url, username, password, &device)?;
-        let info = sync::fetch_server_info(&http, &url, &token)?;
-        self.access(|s| s.check_sync_pairing(&info.library_id))?;
-        self.credentials.save(&device, &token)?;
         self.access(|s| s.save_sync_endpoint(&url, &info.library_id))
     }
     pub fn sync_library(&self, progress: impl Fn(&str)) -> Result<sync::Outcome> {

@@ -84,7 +84,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 
 @Composable
-fun Icon(@DrawableRes icon: Int, size: Dp = 22.dp, tint: Color = LocalStashColors.current.ink, modifier: Modifier = Modifier) =
+fun Icon(@DrawableRes icon: Int, size: Dp = StashSize.toolbarIcon, tint: Color = LocalStashColors.current.ink, modifier: Modifier = Modifier) =
     Image(painterResource(icon), contentDescription = null, modifier.size(size), colorFilter = ColorFilter.tint(tint))
 
 @Composable
@@ -92,7 +92,7 @@ fun IconButton(@DrawableRes icon: Int, label: String, modifier: Modifier = Modif
     val touches = remember { MutableInteractionSource() }
     val pressed by touches.collectIsPressedAsState()
     Box(
-        modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(if (pressed) LocalStashColors.current.pressed else Color.Transparent)
+        modifier.size(StashSize.control).clip(StashShape.control).background(if (pressed) LocalStashColors.current.pressed else Color.Transparent)
             .clickable(touches, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         Alignment.Center,
     ) { Icon(icon) }
@@ -130,7 +130,7 @@ internal fun Modifier.pressScale(source: MutableInteractionSource, down: Float):
 fun Bar(title: String?, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, content: @Composable RowScope.() -> Unit) {
     val colors = LocalStashColors.current
     Row(
-        modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = if (onBack == null) 18.dp else 6.dp, end = 8.dp),
+        modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = if (onBack == null) StashSize.pageInset else 6.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) IconButton(R.drawable.ic_arrow_left, "Back", onClick = onBack)
@@ -148,22 +148,28 @@ fun Bar(title: String?, modifier: Modifier = Modifier, onBack: (() -> Unit)? = n
 @Composable
 fun Pill(
     label: String, isOn: Boolean = false, modifier: Modifier = Modifier, @DrawableRes icon: Int? = null, thumb: (@Composable () -> Unit)? = null,
-    onHold: (() -> Unit)? = null, chevron: Boolean = false, count: Int? = null, onClick: () -> Unit,
+    onHold: (() -> Unit)? = null, chevron: Boolean = false, count: Int? = null, tab: Modifier? = null, onClick: () -> Unit,
 ) {
     val colors = LocalStashColors.current
     val touches = remember { MutableInteractionSource() }
     val pressed by touches.collectIsPressedAsState()
+    val fill = when {
+        pressed && !isOn -> colors.pressed
+        tab != null -> Color.Transparent
+        isOn -> colors.ink
+        else -> colors.fill
+    }
     // Draws smaller than what can be touched.
-    Box(modifier.heightIn(min = 48.dp).combinedClickable(touches, null, role = Role.Button,
+    Box(modifier.heightIn(min = StashSize.control).combinedClickable(touches, null, role = Role.Button,
         onLongClick = onHold, onClick = onClick), Alignment.Center) {
         Row(
-            Modifier.heightIn(min = 38.dp).clip(RoundedCornerShape(19.dp)).background(if (isOn) colors.ink else if (pressed) colors.pressed else colors.fill)
+            Modifier.heightIn(min = 38.dp).then(tab ?: Modifier).clip(RoundedCornerShape(19.dp)).background(fill)
                 .semantics { selected = isOn }.padding(start = if (thumb == null) 14.dp else 7.dp, end = 14.dp),
-            Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
+            Arrangement.spacedBy(StashSize.pillGap), Alignment.CenterVertically,
         ) {
-            val ink = if (isOn) colors.background else colors.ink
+            val ink = if (isOn && (tab == null || thumb != null)) colors.background else colors.ink
             thumb?.invoke()
-            if (icon != null) Icon(icon, 17.dp, ink)
+            if (icon != null) Icon(icon, StashSize.pillIcon, ink)
             BasicText(
                 label, (if (chevron) Modifier.weight(1f, fill = false) else Modifier).widthIn(max = 200.dp),
                 StashType.pill.copy(color = ink), maxLines = 1,
@@ -172,7 +178,7 @@ fun Pill(
             if (count != null) BasicText(count.toString(), style = StashType.medium.copy(
                 color = if (isOn) ink.copy(alpha = .75f) else colors.secondary, fontSize = 15.sp,
             ))
-            if (chevron) Icon(R.drawable.ic_chevron_down, 16.dp, ink)
+            if (chevron) Icon(R.drawable.ic_chevron_down, StashSize.disclosure, ink)
         }
     }
 }
@@ -197,28 +203,32 @@ fun AddButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit)
     ) { Icon(R.drawable.ic_plus, 26.dp, colors.background) }
 }
 
+internal fun Modifier.fieldSurface(colors: StashColors) =
+    fillMaxWidth().clip(StashShape.control).background(colors.fill).padding(horizontal = StashSize.fieldInset)
+
 /** One line of text to fill in. */
 @Composable
 fun Field(
     value: String, hint: String, modifier: Modifier = Modifier, action: ImeAction = ImeAction.Done, onDone: () -> Unit = {},
-    type: KeyboardType = KeyboardType.Text, autofill: ContentType? = null, enabled: Boolean = true, onChange: (String) -> Unit,
+    type: KeyboardType = KeyboardType.Text, autofill: ContentType? = null, enabled: Boolean = true,
+    style: TextStyle = StashType.body, onChange: (String) -> Unit,
 ) {
     // Anything but ordinary words is left as it is typed.
     val isText = type == KeyboardType.Text
     val colors = LocalStashColors.current
     BasicTextField(
-        value, onChange, modifier.heightIn(min = 48.dp).semantics {
+        value, onChange, modifier.heightIn(min = StashSize.control).semantics {
             contentDescription = hint
             if (autofill != null) contentType = autofill
         },
         enabled, singleLine = true, visualTransformation = if (type == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
-        textStyle = StashType.body.copy(color = colors.ink), cursorBrush = SolidColor(colors.accent),
+        textStyle = style.copy(color = colors.ink), cursorBrush = SolidColor(colors.accent),
         keyboardOptions = KeyboardOptions(
             if (isText) KeyboardCapitalization.Sentences else KeyboardCapitalization.None, autoCorrectEnabled = isText, keyboardType = type, imeAction = action,
         ), keyboardActions = KeyboardActions { if (action == ImeAction.Next) defaultKeyboardAction(action) else onDone() },
         decorationBox = { field ->
             Box(contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) BasicText(hint, style = StashType.body.copy(color = colors.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (value.isEmpty()) BasicText(hint, style = style.copy(color = colors.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 field()
             }
         },
@@ -244,7 +254,7 @@ fun Menu(onDismiss: () -> Unit, keepKeyboard: Boolean = false, width: Dp = 260.d
     val position = pressed ?: remember(margin, keepKeyboard) { NextTo(margin, keepKeyboard) }
     val maxHeight = with(LocalDensity.current) { pressed?.maxHeight?.toDp()?.coerceAtMost(480.dp) ?: 480.dp }
     Popup(position, onDismiss, properties) {
-        val shape = RoundedCornerShape(18.dp)
+        val shape = StashShape.menu
         val animate = motionEnabled()
         val menuWidth = if (LocalDensity.current.fontScale > 1.05f) 290.dp else width
         val progress = remember { Animatable(if (animate) 0f else 1f) }
@@ -257,7 +267,7 @@ fun Menu(onDismiss: () -> Unit, keepKeyboard: Boolean = false, width: Dp = 260.d
                 scaleY = scaleX
                 alpha = 0.3f + 0.7f * progress.value
             }.shadow(12.dp, shape).background(colors.raised).border(1.dp, colors.line, shape).widthIn(190.dp, menuWidth)
-                .heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(6.dp),
+                .heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(StashSize.menuInset),
         ) { content() }
     }
 }
@@ -288,18 +298,32 @@ internal fun RowScope.MenuTile(
 ) {
     val colors = LocalStashColors.current
     Column(
-        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(colors.fill)
+        Modifier.weight(1f).clip(StashShape.menuRow).background(colors.fill)
             .clickable(role = Role.Button, onClick = action).semantics { contentDescription = description }
             .padding(horizontal = 2.dp, vertical = 10.dp),
         Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally,
     ) {
-        Icon(icon, 22.dp, tint)
+        Icon(icon, StashSize.toolbarIcon, tint)
         BasicText(label, Modifier.clearAndSetSemantics {}, StashType.label.copy(color = colors.ink, textAlign = TextAlign.Center))
     }
 }
 
 @Composable
 internal fun MenuSeparator() = Line(Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+
+/** Shared by popups, sheet choices and the editor's inline suggestions. */
+@Composable
+internal fun MenuRow(
+    onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, indent: Int = 0,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier.fillMaxWidth().clip(StashShape.menuRow).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = StashSize.control)
+            .padding(start = StashSize.menuPadding + StashSize.menuIndent * indent, end = StashSize.menuPadding, top = 4.dp, bottom = 4.dp),
+        Arrangement.spacedBy(StashSize.rowGap), Alignment.CenterVertically, content,
+    )
+}
 
 @Composable
 fun MenuItem(
@@ -308,22 +332,17 @@ fun MenuItem(
 ) {
     val colors = LocalStashColors.current
     val ink = if (!enabled) colors.secondary.copy(alpha = .5f) else if (isDanger) colors.danger else colors.ink
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .heightIn(min = 48.dp).semantics { if (isChosen) selected = true }
-            .padding(start = (12 + indent * 16).dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
-        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-    ) {
+    MenuRow(onClick, Modifier.semantics { if (isChosen) selected = true }, enabled, indent) {
         thumb?.invoke()
-        if (icon != null) Icon(icon, 20.dp, ink)
-        BasicText(label, Modifier.weight(1f), StashType.medium.copy(color = ink))
-        if (detail != null) BasicText(detail, Modifier.widthIn(max = 120.dp), StashType.small.copy(color = colors.secondary), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (isChosen) Icon(R.drawable.ic_check, 20.dp, colors.accent)
+        if (icon != null) Icon(icon, StashSize.menuIcon, ink)
+        BasicText(label, Modifier.weight(1f), StashType.menuLabel(isChosen).copy(color = ink))
+        if (detail != null) BasicText(detail, Modifier.widthIn(max = 120.dp), StashType.supporting.copy(color = colors.secondary), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (isChosen) Icon(R.drawable.ic_check, StashSize.menuIcon, colors.accent)
     }
 }
 @Composable
 fun MenuHeading(label: String) = BasicText(
-    label, Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() }, StashType.label.copy(color = LocalStashColors.current.secondary),
+    label, Modifier.padding(horizontal = StashSize.menuPadding, vertical = 8.dp).semantics { heading() }, StashType.label.copy(color = LocalStashColors.current.secondary),
 )
 @Composable
 fun Line(modifier: Modifier = Modifier) = Spacer(modifier.fillMaxWidth().height(1.dp).background(LocalStashColors.current.line))

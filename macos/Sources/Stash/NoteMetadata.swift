@@ -29,14 +29,14 @@ struct NoteMetadata: View {
                   Text("#" + tag).fontWeight(.medium).foregroundStyle(Color(nsColor: Theme.tag(tag)))
                     .padding(.horizontal, 8).frame(height: 23)
                     .background(Color(nsColor: Theme.tagFill(tag)), in: .capsule)
-                }.buttonStyle(.plain).focusable(false).help("Show notes tagged #" + tag)
+                }.buttonStyle(.stashPlain).focusable(false).help("Show notes tagged #" + tag)
               }
             }
           }.scrollIndicators(.hidden)
         }
         Spacer(minLength: 0)
       }
-      .lineLimit(1).font(.system(size: 13)).frame(height: 26)
+      .lineLimit(1).font(.interface(size: 13)).frame(height: 26)
     }
   }
   private func count(_ words: Int) -> some View {

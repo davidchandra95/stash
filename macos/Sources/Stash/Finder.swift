@@ -42,6 +42,8 @@ struct FindBar: View {
   let note: OpenNote
   @Bindable var finder: Finder
   @State private var cursor: Int?
+  @State private var queryFocus: FieldFocus = .none
+  @State private var replaceFocus: FieldFocus = .none
 
   var body: some View {
     VStack(alignment: .trailing, spacing: 0) {
@@ -49,16 +51,18 @@ struct FindBar: View {
         IconButton(title: finder.replaces ? "Hide replace" : "Replace (⌥⌘F)", symbol: finder.replaces ? "chevron-down" : "chevron-right") {
           finder.replaces.toggle()
         }
-        field($finder.query, "Find in note", takesFocus: true, cursor: $cursor) { finder.move(NSEvent.modifierFlags.contains(.shift) ? -1 : 1) }
-        Text(finder.status).font(.system(size: 13)).monospacedDigit().foregroundStyle(Color.secondaryInk).frame(width: 74, alignment: .trailing)
+        field($finder.query, "Find in note", focus: $queryFocus, takesFocus: true, cursor: $cursor) { finder.move(NSEvent.modifierFlags.contains(.shift) ? -1 : 1) }
+        Text(finder.status).font(InterfaceType.supporting).monospacedDigit().foregroundStyle(Color.secondaryInk).frame(width: 74, alignment: .trailing)
           .padding(.trailing, 4)
-        IconButton(title: "Previous match (⇧⌘G)", symbol: "chevron-up") { finder.move(-1) }.disabled(finder.count == 0)
-        IconButton(title: "Next match (⌘G)", symbol: "chevron-down") { finder.move(1) }.disabled(finder.count == 0)
-        IconButton(title: "Close find (Esc)", symbol: "x") { note.endFind() }
+        HStack(spacing: Spacing.findActions) {
+          IconButton(title: "Previous match (⇧⌘G)", symbol: "chevron-up") { finder.move(-1) }.disabled(finder.count == 0)
+          IconButton(title: "Next match (⌘G)", symbol: "chevron-down") { finder.move(1) }.disabled(finder.count == 0)
+          IconButton(title: "Close find (Esc)", symbol: "x") { note.endFind() }
+        }
       }
       if finder.replaces {
         HStack(spacing: 6) {
-          field($finder.replacement, "Replace with") { finder.replace() }.padding(.leading, 38)
+          field($finder.replacement, "Replace with", focus: $replaceFocus) { finder.replace() }.padding(.leading, 38)
           Button("Replace") { finder.replace() }.buttonStyle(PillStyle(isRaised: true))
           Button("All") { app.say(finder.replaceAll()) }.buttonStyle(PillStyle(isRaised: true)).accessibilityLabel("Replace all")
         }
@@ -74,9 +78,9 @@ struct FindBar: View {
     .accessibilityLabel("Find in note")
   }
   private func field(
-    _ text: Binding<String>, _ placeholder: String, takesFocus: Bool = false, cursor: Binding<Int?> = .constant(nil), submit: @escaping () -> Void
+    _ text: Binding<String>, _ placeholder: String, focus: Binding<FieldFocus>, takesFocus: Bool = false, cursor: Binding<Int?> = .constant(nil), submit: @escaping () -> Void
   ) -> some View {
-    InputField(text: text, placeholder: placeholder, takesFocus: takesFocus, cursor: cursor, onKey: { key, _ in
+    InputField(text: text, placeholder: placeholder, takesFocus: takesFocus, cursor: cursor, onFocus: { focus.wrappedValue = $0 }, onKey: { key, _ in
       switch key {
       case .submit, .down: submit()
       case .up: finder.move(-1)
@@ -85,6 +89,7 @@ struct FindBar: View {
       }
       return true
     })
-    .frame(maxWidth: .infinity)
+    .frame(maxWidth: .infinity).padding(.horizontal, 6).frame(height: 32)
+    .overlay(FieldOutline(focus: focus.wrappedValue))
   }
 }

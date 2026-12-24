@@ -70,9 +70,9 @@ internal data class Page(
     }
 }
 
-internal enum class Motion(val millis: Int, val startX: Int, val startAlpha: Float) {
-    Forward(220, 28, 0.3f), Back(200, -18, 0.4f), Cover(280, 0, 0.3f),
-    NextTab(200, 28, 0.3f), PreviousTab(200, -18, 0.4f),
+internal enum class Motion(val millis: Int, val rise: Int = 0, val startAlpha: Float = 0f) {
+    Forward(220), Back(220), Cover(280, startAlpha = 0.3f),
+    NextTab(TAB_ENTER_MS, rise = TAB_RISE_DP), PreviousTab(TAB_ENTER_MS, rise = TAB_RISE_DP),
 }
 
 private val ease = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
@@ -149,7 +149,7 @@ internal fun PageMotion(app: AppState, state: LibraryState, content: @Composable
     }
     SideEffect { previous.page = page; previous.anchors = anchors }
     LaunchedEffect(progress) {
-        if (motion != null) progress.animateTo(1f, tween(motion.millis, easing = ease))
+        if (motion != null) progress.animateTo(1f, tween(motion.millis, easing = if (motion == Motion.Cover) ease else pageEaseOut))
     }
 
     Box(Modifier.fillMaxSize().clipToBounds().onGloballyPositioned { anchors.origin = it.positionInRoot() }) {
@@ -157,12 +157,12 @@ internal fun PageMotion(app: AppState, state: LibraryState, content: @Composable
             Box(Modifier.fillMaxSize().graphicsLayer {
                 if (motion != null) {
                     val remaining = 1f - progress.value
-                    translationX = motion.startX.dp.toPx() * remaining
+                    translationY = motion.rise.dp.toPx() * remaining
                     // Leave the incoming page just visible while the title moves across it.
                     val fade = if (source == null) remaining else (remaining / 0.55f).coerceAtMost(1f)
                     alpha = 1f - (1f - motion.startAlpha) * fade
                 } else {
-                    translationX = 0f
+                    translationY = 0f
                     alpha = 1f
                 }
             }) { content() }

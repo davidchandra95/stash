@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - List pages</title>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <circle fill="#f4623a" cx="70" cy="108" r="14"/>
+  <circle fill="#7fbb3c" cx="70" cy="144" r="14"/>
+  <circle fill="#4f86f7" cx="70" cy="180" r="14"/>
+  <path fill="#000000" d="M108 95H183A56 56 0 0 1 239 151V256H216V168A47 47 0 0 0 169 121H108a13 13 0 0 1 0-26Z
+    M108 131H169A37 37 0 0 1 206 168V256H183V193A36 36 0 0 0 147 157H108a13 13 0 0 1 0-26Z
+    M95 180A13 13 0 0 1 108 167H147A26 26 0 0 1 173 193V256H95Z"/>
+</svg>

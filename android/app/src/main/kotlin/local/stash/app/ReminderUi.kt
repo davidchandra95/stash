@@ -62,7 +62,7 @@ internal fun NotificationsPage(app: AppState) = SettingsLayout(app, "Notificatio
     Box {
         Setting("Timed tasks", null, Modifier.clickable(role = Role.Button) { choose = true }) {
             BasicText(listOfNotNull(center.timed).reminderLabel, style = StashType.button.copy(color = LocalStashColors.current.secondary))
-            Icon(R.drawable.ic_chevron_right, 18.dp, LocalStashColors.current.secondary)
+            Icon(R.drawable.ic_chevron_right, StashSize.disclosure, LocalStashColors.current.secondary)
         }
         if (choose) Menu({ choose = false }) {
             for ((minutes, label) in reminderChoices) MenuItem(label, isChosen = minutes.singleOrNull() == center.timed) {
@@ -104,7 +104,7 @@ internal fun RecentReminders(app: AppState, close: () -> Unit) {
         ReminderPermission(app)
         val now = Instant.now()
         val zone = ZoneId.systemDefault()
-        if (center.plan.recent.isEmpty()) BasicText("No reminders.", Modifier.padding(12.dp), StashType.button.copy(color = colors.secondary))
+        if (center.plan.recent.isEmpty()) BasicText("No reminders.", Modifier.padding(StashSize.menuPadding), StashType.message.copy(color = colors.secondary))
         for (alert in center.plan.recent) {
             Line()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -112,7 +112,7 @@ internal fun RecentReminders(app: AppState, close: () -> Unit) {
                     close()
                     app.openReminder(alert.target, alert.habit)
                 }.padding(vertical = 12.dp)) {
-                    BasicText(alert.title, style = StashType.button.copy(color = colors.ink))
+                    BasicText(alert.title, style = StashType.resultTitle.copy(color = colors.ink))
                     BasicText(Reminders.time(alert.at, now, zone), style = StashType.small.copy(
                         color = if (alert.at <= now) colors.danger else colors.secondary))
                 }

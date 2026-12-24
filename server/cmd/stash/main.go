@@ -4,13 +4,11 @@ import (
 	"context"
 	"fmt"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"stash/server/internal/syncserver"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -35,39 +33,35 @@ func run() error {
 	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "create-device":
-			if len(os.Args) != 3 {
-				return fmt.Errorf("usage: stash create-device NAME")
+		case "create-api-key", "create-device":
+			if len(os.Args) > 3 {
+				return fmt.Errorf("usage: stash create-api-key [NAME]")
 			}
-			id, token, e := s.CreateDevice(ctx, os.Args[2])
+			name := "Stash"
+			if len(os.Args) == 3 {
+				name = os.Args[2]
+			}
+			id, key, e := s.CreateDevice(ctx, name)
 			if e != nil {
 				return e
 			}
-			fmt.Printf("%s\n%s\n", id, token)
+			if os.Args[1] == "create-device" {
+				fmt.Println(id) // Preserve the original two-line format for scripts.
+			} else {
+				fmt.Fprintln(os.Stderr, "Key ID (for revocation):", id)
+			}
+			fmt.Println(key)
 			return nil
-		case "set-password":
+		case "revoke-api-key", "revoke-device":
 			if len(os.Args) != 3 {
-				return fmt.Errorf("usage: stash set-password USERNAME (password on stdin)")
-			}
-			input, e := io.ReadAll(io.LimitReader(os.Stdin, 4096))
-			if e != nil {
-				return e
-			}
-			if e = s.SetPassword(ctx, os.Args[2], strings.TrimRight(string(input), "\r\n")); e != nil {
-				return e
-			}
-			fmt.Println("Password saved.")
-			return nil
-		case "revoke-device":
-			if len(os.Args) != 3 {
-				return fmt.Errorf("usage: stash revoke-device ID")
+				return fmt.Errorf("usage: stash revoke-api-key ID")
 			}
 			tag, e := db.Exec(ctx, "UPDATE devices SET revoked=true WHERE id=$1", os.Args[2])
 			if e != nil {
 				return e
 			}
 			if tag.RowsAffected() != 1 {
-				return fmt.Errorf("unknown device")
+				return fmt.Errorf("unknown API key ID")
 			}
 			return nil
 		default:

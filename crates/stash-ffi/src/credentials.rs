@@ -1,10 +1,10 @@
-//! One device token per open native library. The session ends with stash_close.
-//! Only the backing store can persist a token. Never cache a login password.
+//! One sync API key per open native library. The session ends with stash_close.
+//! Only the backing store can persist the key.
 use stash_core::credentials::CredentialStore;
 use std::sync::{Arc, Mutex};
 use zeroize::Zeroizing;
 
-pub const UNAVAILABLE: &str = "Stash couldn’t access the sync token in Keychain. Click Sync now to allow access, or sign in again.";
+pub const UNAVAILABLE: &str = "Stash couldn’t access the sync API key in Keychain. Click Sync now to allow access or update the key in Sync settings.";
 
 pub struct Session {
     store: Arc<dyn CredentialStore>,

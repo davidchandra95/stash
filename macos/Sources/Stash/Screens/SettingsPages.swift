@@ -63,18 +63,19 @@ struct SettingsList {
 
   private var appearance: [Setting] {
     [
-      tabs("Light or dark", \.mode, [.system: "Auto", .light: "Light", .dark: "Dark"]),
-      Setting("Accent color", "Links, the current time and text selection") { AccentPicker(accent: bind(\.accent)) },
+      tabs("Theme", \.mode, [.system: "Auto", .light: "Light", .dark: "Dark", .paper: "Paper"],
+        "Auto follows light or dark mode. Paper has its own font and accent."),
+      Setting("Accent color", "Links, the current time and text selection") { AccentPicker(accent: bind(\.activeAccent)) },
       tabs("List spacing", \.isCompact, [true: "Compact", false: "Roomy"], "Rows of tasks and notes"),
       tabs("Open Stash on", \.startsWithLastNote, [false: "Home", true: "Last note"]),
       toggle("Show counts", \.showsCounts, "Beside headings and task lists"),
-      toggle("Motion", \.hasMotion, "Panels and messages fade in. Follows Reduce Motion on your Mac."),
+      toggle("Motion", \.hasMotion, "Animate tabs, pages and popovers. Follows Reduce Motion on your Mac."),
       toggle("Menu bar icon", \.showsMenuBarIcon, "Today’s tasks, habits and quick notes from the menu bar. Stash stays there when you close its window."),
     ]
   }
   private var writing: [Setting] {
     [
-      tabs("Note font", \.noteFont, [.sans: "Sans", .serif: "Serif", .mono: "Mono"]),
+      tabs("Note font", \.activeNoteFont, [.sans: "Sans", .serif: "Serif", .mono: "Mono"]),
       tabs("Text size", \.textSize, [.small: "Small", .medium: "Medium", .large: "Large"]),
       tabs("Writing width", \.writingWidth, [.narrow: "Narrow", .normal: "Normal", .wide: "Wide"]),
       tabs("Line spacing", \.lineSpacing, [.tight: "Tight", .normal: "Normal", .airy: "Airy"]),
@@ -117,7 +118,7 @@ struct SettingsList {
     return [
       Setting("Reminders on this Mac", center.problem ?? status.details) {
         HStack(spacing: 12) {
-          if center.status != .notAsked { Text(status.text).font(.system(size: 14)).foregroundStyle(Color.secondaryInk).fixedSize() }
+          if center.status != .notAsked { Text(status.text).font(.interface(size: 14)).foregroundStyle(Color.secondaryInk).fixedSize() }
           PermissionButton(center: center)
         }
       },
@@ -150,7 +151,7 @@ struct SettingsList {
     ]
     return commands + fixed.map { title, keys in
       Setting(title) {
-        Text(keys).font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk)
+        Text(keys).font(.interface(size: 13, weight: .medium)).foregroundStyle(Color.secondaryInk)
           .padding(.horizontal, 8).frame(height: 24).background(Color.raisedFill, in: .rect(cornerRadius: 6))
       }
     }
@@ -166,10 +167,10 @@ private struct AccentPicker: View {
         Button { self.accent = accent } label: {
           Circle().fill(Color(nsColor: accent.color)).frame(width: 26, height: 26)
             .padding(2.5)
-            .overlay(Circle().strokeBorder(isOn ? Color.ink : .clear, lineWidth: 2).padding(-1.5))
+            .overlay(Circle().strokeBorder(isOn ? Color.selectionOutline : .clear, lineWidth: 1).padding(-0.5))
             .padding(.horizontal, 3).contentShape(.rect)
         }
-        .buttonStyle(.plain).focusable(false)
+        .buttonStyle(.stashPlain).focusable(false)
         .help(accent.rawValue.capitalized)
         .accessibilityLabel(accent.rawValue.capitalized)
         .accessibilityAddTraits(isOn ? .isSelected : [])

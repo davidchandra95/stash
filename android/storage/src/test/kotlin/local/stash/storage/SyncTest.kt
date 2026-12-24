@@ -74,8 +74,8 @@ class SyncTest {
                 Device(Storage.open(temporary.newFolder(), tokens, scope), tokens).also {
                     devices += it
                     if (isConnected) {
-                        val (user, password) = place.resolve("login").readLines()
-                        it.storage.signIn(server, user, password)
+                        val key = if (devices.size == 1) "a.key" else "b.key"
+                        it.storage.connect(server, place.resolve(key).readText())
                     }
                 }
             }
@@ -336,18 +336,55 @@ class SyncTest {
         assertFalse(a.state.notes.any { it.title == "$title (conflict copy)" })
     }
 
-    @Test fun saysWhatIsWrong() = test { device ->
+    @Test fun validatesTheKeyBeforeReplacingAConnection() = test { device ->
         val a = device(false)
+        val wrong = "0".repeat(64)
+        suspend fun refusal(url: String, key: String): StorageError {
+            try { a.storage.connect(url, key) } catch (error: StorageError) { return error }
+            error("Unexpectedly accepted an invalid connection")
+        }
+        assertTrue(refusal("http://localhost", wrong).message.contains("HTTPS"))
+        assertTrue(refusal(server, "short").message.contains("64-character API key"))
+        assertTrue(refusal(server, "g".repeat(64)).message.contains("64-character API key"))
+        assertEquals("signedOut", refusal(server, wrong).code)
         assertFalse(a.storage.sync.value.isConnected)
-        suspend fun refusal(server: String, password: String) =
-            try { a.storage.signIn(server, "tester", password).let { null } } catch (error: StorageError) { error.message }
-        assertEquals("Wrong username or password.", refusal(server, "not the password"))
-        assertTrue(refusal("http://localhost", "x")!!.contains("HTTPS"))
-        assertFalse(a.storage.sync.value.isConnected)
-        val b = device(true)
-        b.tokens.token = "0".repeat(64)
-        b.storage.syncNow()
-        assertTrue(b.storage.sync.value.toString(), b.storage.sync.value.problem!!.contains("signed out"))
+        assertNull(a.tokens.token)
+
+        val key = place.resolve("a.key").readText()
+        a.storage.connect("  $server/ ", " $key ")
+        assertEquals(server, a.storage.sync.value.server)
+        assertNull(a.storage.sync.value.lastSync)
+        assertTrue(a.tokens.token == key.trim())
+        assertEquals("signedOut", refusal(server, wrong).code)
+        assertTrue(a.tokens.token == key.trim())
+        a.sync()
+    }
+
+    @Test fun rejectedSavedKeyPausesAutomaticSyncUntilReconnected() = test { device ->
+        val a = device(true)
+        a.tokens.token = "0".repeat(64)
+        a.storage.setAutomaticSync(5)
+        a.storage.syncNow()
+        a.storage.refreshSync()
+        assertTrue(a.storage.sync.value.needsApiKey)
+        assertTrue(a.storage.sync.value.problem.orEmpty().contains("API key"))
+        assertEquals(5, a.storage.sync.value.minutes)
+        // A working key alone must not trigger a retry while the session is paused.
+        a.tokens.token = place.resolve("a.key").readText().trim()
+        a.storage.startAutomaticSync(minute = 20.milliseconds, pause = 50.milliseconds)
+        delay(500)
+        assertNull(a.storage.sync.value.lastSync)
+        assertTrue(a.storage.sync.value.needsApiKey)
+
+        val replacement = place.resolve("form.key").readText()
+        a.storage.connect(server, replacement)
+        assertTrue(a.tokens.token == replacement.trim())
+        assertFalse(a.storage.sync.value.needsApiKey)
+        assertNull(a.storage.sync.value.problem)
+        assertEquals(5, a.storage.sync.value.minutes)
+        repeat(100) { if (a.storage.sync.value.lastSync == null) delay(50) }
+        assertNotNull(a.storage.sync.value.lastSync)
+        a.storage.setAutomaticSync(0)
     }
 
     @Test fun syncsByItselfOncePaused() = test { device ->

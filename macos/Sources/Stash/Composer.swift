@@ -258,7 +258,7 @@ struct ComposerField: View {
   var takesFocus = false
   let submit: () -> Void
   let escape: () -> Void
-  var onFocus: (Bool) -> Void = { _ in }
+  var onFocus: (FieldFocus) -> Void = { _ in }
 
   var body: some View {
     @Bindable var composer = composer
@@ -283,15 +283,13 @@ struct ComposerSuggestions: View {
     VStack(spacing: 0) {
       ForEach(Array(composer.suggestions.enumerated()), id: \.element.id) { index, item in
         Button(action: item.choose) {
-          HStack(spacing: 10) {
-            Icon(item.symbol, size: 15).foregroundStyle(item.color).frame(width: 18)
-            Text(item.title).font(.system(size: 14, weight: .medium)).lineLimit(1).truncationMode(.middle)
+          MenuRowLabel {
+            Icon(item.symbol, size: IconSize.compact).foregroundStyle(item.color)
+            Text(item.title).font(DropdownList.rowFont).lineLimit(1).truncationMode(.middle)
             Spacer()
           }
-          .padding(.horizontal, 10)
-          .frame(height: DropdownList.rowHeight)
         }
-        .buttonStyle(RowButtonStyle(isSelected: index == composer.highlighted, radius: 8, isRaised: true))
+        .buttonStyle(.menuRow(selected: index == composer.highlighted))
         .help(item.title)
         .focusable(false)
       }
@@ -305,9 +303,9 @@ struct ComposerSuggestionList: View {
   var body: some View {
     if !composer.suggestions.isEmpty {
       ComposerSuggestions(composer: composer)
-        .padding(6)
-        .background(Color.raised, in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.raisedLine))
+        .padding(DropdownList.inset)
+        .background(Color.raised, in: .rect(cornerRadius: DropdownList.radius))
+        .overlay(RoundedRectangle(cornerRadius: DropdownList.radius).strokeBorder(Color.raisedLine))
         .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
         .frame(maxWidth: 320, alignment: .leading)
         .padding(.horizontal, 8)
@@ -339,7 +337,7 @@ struct ComposerChips: View {
             .contentShape(.circle)
         }
       }
-      .buttonStyle(.plain).focusable(false)
+      .buttonStyle(.stashPlain).focusable(false)
       .help("Add to this task").accessibilityLabel("Add to this task")
       .popover(isPresented: $showsMenu, arrowEdge: .bottom) { menu }
 
@@ -360,7 +358,7 @@ struct ComposerChips: View {
           Chip(title: composer.workLabel ?? draft.when ?? "Date",
                symbol: draft.repeats == nil ? "calendar-days" : "repeat", isSet: draft.due != nil, isClearable: draft.due != nil)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.stashPlain)
         .help(composer.workLabel ?? draft.repeats?.label ?? draft.when ?? "Set date")
       }
       .popover(isPresented: $showsDate, arrowEdge: .bottom) { SchedulePicker(draft.schedule, page: page, today: draft.today, choose: composer.setSchedule) }
@@ -378,7 +376,7 @@ struct ComposerChips: View {
       if !draft.tags.isEmpty {
         ChipFrame(clear: ("Remove tags", composer.removeTags)) {
           Button { showsTags = true } label: { Chip(title: draft.tags.joined(separator: ", "), symbol: "hash", isClearable: true) }
-            .buttonStyle(.plain)
+            .buttonStyle(.stashPlain)
         }
         .popover(isPresented: $showsTags, arrowEdge: .bottom) { TagPicker(library: library, tags: draft.tags, set: composer.setTag) }
         .onChange(of: showsTags) { if !showsTags { composer.focusEnd() } }
@@ -389,7 +387,7 @@ struct ComposerChips: View {
           Button { showsReminders = true } label: {
             Chip(title: Reminders.summary(minutes, isTimed: task.isTimed), symbol: minutes.isEmpty ? "bell-off" : "bell", isClearable: draft.reminders != nil)
           }
-          .buttonStyle(.plain)
+          .buttonStyle(.stashPlain)
         }
         .popover(isPresented: $showsReminders, arrowEdge: .bottom) { ReminderPicker(task: task) { composer.setReminders($0) } }
         .onChange(of: showsReminders) { if !showsReminders { composer.focusEnd() } }
@@ -411,9 +409,10 @@ struct ComposerChips: View {
       // Reminders count back from a date.
       if composer.draft.due != nil { item("Reminders", "bell", nil) { showsReminders = true } }
     }
-    .padding(6)
+    .padding(DropdownList.inset)
     .frame(width: 210)
     .background(Color.raised)
+    .dropdownPresentation()
   }
   private func item(_ title: String, _ symbol: String, _ key: String?, _ action: @escaping () -> Void) -> some View {
     Button {
@@ -421,18 +420,17 @@ struct ComposerChips: View {
       // Once the menu is gone, so that the cursor ends up in the right place.
       DispatchQueue.main.async(execute: action)
     } label: {
-      HStack(spacing: 10) {
-        Icon(symbol, size: 16).foregroundStyle(Color.secondaryInk).frame(width: 18)
-        Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(Color.ink)
+      MenuRowLabel {
+        Icon(symbol, size: IconSize.compact).foregroundStyle(Color.secondaryInk)
+        Text(title).font(DropdownList.rowFont).foregroundStyle(Color.ink)
         Spacer()
         if let key {
-          Text(key).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.secondaryInk)
+          Text(key).font(.interface(size: 12, weight: .semibold)).foregroundStyle(Color.secondaryInk)
             .frame(minWidth: 22, minHeight: 20).background(Color.raisedFill, in: .rect(cornerRadius: 5))
         }
       }
-      .padding(.leading, 8).padding(.trailing, 6).frame(height: 34)
     }
-    .buttonStyle(RowButtonStyle(radius: 8, isRaised: true)).focusable(false)
+    .buttonStyle(.menuRow()).focusable(false)
   }
 }
 
@@ -451,14 +449,14 @@ struct ComposerBox: View {
   let action: (title: String, symbol: String)
   let submit: () -> Void
   let cancel: () -> Void
-  var onFocus: (Bool) -> Void = { _ in }
+  var onFocus: (FieldFocus) -> Void = { _ in }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       ComposerField(composer: composer, placeholder: placeholder, size: size, takesFocus: takesFocus, submit: submit, escape: cancel, onFocus: onFocus)
       if isOpen {
         if composer.invalidCalendarTime {
-          Text("The clocks skip this time. Choose another time.").font(.system(size: 13)).foregroundStyle(Color.late).padding(.top, 6)
+          Text("The clocks skip this time. Choose another time.").font(InterfaceType.message).foregroundStyle(Color.late).padding(.top, 6)
         }
         if composer.showsDetails { DetailsField(composer: composer, submit: submit).padding(.top, 4) }
         if !floatsLists, !composer.suggestions.isEmpty { ComposerSuggestions(composer: composer).padding(.top, 8).padding(.horizontal, -6) }
@@ -480,10 +478,10 @@ struct ComposerBox: View {
     let isEmpty = composer.draft.isEmpty || composer.invalidCalendarTime
     IconButton(title: "Cancel (Escape)", symbol: "x", action: cancel)
     Button(action: submit) {
-      Icon(action.symbol).foregroundStyle(isEmpty ? Color.secondaryInk : .paper)
-        .frame(width: 36, height: 36).background(isEmpty ? Color.raisedFill : .ink, in: .rect(cornerRadius: 10))
+      Icon(action.symbol).foregroundStyle(Color.paper)
+        .frame(width: 36, height: 36).background(Color.ink, in: .rect(cornerRadius: CornerRadius.button))
     }
-    .buttonStyle(.plain).focusable(false).disabled(isEmpty)
+    .buttonStyle(.stashPlain).focusable(false).disabled(isEmpty)
     .help("\(action.title) (Return)").accessibilityLabel(action.title)
   }
 }
@@ -496,8 +494,8 @@ private struct Chip: View {
   var isClearable = false
   var body: some View {
     HStack(spacing: 6) {
-      Icon(symbol, size: 14).foregroundStyle(color ?? .secondaryInk)
-      Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(isSet ? Color.ink : .secondaryInk)
+      Icon(symbol, size: IconSize.chip).foregroundStyle(color ?? .secondaryInk)
+      Text(title).font(.interface(size: 13, weight: .medium)).foregroundStyle(isSet ? Color.ink : .secondaryInk)
         .lineLimit(1).truncationMode(.middle)
     }
     .padding(.leading, 10).padding(.trailing, isClearable ? 0 : 10)
@@ -540,8 +538,8 @@ struct TagPicker: View {
     let all = Set(library.taskTags + tags).sorted()
     let found = typed.map { typed in all.filter { $0.localizedStandardContains(typed) } } ?? all
     let choices = found + (typed.map { all.contains($0) ? [] : [$0] } ?? [])
-    VStack(alignment: .leading, spacing: 8) {
-      InputField(text: $text, placeholder: "Find or add a tag", takesFocus: true, onKey: { key, _ in
+    VStack(alignment: .leading, spacing: DropdownList.inset) {
+      PickerSearchField(text: $text, placeholder: "Find or add a tag") { key, _ in
         switch key {
         case .up where !choices.isEmpty: highlighted = ((highlighted ?? 0) + choices.count - 1) % choices.count
         case .down where !choices.isEmpty: highlighted = ((highlighted ?? -1) + 1) % choices.count
@@ -553,29 +551,26 @@ struct TagPicker: View {
         default: return false
         }
         return true
-      })
-      .padding(.horizontal, 10).padding(.vertical, 6)
-      .background(Color.raisedFill, in: .rect(cornerRadius: 9))
+      }
       if choices.isEmpty {
-        Text("Type a name to add a tag").font(.system(size: 13)).foregroundStyle(Color.secondaryInk)
-          .padding(.leading, 8).frame(height: DropdownList.rowHeight)
+        Text("Type a name to add a tag").font(InterfaceType.message).foregroundStyle(Color.secondaryInk)
+          .padding(.leading, DropdownList.rowInset).frame(height: DropdownList.rowHeight)
       } else {
         ScrollViewReader { proxy in
-          StashScrollView(rowInset: 5) {
+          StashScrollView(rowInset: DropdownList.inset) {
             LazyVStack(spacing: 0) {
               ForEach(choices.indices, id: \.self) { index in
                 let tag = choices[index], isOn = tags.contains(tag), isNew = index == found.count
                 Button { choose(tag) } label: {
-                  HStack(spacing: 8) {
-                    Icon(isNew ? "plus" : "hash", size: 16).foregroundStyle(Color.secondaryInk)
+                  MenuRowLabel {
+                    Icon(isNew ? "plus" : "hash", size: IconSize.compact).foregroundStyle(Color.secondaryInk)
                     Text(isNew ? "Add “\(tag)”" : tag).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
-                    if isOn { Icon("check", size: 16).foregroundStyle(Color.accent) }
+                    if isOn { MenuCheckmark() }
                   }
-                  .font(.system(size: 14, weight: .medium))
-                  .padding(.horizontal, 9).frame(height: DropdownList.rowHeight).contentShape(.rect)
+                  .font(DropdownList.rowFont(selected: isOn))
                 }
-                .buttonStyle(RowButtonStyle(isSelected: index == highlighted, radius: 7, isRaised: true))
+                .buttonStyle(.menuRow(selected: index == highlighted))
                 .focusable(false).help(tag).id(index)
                 .accessibilityAddTraits(isOn ? .isSelected : [])
               }
@@ -588,9 +583,10 @@ struct TagPicker: View {
       }
     }
     .foregroundStyle(Color.ink)
-    .padding(10)
+    .padding(.vertical, DropdownList.inset)
     .frame(width: 230)
     .background(Color.raised)
+    .dropdownPresentation()
     .onChange(of: text) { highlighted = text.isEmpty ? nil : 0 }
   }
   private func choose(_ tag: String) {
@@ -602,12 +598,12 @@ struct TagPicker: View {
 
 /// Behind the box, so that its lists are not crossed by the border.
 struct ComposerFrame: View {
+  let focus: FieldFocus
   var isOpen = true
   var isRaised = false
-  var outlined = false
   var body: some View {
-    RoundedRectangle(cornerRadius: 12).fill(isOpen ? Color.raised : outlined ? .clear : isRaised ? .raisedFill : .fill)
-      .strokeBorder(isOpen ? Color.ink : outlined ? .line : .clear, lineWidth: isOpen ? 2 : 1)
+    RoundedRectangle(cornerRadius: 12).fill(isOpen ? Color.raised : isRaised ? .raisedFill : .fill)
+      .overlay(FieldOutline(focus: focus, radius: 12, resting: isOpen ? .selectionOutline : .clear))
   }
 }
 
@@ -617,23 +613,23 @@ struct AddTaskField: View {
   let placeholder: String
   /// On something that is as light as the closed field in the dark.
   private let isRaised: Bool
-  private let outlined: Bool
   @State private var composer: Composer
   @State private var isOpen = false
+  @State private var focus: FieldFocus = .none
 
-  init(_ app: AppModel, _ placeholder: String, _ defaults: Composer.Defaults = .init(), isRaised: Bool = false, outlined: Bool = false) {
+  init(_ app: AppModel, _ placeholder: String, _ defaults: Composer.Defaults = .init(), isRaised: Bool = false) {
     (self.app, self.placeholder, self.isRaised) = (app, placeholder, isRaised)
-    self.outlined = outlined
     _composer = State(initialValue: app.composer(defaults))
   }
   var body: some View {
     ComposerBox(
       composer: composer, library: app.library, placeholder: placeholder, isOpen: isOpen, takesFocus: false,
       action: ("Add task", "arrow-up"), submit: submit, cancel: close
-    ) { isFocused in
-      if isFocused { isOpen = true } else if composer.isUntouched { isOpen = false }
+    ) { focus in
+      self.focus = focus
+      if focus != .none { isOpen = true } else if composer.isUntouched { isOpen = false }
     }
-    .background { ComposerFrame(isOpen: isOpen, isRaised: isRaised, outlined: outlined) }
+    .background { ComposerFrame(focus: focus, isOpen: isOpen, isRaised: isRaised) }
     .zIndex(1)
     .onChange(of: app.preferences.newTasks) { composer.refresh() }
     .onChange(of: app.calendar.clock) { composer.follow(app.calendar.clock) }
@@ -659,7 +655,7 @@ struct DetailsField: View {
     @Bindable var composer = composer
     TextField("Description", text: $composer.details, axis: .vertical)
       .textFieldStyle(.plain)
-      .font(.system(size: 14))
+      .font(.interface(size: 14))
       .lineLimit(1...6)
       .focused($isFocused)
       .onChange(of: composer.detailsFocus, initial: true) {

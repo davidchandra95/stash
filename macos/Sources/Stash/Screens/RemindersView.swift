@@ -60,11 +60,11 @@ struct ReminderList: View {
     .foregroundStyle(Color.ink)
     .padding(7)
     .frame(width: 400)
-    .background(Color.raised)
+    .background(Color.raised).dropdownPresentation()
     .task { await center.refresh() }
   }
   private func heading(_ title: String) -> some View {
-    Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.secondaryInk).padding(.horizontal, 10).padding(.vertical, 6)
+    Text(title).font(.interface(size: 14, weight: .semibold)).foregroundStyle(Color.secondaryInk).padding(.horizontal, 10).padding(.vertical, 6)
       .accessibilityAddTraits(.isHeader)
   }
   private func row(_ reminder: PendingReminder, isPast: Bool) -> some View {
@@ -74,9 +74,9 @@ struct ReminderList: View {
       Button { open(reminder.taskID) } label: {
         HStack(spacing: 10) {
           VStack(alignment: .leading, spacing: 1) {
-            Text(reminder.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+            Text(reminder.title).font(InterfaceType.listTitle).lineLimit(1)
             Text(snooze.map { "Snoozed until \($0.date.reminderTime(app.today).lowercasedDay)" } ?? reminder.date.reminderTime(app.today) + (!isPast && reminder.isAhead ? " · \(reminder.message)" : ""))
-              .font(.system(size: 13)).foregroundStyle(isLate && snooze == nil ? Color.late : .secondaryInk).monospacedDigit().lineLimit(1)
+              .font(.interface(size: 13)).foregroundStyle(isLate && snooze == nil ? Color.late : .secondaryInk).monospacedDigit().lineLimit(1)
           }
           Spacer(minLength: 0)
           if let project = app.library.project(task?.projectID) { Badge(title: project.name, tint: project.tint, maxWidth: 96) }
@@ -95,7 +95,7 @@ struct ReminderList: View {
           }
           return items
         } label: {
-          Text("Snooze").font(.system(size: 13, weight: .medium)).padding(.horizontal, 10).frame(height: 26)
+          Text("Snooze").font(.interface(size: 13, weight: .medium)).padding(.horizontal, 10).frame(height: 26)
             .background(Color.raisedFill, in: .capsule).contentShape(.capsule)
         }
         .fixedSize().padding(.trailing, 6).accessibilityLabel("Snooze “\(reminder.title)”")
@@ -116,7 +116,7 @@ struct PermissionNote: View {
   var body: some View {
     if let text {
       HStack(spacing: 12) {
-        Text(text).font(.system(size: 13)).foregroundStyle(center.problem == nil ? Color.secondaryInk : .late)
+        Text(text).font(center.problem == nil ? InterfaceType.supporting : InterfaceType.message).foregroundStyle(center.problem == nil ? Color.secondaryInk : .late)
           // Around the chips of a new task there is only one line.
           .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
         Spacer(minLength: 0)
@@ -157,37 +157,36 @@ struct ReminderPicker: View {
       ForEach(Reminders.choices(isTimed: task.isTimed, with: chosen), id: \.self) { minutes in
         let isOn = chosen.contains(minutes)
         Button { toggle(minutes, chosen) } label: {
-          HStack(spacing: 10) {
+          MenuRowLabel {
             Text(Reminders.label(minutes, isTimed: task.isTimed))
             Spacer(minLength: 0)
             if isOn {
               if let date = task.moment?.addingTimeInterval(Double(-60 * minutes)) {
-                Text(date < Date() ? "Passed" : date.reminderTime()).font(.system(size: 13)).foregroundStyle(Color.secondaryInk).monospacedDigit()
+                Text(date < Date() ? "Passed" : date.reminderTime()).font(InterfaceType.supporting).foregroundStyle(Color.secondaryInk).monospacedDigit()
               }
-              Icon("check", size: 15, stroke: 3)
+              MenuCheckmark()
             }
           }
-          .font(.system(size: 14, weight: .medium))
-          .padding(.horizontal, 10).frame(height: 32)
+          .font(DropdownList.rowFont(selected: isOn))
         }
-        .buttonStyle(RowButtonStyle(radius: 8, isRaised: true)).focusable(false)
-        .disabled(isFull && !isOn).opacity(isFull && !isOn ? 0.4 : 1)
+        .buttonStyle(.menuRow()).focusable(false)
+        .disabled(isFull && !isOn)
         .accessibilityAddTraits(isOn ? .isSelected : [])
       }
       ForEach(center?.snoozed.filter { $0.taskID == task.id } ?? []) { snooze in
         HStack(spacing: 10) {
-          Text("Snoozed until \(snooze.date.reminderTime().lowercasedDay)").font(.system(size: 14, weight: .medium)).monospacedDigit()
+          Text("Snoozed until \(snooze.date.reminderTime().lowercasedDay)").font(DropdownList.rowFont).monospacedDigit()
           Spacer(minLength: 0)
           SmallClear(title: "Cancel snooze") { Task { await center?.cancel(snooze) } }
         }
-        .padding(.leading, 10).frame(height: 32)
+        .padding(.leading, DropdownList.rowInset).frame(height: DropdownList.rowHeight)
       }
       if !chosen.isEmpty, let center { PermissionNote(center: center).padding(10) }
     }
     .foregroundStyle(Color.ink)
-    .padding(6)
+    .padding(DropdownList.inset)
     .frame(width: 290)
-    .background(Color.raised)
+    .background(Color.raised).dropdownPresentation()
   }
   private func toggle(_ minutes: Int, _ chosen: [Int]) {
     if chosen.contains(minutes) { return choose(chosen.filter { $0 != minutes }) }

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Stash - List on a notebook cover</title>
+  <rect width="256" height="256" fill="#ffffff"/>
+  <path fill="#000000" d="M0 70H148A50 50 0 0 1 198 120V256H178V139A49 49 0 0 0 129 90H0Z
+    M0 98H129A41 41 0 0 1 170 139V256H150V158A40 40 0 0 0 110 118H0Z
+    M0 126H110A32 32 0 0 1 142 158V256H0Z"/>
+  <circle fill="#f4623a" cx="60" cy="152" r="10"/>
+  <circle fill="#7fbb3c" cx="60" cy="180" r="10"/>
+  <circle fill="#4f86f7" cx="60" cy="208" r="10"/>
+  <path stroke="#ffffff" stroke-width="13" stroke-linecap="round" d="M84 152H116M84 180H116M84 208H116"/>
+</svg>

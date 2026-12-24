@@ -23,6 +23,7 @@ import local.stash.model.ReminderMoment
 import local.stash.model.Schedule
 import local.stash.model.TaskItem
 import local.stash.model.TaskRepeat
+import local.stash.model.TaskStage
 import local.stash.model.Tint
 
 // Between stored records and what the app shows. Saving starts from the stored record and only changes
@@ -86,15 +87,15 @@ internal fun remindedTask(record: JsonElement, zone: ZoneId): RemindedTask? {
 }
 
 private fun steps(record: JsonElement?) = record["checklist"].list.map { TaskItem.Step(it.id, it.text("title"), it["done"].bool) }
-/** Null for tasks that won't be done, which this app has no place for yet. */
+/** Leave unknown statuses from newer clients untouched. */
 internal fun task(record: JsonElement, zone: ZoneId): TaskItem? {
-    if (record["status"].string == "cancelled") return null
+    val stage = TaskStage.entries.firstOrNull { it.key == record["status"].string } ?: return null
     val created = Instant.ofEpochMilli(record["created"].long ?: 0)
     return TaskItem(
         record.id, record.text("title"), record.text("description"), record["projectId"].string,
         Priority.entries.getOrNull(record["priority"].long?.toInt() ?: 0) ?: Priority.NONE, shown(record, zone).schedule,
-        record["tags"].strings, steps(record), isStarted = record["status"].string == "doing",
-        completed = if (record["status"].string == "done") record["completedAt"].long?.let(Instant::ofEpochMilli) ?: created else null,
+        record["tags"].strings, steps(record), isStarted = stage == TaskStage.DOING, isCancelled = stage == TaskStage.CANCELLED,
+        completed = if (stage == TaskStage.DONE) record["completedAt"].long?.let(Instant::ofEpochMilli) ?: created else null,
         created = created, sort = record["sort"].double,
         reminders = record.reminders(), notebookId = record["notebookId"].string,
     )
@@ -103,7 +104,7 @@ internal fun TaskItem.record(stored: JsonObject?, zone: ZoneId): JsonObject {
     var record = (stored ?: jsonOf("dueLinked" to false, "sort" to 0.0, "created" to created.toEpochMilli())).with(
         "id" to id, "title" to title, "description" to details, "projectId" to projectId,
         "notebookId" to notebookId, "priority" to priority.ordinal,
-        "status" to if (isDone) "done" else if (isStarted) "doing" else "todo", "deletedAt" to null,
+        "status" to stage.key, "deletedAt" to null,
     )
     if (sort != null && sort != record["sort"].double) record = record.with("sort" to sort)
     if (reminders != stored.reminders()) record = record.with("reminders" to reminders)

@@ -76,33 +76,32 @@ async function type(id: string, value: string) {
 const button = (text: string) =>
   [...host!.querySelectorAll('button')].find((item) => item.textContent === text)!
 
-it('signs in with a username and password, then forgets the password', async () => {
-  const signIn = vi.spyOn(library, 'signInSync').mockResolvedValue()
-  await mount(state('https://notes.example.net'))
-  expect(button('Sign in').disabled).toBe(true)
-  await type('#sync-username', 'owner')
-  await type('#sync-password', 'correct horse')
-  await act(async () => button('Sign in').click())
-  expect(signIn).toHaveBeenCalledWith('https://notes.example.net', 'owner', 'correct horse')
-  expect(host!.querySelector<HTMLInputElement>('#sync-password')!.value).toBe('')
+it('requires only a server URL and a masked API key, then clears the key', async () => {
+  const configure = vi.spyOn(library, 'configureSync').mockResolvedValue()
+  await mount(state())
+  const key = host!.querySelector<HTMLInputElement>('#sync-api-key')!
+  expect(host!.querySelectorAll('input')).toHaveLength(2)
+  expect(key.type).toBe('password')
+  expect(key.labels![0].textContent).toBe('API key')
+  const connect = button('Connect')
+  await type('#sync-api-key', ' abc ')
+  expect(connect.disabled).toBe(true)
+  await type('#sync-server-url', 'https://notes.example.net')
+  await act(async () => connect.click())
+  expect(configure).toHaveBeenCalledWith('https://notes.example.net', 'abc')
+  expect(key.value).toBe('')
+  expect(connect.disabled).toBe(true)
   expect(host!.querySelector('[role=status]')!.textContent).toContain('Connected')
 })
 
-it('shows why signing in failed and keeps what was typed', async () => {
-  vi.spyOn(library, 'signInSync').mockRejectedValue('Wrong username or password.')
-  await mount(state('https://notes.example.net'))
-  await type('#sync-username', 'owner')
-  await type('#sync-password', 'wrong')
-  await act(async () => button('Sign in').click())
-  expect(host!.querySelector('[role=alert]')!.textContent).toBe('Wrong username or password.')
-  expect(host!.querySelector<HTMLInputElement>('#sync-password')!.value).toBe('wrong')
-})
-
-it('still accepts a device token', async () => {
-  const configure = vi.spyOn(library, 'configureSync').mockResolvedValue()
-  await mount(state('https://notes.example.net'))
-  await act(async () => button('Use a device token').click())
-  await type('#sync-device-token', 'abc')
-  await act(async () => button('Save connection').click())
-  expect(configure).toHaveBeenCalledWith('https://notes.example.net', 'abc')
+it('shows a rejected key and allows correction without changing the saved URL', async () => {
+  vi.spyOn(library, 'configureSync').mockRejectedValue('Invalid API key.')
+  const url = await mount(state('https://notes.example.net', true))
+  await type('#sync-api-key', '   ')
+  expect(button('Connect').disabled).toBe(true)
+  await type('#sync-api-key', 'wrong')
+  await act(async () => button('Connect').click())
+  expect(host!.querySelector('[role=alert]')!.textContent).toBe('Invalid API key.')
+  expect(host!.querySelector<HTMLInputElement>('#sync-api-key')!.value).toBe('wrong')
+  expect(url.value).toBe('https://notes.example.net')
 })

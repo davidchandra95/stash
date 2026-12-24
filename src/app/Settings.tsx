@@ -1444,7 +1444,7 @@ export default function Settings({
             id: 'sync-connection',
             category: 'sync' as const,
             group: 'Server',
-            search: 'Sync connection sign in server URL username password device token Keychain',
+            search: 'Sync connection server URL API key Keychain',
             content: <div className="settings-form">{syncSettings}</div>,
           },
         ]

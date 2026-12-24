@@ -57,6 +57,46 @@ final class NoteDetailsTests {
     }
   }
 
+  @Test func searchesVisibleLinkLabelsBeforeAndAfterReopening() async throws {
+    let doc = try Node(json: JSONValue(data: Data("""
+      {"type":"doc","content":[{"type":"paragraph","content":[
+        {"type":"text","text":"See "},
+        {"type":"noteReference","attrs":{"noteId":"linked","fallbackTitle":"Obsolete"}},
+        {"type":"hardBreak"},
+        {"type":"taskReference","attrs":{"taskId":"task","fallbackTitle":"Earlier"}},
+        {"type":"text","text":" and "},
+        {"type":"taskReference","attrs":{"taskId":"gone","fallbackTitle":"Unassigned"}}
+      ]}]}
+      """.utf8)))
+    func check(_ library: Library) {
+      #expect(library.searchBodies("Harbour Ferry Unassigned").map(\.id) == ["source"])
+      #expect(library.search("See Ferry").notes.map(\.id) == ["source"])
+      #expect(library.searchBodies("Obsolete").isEmpty)
+    }
+    try await open { library, _ in
+      library.add(Note(id: "linked", title: "Harbour", notebookIDs: [], content: Schema.notes.emptyDocument))
+      library.add(TaskItem(id: "task", title: "Ferry"))
+      library.add(Note(id: "source", title: "Plans", notebookIDs: [], content: doc))
+      check(library)
+    }
+    try await open { library, storage in
+      check(library)
+      try await storage.load("source")
+      #expect(library.note("source")?.content == doc)
+      check(library)
+      library.updateNote("linked") { $0.title = "Marina" }
+      #expect(library.searchBodies("Marina Ferry").map(\.id) == ["source"])
+      #expect(library.searchBodies("Harbour").isEmpty)
+      library.deleteTask("task")
+      #expect(library.task("task") == nil && library.searchBodies("Ferry").map(\.id) == ["source"])
+    }
+    try await open { library, storage in
+      try await storage.load("source")
+      #expect(library.task("task") == nil)
+      #expect(library.searchBodies("Marina Ferry").map(\.id) == ["source"])
+    }
+  }
+
   @Test func findsSavedTaskMentionsWithoutLoadingNotes() async throws {
     var id = ""
     try await open { library, _ in

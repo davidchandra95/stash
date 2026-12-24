@@ -28,6 +28,7 @@ import local.stash.model.NoteSort
 import local.stash.model.Priority
 import local.stash.model.TaskDraft
 import local.stash.model.TaskItem
+import local.stash.model.TaskStage
 import local.stash.storage.Storage
 
 internal const val UNDO_MILLIS = 6000L
@@ -146,17 +147,34 @@ class AppState(val storage: Storage, private val scope: CoroutineScope, private 
         return true
     }
 
-    internal fun toggleTask(task: TaskItem, today: LocalDate) {
-        if (task.isDone) {
-            library.updateTask(task.id) { it.copy(completed = null) }
-        } else {
-            val copy = library.complete(task.id, today, Instant.now())
-            val after = library.state.task(task.id)
-            say(if (copy == null) "Completed" else "Done. It repeats.") {
-                if (library.state.task(task.id) == after && (copy == null || library.state.task(copy.id) == copy)) {
-                    if (copy != null) library.deleteTask(copy.id)
-                    library.restore(task)
+    internal fun setTaskStage(task: TaskItem, stage: TaskStage) {
+        val before = library.state.task(task.id) ?: return
+        if (before.stage == stage) return
+        if (stage == TaskStage.DONE) return completeTask(before, LocalDate.now())
+        library.updateTask(task.id) { it.at(stage, Instant.now()) }
+        if (before.isCancelled || stage == TaskStage.CANCELLED) {
+            say("Moved to ${stage.label}") {
+                library.updateTask(task.id) {
+                    if (it.stage != stage) it else it.copy(completed = before.completed,
+                        isStarted = before.isStarted, isCancelled = before.isCancelled)
                 }
+            }
+        }
+    }
+
+    internal fun toggleTask(task: TaskItem, today: LocalDate) {
+        if (task.isCancelled) return setTaskStage(task, TaskStage.TO_DO)
+        if (task.isDone) library.updateTask(task.id) { it.copy(completed = null) }
+        else completeTask(task, today)
+    }
+
+    private fun completeTask(task: TaskItem, today: LocalDate) {
+        val copy = library.complete(task.id, today, Instant.now())
+        val after = library.state.task(task.id)
+        say(if (copy == null) "Completed" else "Done. It repeats.") {
+            if (library.state.task(task.id) == after && (copy == null || library.state.task(copy.id) == copy)) {
+                if (copy != null) library.deleteTask(copy.id)
+                library.restore(task)
             }
         }
     }

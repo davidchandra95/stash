@@ -4,9 +4,10 @@ import Observation
 /// What the user chose about how notes look and behave. A note that is open takes on changes with `NoteTextView.init`.
 @Observable
 public final class Look {
-  /// Shared, like the fixed parts of `Theme`. Views that read the accent follow it.
+  /// Shared so all windows follow the same palette.
   public static let current = Look()
 
+  public var isPaper = false
   public var accent = NSColor.adaptive(0x1b4dff, 0x8ea6ff)
   public var selection = NSColor.adaptive(0xc9d5ff, 0x36458c)
   public var design = NSFontDescriptor.SystemDesign.default

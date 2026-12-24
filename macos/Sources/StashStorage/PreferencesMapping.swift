@@ -12,7 +12,7 @@ extension Preferences {
     shortcuts = json["shortcuts"]?.object?.compactMapValues { value in
       value == .null ? "" : value.string
     } ?? [:]
-    mode = json["colorMode"]?.string.flatMap { $0 == "sepia" ? .light : Mode(rawValue: $0) } ?? mode
+    mode = json["colorMode"]?.string.flatMap(Mode.init(rawValue:)) ?? mode
     accent = json["accent"]?.string.flatMap(Self.accent) ?? accent
     isCompact = json["density"]?.string == "compact"
     showsCounts = json["sidebarCounts"]?.bool ?? showsCounts
@@ -44,6 +44,8 @@ extension Preferences {
     }
 
     let own = json[Self.own]
+    paperAccent = own?["paperAccent"]?.string.flatMap(Accent.init(rawValue:)) ?? paperAccent
+    paperNoteFont = own?["paperNoteFont"]?.string.flatMap(NoteFont.init(rawValue:)) ?? paperNoteFont
     startsWithLastNote = own?["startsWithLastNote"]?.bool ?? startsWithLastNote
     lastNoteID = own?["lastNoteId"]?.string
     usesMarkdownShortcuts = own?["markdownShortcuts"]?.bool ?? usesMarkdownShortcuts
@@ -111,6 +113,8 @@ extension Preferences {
     set("defaultTaskAllDayReminder", \.reminders.allDay, in: &all) { $0.map { .int($0) } ?? .null }
     set("taskFilters", \.filters, in: &all) { .array($0.map(\.json)) }
 
+    set("paperAccent", \.paperAccent, in: &own) { .string($0.rawValue) }
+    set("paperNoteFont", \.paperNoteFont, in: &own) { .string($0.rawValue) }
     set("startsWithLastNote", \.startsWithLastNote, in: &own) { .bool($0) }
     set("lastNoteId", \.lastNoteID, in: &own) { $0.map { .string($0) } ?? .null }
     set("markdownShortcuts", \.usesMarkdownShortcuts, in: &own) { .bool($0) }

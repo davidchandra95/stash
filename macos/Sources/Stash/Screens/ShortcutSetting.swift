@@ -14,16 +14,16 @@ struct ShortcutSetting: View {
       recording = true
     } label: {
       Text(keys.isEmpty ? "Add" : keys)
-        .font(.system(size: 13, weight: .medium)).foregroundStyle(keys.isEmpty ? Color.secondaryInk : .ink)
+        .font(.interface(size: 13, weight: .medium)).foregroundStyle(keys.isEmpty ? Color.secondaryInk : .ink)
         .padding(.horizontal, 10).frame(minWidth: 52, minHeight: 28)
         .background(Color.raisedFill, in: .rect(cornerRadius: 7))
     }
-    .buttonStyle(.plain)
+    .buttonStyle(.stashPlain)
     .accessibilityLabel("Change shortcut for \(command.definition.name)")
     .accessibilityValue(keys.isEmpty ? "None" : keys)
     .popover(isPresented: $recording) {
       VStack(alignment: .leading, spacing: 12) {
-        Text(command.definition.name).font(.system(size: 15, weight: .semibold))
+        Text(command.definition.name).font(.interface(size: 15, weight: .semibold))
         Text(warning ?? "Press a shortcut with ⌘ or ⌃. Press Esc to cancel.").settingsNote()
         HStack {
           Button("Clear") { assign("") }.disabled(keys.isEmpty)
@@ -35,9 +35,12 @@ struct ShortcutSetting: View {
         .buttonStyle(BlockButtonStyle(isRaised: true))
       }
       .padding(16).frame(width: 308)
-      .background(ShortcutCapture { event in
+      .background(WindowKeyCapture { event in
+        guard event.window?.isVisible == true else { return false }
+        guard !event.isARepeat else { return true }
         if event.keyCode == 53 { recording = false }
         else if let key = MacCommand.binding(for: event) { assign(key) }
+        return true
       })
     }
   }
@@ -48,33 +51,6 @@ struct ShortcutSetting: View {
     } else {
       app.preferences.shortcuts[command.id] = key == command.definition.key ? nil : key
       recording = false
-    }
-  }
-}
-
-/// Capture a shortcut before menu dispatch, only inside this recording popover.
-private struct ShortcutCapture: NSViewRepresentable {
-  let receive: (NSEvent) -> Void
-  func makeNSView(context: Context) -> CaptureView { CaptureView() }
-  func updateNSView(_ view: CaptureView, context: Context) { view.receive = receive }
-  static func dismantleNSView(_ view: CaptureView, coordinator: ()) { view.stop() }
-
-  final class CaptureView: NSView {
-    var receive: ((NSEvent) -> Void)?
-    private var monitor: Any?
-    override func viewDidMoveToWindow() {
-      super.viewDidMoveToWindow()
-      stop()
-      guard window != nil else { return }
-      monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-        guard let self, let window, event.window === window, window.isVisible else { return event }
-        if !event.isARepeat { receive?(event) }
-        return nil
-      }
-    }
-    func stop() {
-      if let monitor { NSEvent.removeMonitor(monitor) }
-      monitor = nil
     }
   }
 }

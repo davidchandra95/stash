@@ -69,19 +69,19 @@ internal fun PdfList(app: AppState, header: @Composable () -> Unit) {
                 importing -> "Importing PDF…"
                 failed -> "Couldn’t read the PDF library."
                 else -> "Opening PDFs…"
-            }, Modifier.padding(18.dp), StashType.body.copy(color = colors.secondary))
+            }, Modifier.padding(StashSize.pageInset), StashType.message.copy(color = colors.secondary))
         } else {
             items(books.orEmpty(), key = { it.id }) { book ->
-                Box(Modifier.padding(horizontal = 18.dp)) { PdfRow(app, book) }
+                Box(Modifier.padding(horizontal = StashSize.pageInset)) { PdfRow(app, book) }
             }
             item("import") {
-                Row(Modifier.fillMaxWidth().clickable { pick() }.heightIn(min = 54.dp).padding(horizontal = 18.dp),
-                    Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable { pick() }.heightIn(min = 54.dp).padding(horizontal = StashSize.pageInset),
+                    Arrangement.spacedBy(StashSize.rowGap), Alignment.CenterVertically) {
                     Icon(R.drawable.ic_plus)
                     BasicText("Add a PDF", style = StashType.medium.copy(color = colors.ink))
                 }
                 if (books.isNullOrEmpty()) BasicText("PDFs stay on this device. Their notes can sync.",
-                    Modifier.padding(horizontal = 18.dp), StashType.small.copy(color = colors.secondary))
+                    Modifier.padding(horizontal = StashSize.pageInset), StashType.small.copy(color = colors.secondary))
             }
         }
     }
@@ -100,18 +100,18 @@ internal fun PdfRow(app: AppState, book: PdfFile) {
     Column {
         Row(Modifier.fillMaxWidth().clickable {
             if (book.available) app.reader = book else app.say("Import this file again to read it.")
-        }.heightIn(min = 58.dp), Arrangement.spacedBy(13.dp), Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).background(colors.pressed, RoundedCornerShape(11.dp)),
+        }.heightIn(min = StashSize.resultRow), Arrangement.spacedBy(StashSize.rowGap), Alignment.CenterVertically) {
+            Box(Modifier.size(StashSize.resultThumb).background(colors.pressed, StashShape.resultIcon),
                 Alignment.Center) { Icon(R.drawable.ic_file_type) }
             Column(Modifier.weight(1f)) {
-                BasicText(book.name, style = StashType.button.copy(color = colors.ink), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                BasicText(book.name, style = StashType.resultTitle.copy(color = colors.ink), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val detail = when {
                     !book.available -> "File missing"
                     total == null -> "Page ${book.page}"
                     total == 1 -> "1 page"
                     else -> "$total pages"
                 }
-                BasicText(detail, style = StashType.small.copy(color = colors.secondary))
+                BasicText(detail, style = StashType.supporting.copy(color = colors.secondary))
             }
         }
         Line()
