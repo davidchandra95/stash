@@ -39,7 +39,8 @@ extension OpenNote {
         }
       }
     }
-    panel.contentViewController = NSHostingController(rootView: content.environment(app.reminders))
+    panel.contentViewController = NSHostingController(rootView: content.environment(app.reminders)
+      .environment(\.calendarFirstWeekday, app.calendar.options.firstWeekday))
     writingPanel = panel
     panel.show(relativeTo: rect.insetBy(dx: -1, dy: -3), of: view, preferredEdge: .maxY)
   }

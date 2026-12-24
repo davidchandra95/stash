@@ -69,6 +69,7 @@ private struct NoteWindowView: View {
     .overlay(alignment: .bottom) { Messages(app: app, place: .note(id)).padding(.bottom, 84) }
     .messageMotion(app, isOff: !app.preferences.hasMotion || reducesMotion)
     .environment(app.reminders)
+    .environment(\.calendarFirstWeekday, app.calendar.options.firstWeekday)
     .foregroundStyle(Color.ink)
     .background(Color.paper)
     .tint(.accent)

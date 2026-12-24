@@ -48,16 +48,58 @@ public struct TimeBlock: Identifiable, Equatable, Sendable {
   public let day: Day
   /// Minutes from midnight. Short tasks get enough room to read.
   public let start: Int, end: Int
+  /// The exact end of the segment, before adding room for text. Nil for a point.
+  public let until: Int?
+  public var startsHere: Bool { !isContinued && until != nil }
+  public var endsHere: Bool {
+    task.work.map { $0.last == day } ?? (isContinued || start + (task.length ?? 0) <= 1440)
+  }
+  public var timeLabel: String {
+    let from = Clock(minutes: start)!.label
+    guard let until else { return from }
+    return from + " to " + (until == 1440 ? "24:00" : Clock(minutes: until)!.label)
+  }
   /// Tasks at the same time stand next to each other in lanes.
   public fileprivate(set) var lane = 0, lanes = 1
   public var id: String { "\(task.id) \(day.text)" }
   /// Whether the task began the day before.
   public var isContinued: Bool { day != (task.work?.first ?? task.due) }
-  public func isPast(_ today: Day, minute: Int) -> Bool { day < today || day == today && end <= minute }
+  public func isPast(_ today: Day, minute: Int) -> Bool { day < today || day == today && (until ?? end) <= minute }
 }
 
 public enum CalendarLayout {
   public static let snap = 15
+
+  /// One visible stretch of all-day work, or a single deadline. Dates outside
+  /// this view are clipped without changing the task or creating extra handles.
+  public struct AllDayBar: Identifiable, Equatable, Sendable {
+    public let task: TaskItem
+    public let column: Int, span: Int, row: Int
+    public var id: String { "\(task.id) \(column)" }
+  }
+
+  public static func allDayBars(_ entries: [Day: [TaskItem]], days: [Day]) -> [AllDayBar] {
+    var bars: [AllDayBar] = []
+    // The first column available in each row. Once a bar occupies a row,
+    // none of the following tasks starting in this column can use it.
+    var free: [Int] = []
+    for (column, day) in days.enumerated() {
+      var row = 0
+      for task in entries[day] ?? [] where task.calendarTime(on: day) == nil {
+        var span = 1
+        if let work = task.work, work.covers(day) {
+          guard column == 0 || work.first == day else { continue }
+          span = min(days.count - column, day.days(until: work.last) + 1)
+        }
+        while row < free.count, free[row] > column { row += 1 }
+        if row == free.count { free.append(0) }
+        free[row] = column + span
+        bars.append(AllDayBar(task: task, column: column, span: span, row: row))
+        row += 1
+      }
+    }
+    return bars
+  }
 
   /// Index only the visible slice of each period, including overnight continuations.
   public static func entries(_ tasks: [TaskItem], days: [Day], showsDone: Bool) -> [Day: [TaskItem]] {
@@ -88,7 +130,7 @@ public enum CalendarLayout {
         guard work.covers(day), case .timed(let from, let to, _) = work.period else { return nil }
         let start = day == work.first ? Clock(from)!.minutes : 0
         let end = to.map { Day($0) == day ? Clock($0)!.minutes : 1440 } ?? (start + 30)
-        return TimeBlock(task: task, day: day, start: start, end: min(1440, max(start + minimumMinutes, end)))
+        return TimeBlock(task: task, day: day, start: start, end: min(1440, max(start + minimumMinutes, end)), until: to == nil ? nil : end)
       }
       guard let due = task.due, let time = task.time, due == day || due == yesterday else { return nil }
       let start = due == day ? time.minutes : 0
@@ -96,7 +138,8 @@ public enum CalendarLayout {
       guard end > 0 else { return nil }
       // Without an end a task fills half an hour.
       let shown = task.length == nil && due == day ? start + 30 : end
-      return TimeBlock(task: task, day: day, start: start, end: min(1440, max(start + minimumMinutes, shown)))
+      return TimeBlock(task: task, day: day, start: start, end: min(1440, max(start + minimumMinutes, shown)),
+                       until: task.length == nil ? nil : min(1440, end))
     }
     blocks.sort { a, b in
       a.start != b.start ? a.start < b.start : a.end != b.end ? a.end > b.end : a.task.id < b.task.id

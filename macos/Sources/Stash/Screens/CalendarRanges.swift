@@ -2,7 +2,8 @@ import StashModel
 import SwiftUI
 
 struct CalendarViewPicker: View {
-  let calendar: CalendarModel
+  @Bindable var calendar: CalendarModel
+  var compact = false
 
   private var label: String {
     switch calendar.view {
@@ -13,6 +14,18 @@ struct CalendarViewPicker: View {
   }
 
   var body: some View {
+    let quick = !compact && [.day, .week, .month].contains(calendar.view)
+    HStack(spacing: 0) {
+      if quick {
+        Tabs("Calendar view", selection: $calendar.view, [.day: "Day", .week: "Week", .month: "Month"])
+      }
+      menu(quick: quick)
+    }
+    .background(quick ? Color.fill : .clear, in: .rect(cornerRadius: 10))
+    .fixedSize()
+  }
+
+  private func menu(quick: Bool) -> some View {
     Dropdown(width: 190) {
       let modes: [CalendarView] = [.day, .week, .month, .year, .agenda]
       return modes.map { mode in
@@ -35,7 +48,17 @@ struct CalendarViewPicker: View {
           }
         },
       ]
-    } label: { MenuPill(title: label) }
+    } label: {
+      if quick {
+        Hoverable { over in
+          Icon("chevron-down", size: 14).foregroundStyle(over ? Color.ink : .secondaryInk)
+            .frame(width: 28, height: 30)
+            .background(over ? Color.strongFill : .clear, in: .rect(cornerRadius: 8))
+            .padding(.trailing, 3).contentShape(.rect)
+        }
+      } else { MenuPill(title: label) }
+    }
+    .help("All calendar views")
     .accessibilityLabel("Calendar view, \(label)")
   }
 }
@@ -94,6 +117,7 @@ struct CalendarAgenda: View {
       }
       .padding(.horizontal, 24).padding(.bottom, 24)
     }
+    .id(app.calendar.revealRequest)
     .id(days.first)
   }
 
@@ -115,14 +139,17 @@ struct CalendarYear: View {
   var body: some View {
     GeometryReader { proxy in
       let columns = max(1, min(4, Int(proxy.size.width / 216)))
-      StashScrollView {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24), count: columns), alignment: .leading, spacing: 18) {
-          ForEach(1...12, id: \.self) { month in
-            monthGrid(Day(app.calendar.date.year, month, 1)!)
-              .frame(height: 216, alignment: .top)
+      ScrollViewReader { reader in
+        StashScrollView {
+          LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24), count: columns), alignment: .leading, spacing: 18) {
+            ForEach(1...12, id: \.self) { month in
+              monthGrid(Day(app.calendar.date.year, month, 1)!)
+                .frame(height: 216, alignment: .top).id(month)
+            }
           }
+          .padding(.horizontal, 24).padding(.vertical, 12)
         }
-        .padding(.horizontal, 24).padding(.vertical, 12)
+        .onChange(of: app.calendar.revealRequest) { reader.scrollTo(app.calendar.date.month) }
       }
     }
   }

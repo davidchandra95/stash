@@ -69,5 +69,6 @@ struct Badge: View {
       .background(isOnCover ? .white.opacity(0.91) : tint.badgeFill(scheme), in: .capsule)
       .frame(maxWidth: maxWidth, alignment: .trailing)
       .fixedSize(horizontal: true, vertical: false)
+      .help(title)
   }
 }

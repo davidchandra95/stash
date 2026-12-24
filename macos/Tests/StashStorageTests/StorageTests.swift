@@ -349,6 +349,36 @@ final class StorageTests {
     }
   }
 
+  @Test func reopensCalendarSelectionsAndResizedWork() async throws {
+    let days = day.following(5)
+    var timed = TaskItem(title: "Trip"), allDay = TaskItem(title: "Holiday")
+    var overnight = TaskItem(title: "Same time tomorrow")
+    let start = Day("2026-03-07")!, end = Day("2026-03-08")!
+    overnight.setCalendarWork(try #require(CalendarWork.selection(from: start, minute: 600, through: end, minute: 585)))
+    timed.setCalendarWork(try #require(CalendarWork.selection(from: days[0], minute: 720, through: days[2], minute: 525)))
+    allDay.setCalendarWork(try #require(CalendarWork.selection(from: days[3], minute: nil, through: day, minute: nil)))
+    try await reopened { library, _ in
+      library.add(timed)
+      library.add(allDay)
+      library.add(overnight)
+    }
+    try await reopened { library, _ in
+      #expect(library.task(timed.id)?.work == timed.work && library.task(timed.id)?.due == days[2])
+      #expect(library.task(allDay.id)?.work == allDay.work && library.task(allDay.id)?.due == days[3])
+      let reopened = try #require(library.task(overnight.id))
+      #expect(reopened.work != nil && reopened.work == overnight.work && reopened.due == end)
+      let shorter = try #require(timed.work?.resized(.start, to: days[1], minute: 1380))
+      let longer = try #require(allDay.work?.resized(.end, to: days[4]))
+      library.updateTask(timed.id) { $0.setCalendarWork(shorter) }
+      library.updateTask(allDay.id) { $0.setCalendarWork(longer) }
+    }
+    try await reopened { library, _ in
+      let trip = try #require(library.task(timed.id))
+      #expect(trip.work == nil && trip.schedule == Schedule(days[1], Clock("23:00"), to: Clock("09:00")))
+      #expect(library.task(allDay.id)?.work?.last == days[4] && library.task(allDay.id)?.due == days[4])
+    }
+  }
+
   @Test func keepsWorkSeparateFromTheDeadline() async throws {
     let days = day.following(7)
     var planned = TaskItem(title: "Draft article")

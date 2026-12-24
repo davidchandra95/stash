@@ -94,6 +94,7 @@ struct FilterForm: View {
     let selection = Set(filter[keyPath: chosen])
     let labels = options.filter { selection.contains($0.0) }.map(\.1)
     let summary = labels.isEmpty ? any : labels.joined(separator: ", ")
+    let count = "\(labels.count) selected"
     return CreationRow(title: title) {
       Dropdown(width: 254, allowsMultiple: true) {
         [MenuChoice(any, "minus", selected: selection.isEmpty) { filter[keyPath: chosen] = [] }, .divider] +
@@ -103,7 +104,14 @@ struct FilterForm: View {
             else { filter[keyPath: chosen].append(value) }
           }
         }
-      } label: { CreationValue(summary) }
+      } label: {
+        if labels.count > 1 {
+          ViewThatFits(in: .horizontal) {
+            CreationValue(summary)
+            CreationValue(count).help(summary)
+          }
+        } else { CreationValue(summary) }
+      }
       .disabled(options.isEmpty).opacity(options.isEmpty ? 0.55 : 1)
       .accessibilityLabel("\(title), \(summary)")
     }

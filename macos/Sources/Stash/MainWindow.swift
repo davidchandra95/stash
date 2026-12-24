@@ -85,6 +85,7 @@ struct MainWindow: View {
     .animation(.easeOut(duration: 0.12), value: app.overlay)
     .messageMotion(app, isOff: !app.preferences.hasMotion || reducesMotion)
     .environment(\.showsCounts, app.preferences.showsCounts)
+    .environment(\.calendarFirstWeekday, app.calendar.options.firstWeekday)
     .environment(app.reminders)
     .foregroundStyle(Color.ink)
     .background(Color.paper)

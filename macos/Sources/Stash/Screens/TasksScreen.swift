@@ -131,11 +131,12 @@ private struct TaskTabs: View {
     Button(action: action) {
       HStack(spacing: 6) {
         if let symbol { Icon(symbol, size: 15) }
-        Text(title).lineLimit(1)
+        Text(title).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220, alignment: .leading).fixedSize()
         if count > 0, app.preferences.showsCounts { Text("\(count)").monospacedDigit().opacity(0.65) }
       }
     }
     .buttonStyle(PillStyle(isOn: isOn))
+    .help(title)
     .focusable(false)
   }
 }

@@ -9,7 +9,6 @@ struct DayPill: View {
   var inForm = false
   var isRaised = false
   @State private var isOpen = false
-  @State private var month = Day.today.firstOfMonth
   var body: some View {
     let date = day.map { Day.format($0, inForm || $0.year != Day.today.year ? "d MMM yyyy" : "d MMM") } ?? "None"
     Group {
@@ -22,7 +21,7 @@ struct DayPill: View {
     .accessibilityLabel("\(title) date, \(day.map { Day.format($0, "d MMMM yyyy") } ?? "none")")
     .popover(isPresented: $isOpen, arrowEdge: .bottom) {
       VStack(spacing: 12) {
-        MonthCalendar(month: $month, selected: day) {
+        DayChooser(selected: day) {
           day = $0
           isOpen = false
         }
@@ -41,7 +40,6 @@ struct DayPill: View {
     }
   }
   private func show() {
-    month = (day ?? .today).firstOfMonth
     isOpen = true
   }
 }
@@ -69,13 +67,15 @@ struct TintPicker: View {
   }
 }
 
-/// Seven circles, Monday first. One day always stays on.
+/// Display order follows Calendar. Stored weekdays always use Monday = 1.
 struct WeekdayPicker: View {
   let days: Set<Int>
   let set: (Set<Int>) -> Void
+  @Environment(\.calendarFirstWeekday) private var firstWeekday
   var body: some View {
     HStack(spacing: 0) {
-      ForEach(1...7, id: \.self) { weekday in
+      ForEach(0..<7, id: \.self) { index in
+        let weekday = (index + firstWeekday + 6) % 7 + 1
         let name = TaskRepeat.weekdayNames[weekday - 1], isOn = days.contains(weekday)
         Button {
           if !isOn { set(days.union([weekday])) } else if days.count > 1 { set(days.subtracting([weekday])) }

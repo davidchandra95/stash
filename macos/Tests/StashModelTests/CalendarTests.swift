@@ -169,6 +169,77 @@ struct CalendarTests {
     #expect(CalendarLayout.entries([task], days: days, showsDone: false).isEmpty)
   }
 
+  @Test func calendarSelectionIncludesBothCellsAndKeepsTheRealEndTime() throws {
+    let tomorrow = try #require(today.adding(days: 1))
+    let forward = try #require(CalendarWork.selection(from: today, minute: 1380, through: tomorrow, minute: 15))
+    let reverse = CalendarWork.selection(from: tomorrow, minute: 15, through: today, minute: 1380)
+    #expect(reverse == forward)
+    #expect(forward.compactSchedule == Schedule(today, Clock("23:00"), to: Clock("00:30")))
+    var task = TaskItem(title: "Late call")
+    task.setCalendarWork(forward)
+    let first = try #require(CalendarLayout.blocks([task], on: today).first)
+    let last = try #require(CalendarLayout.blocks([task], on: tomorrow).first)
+    #expect(first.timeLabel == "23:00 to 24:00" && first.startsHere && !first.endsHere)
+    #expect(last.timeLabel == "0:00 to 0:30" && !last.startsHere && last.endsHere)
+    let short = try #require(CalendarWork.selection(from: today, minute: 600, through: today, minute: 600))
+    task.setCalendarWork(short)
+    let block = try #require(CalendarLayout.blocks([task], on: today, minimumMinutes: 30).first)
+    #expect(block.end == 630 && block.timeLabel == "10:00 to 10:15")
+    #expect(block.isPast(today, minute: 620))
+    let midnight = try #require(CalendarWork.selection(from: today, minute: 1425, through: today, minute: 1425))
+    #expect(midnight.last == today && midnight.compactSchedule?.endTime == Clock("00:00"))
+    #expect(CalendarWork.selection(from: today, minute: 600, through: tomorrow, minute: nil) == nil)
+    let fullDay = try #require(CalendarWork.selection(from: today, minute: 600, through: tomorrow, minute: 585))
+    #expect(fullDay.compactSchedule == nil && fullDay.last == tomorrow)
+    let spring = Day("2026-03-07")!, sunday = Day("2026-03-08")!
+    let overnight = try #require(CalendarWork.selection(from: spring, minute: 600, through: sunday, minute: 585))
+    #expect(overnight.compactSchedule == nil && overnight.last == sunday)
+    let limit = Day("9999-12-31")!
+    #expect(CalendarWork.selection(from: today, minute: nil, through: limit, minute: nil) == nil)
+  }
+
+  @Test func allDayBarsKeepOneLaneAndSeparateDeadlines() throws {
+    let days = today.following(7)
+    var trip = TaskItem(title: "Trip")
+    trip.due = days[6]
+    trip.work = CalendarWork(.allDay(today.adding(days: -2)!, days[3]), linked: false)
+    var away = TaskItem(title: "Away")
+    away.setCalendarWork(CalendarWork(.allDay(days[2], days[5]), linked: true))
+    var call = TaskItem(title: "Call")
+    call.schedule = Schedule(days[2], Clock("12:00"))
+    let entries = CalendarLayout.entries([trip, away, call], days: days, showsDone: true)
+    let bars = CalendarLayout.allDayBars(entries, days: days)
+    #expect(bars.map(\.task.id) == [trip.id, away.id, trip.id])
+    #expect(bars.map(\.column) == [0, 2, 6] && bars.map(\.span) == [4, 4, 1])
+    #expect(bars.map(\.row) == [0, 1, 0] && Set(bars.map(\.id)).count == 3)
+  }
+
+  @Test func resizesRangesAtEitherEndWithoutMovingTheDeadline() throws {
+    let days = today.following(8)
+    var task = TaskItem(title: "Research")
+    task.due = days[7]
+    task.place(.time(today, minute: 600), fromTray: true)
+    let point = try #require(task.calendarWork)
+    #expect(point.resized(.start, to: today, minute: 540) == nil)
+    let long = try #require(point.resized(.end, to: days[2], minute: 900))
+    task.setCalendarWork(long)
+    #expect(task.due == days[7] && task.time == nil && task.work?.last == days[2])
+    let moved = try #require(long.resized(.start, to: days[1], minute: 720))
+    task.setCalendarWork(moved)
+    #expect(task.due == days[7] && task.work?.first == days[1] && task.work?.last == days[2])
+    let small = try #require(moved.resized(.start, to: days[3], minute: 720))
+    #expect(small.start == Date(days[2], Clock("14:45")!))
+    let allDay = try #require(CalendarWork.selection(from: days[3], minute: nil, through: today, minute: nil))
+    #expect(allDay.first == today && allDay.last == days[3])
+    #expect(allDay.resized(.start, to: days[7])?.first == days[3])
+    #expect(allDay.resized(.end, to: days[5])?.last == days[5])
+    let linked = try #require(CalendarWork.selection(from: today, minute: 600, through: days[1], minute: 840))
+    task.setCalendarWork(linked)
+    #expect(task.work == linked && task.due == days[1] && task.time == nil)
+    task.setCalendarWork(try #require(linked.resized(.end, to: today, minute: 590)))
+    #expect(task.work == nil && task.due == today && task.length == 15)
+  }
+
   @Test func sortsByOpenTasks() throws {
     let library = try Library.sample(now: today.date)
     var late = TaskItem(title: "Follow up")

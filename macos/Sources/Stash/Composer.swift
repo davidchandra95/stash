@@ -17,6 +17,8 @@ final class Composer {
     var priority = Priority.none
     var projectID: String?
     var schedule: (day: Day, time: Clock?)?
+    /// A dragged selection takes precedence over the usual length for a new task.
+    var calendarRange: CalendarWork?
     var tags: [String] = []
   }
 
@@ -54,7 +56,8 @@ final class Composer {
   private static func fresh(_ defaults: Defaults, _ usual: Preferences.NewTasks) -> TaskDraft {
     let priority = defaults.priority == .none ? usual.priority : defaults.priority
     var draft = TaskDraft(due: defaults.isToday ? .today : nil, priority: priority, length: usual.length, projectID: defaults.projectID)
-    if let (day, time) = defaults.schedule { draft.setSchedule(Schedule(day, time, to: time?.adding(minutes: usual.length))) }
+    if let range = defaults.calendarRange { draft.setSchedule(range.compactSchedule ?? Schedule(range.last)) }
+    else if let (day, time) = defaults.schedule { draft.setSchedule(Schedule(day, time, to: time?.adding(minutes: usual.length))) }
     for tag in defaults.tags { draft.setTag(tag, true) }
     return draft
   }
@@ -116,13 +119,21 @@ final class Composer {
   }
   /// Nothing was typed or chosen yet.
   var isUntouched: Bool { !isEditing && !showsDetails && draft == blank }
+  /// Moving the date shifts the whole span. Choosing an explicit time replaces it,
+  /// just as in the task inspector. A cleared date leaves the task unscheduled.
+  var work: CalendarWork? {
+    guard let range = defaults.calendarRange, range.compactSchedule == nil,
+          let day = draft.due, draft.time == nil else { return nil }
+    return day == range.last ? range : range.shifted(days: range.last.days(until: day))
+  }
   func leave() { cursor = InputField.leave }
   func focusEnd() { cursor = (draft.text as NSString).length }
 
   /// Returns the finished task and starts a new one. Nil when nothing was typed.
   func submit() -> TaskItem? {
     guard !draft.isEmpty else { return nil }
-    let task = draft.task()
+    var task = draft.task()
+    if let work { task.setCalendarWork(work) }
     reset()
     return task
   }
@@ -253,13 +264,14 @@ struct ComposerSuggestions: View {
         Button(action: item.choose) {
           HStack(spacing: 10) {
             Icon(item.symbol, size: 15).foregroundStyle(item.color).frame(width: 18)
-            Text(item.title).font(.system(size: 15))
+            Text(item.title).font(.system(size: 14, weight: .medium)).lineLimit(1).truncationMode(.middle)
             Spacer()
           }
           .padding(.horizontal, 10)
-          .frame(height: 36)
+          .frame(height: DropdownList.rowHeight)
         }
         .buttonStyle(RowButtonStyle(isSelected: index == composer.highlighted, radius: 8, isRaised: true))
+        .help(item.title)
         .focusable(false)
       }
     }
@@ -316,18 +328,19 @@ struct ComposerChips: View {
         } label: {
           Chip(title: project?.name ?? "Inbox", symbol: project == nil ? "inbox" : "dot", color: project?.tint.waves[0])
         }
-        .fixedSize()
         .accessibilityLabel("Project, \(project?.name ?? "Inbox")")
+        .help(project?.name ?? "Inbox")
       }
       ChipFrame(clear: draft.due == nil ? nil : ("Remove date", { composer.setSchedule(Schedule()) })) {
         Button {
           page = .calendar
           showsDate = true
         } label: {
-          Chip(title: draft.when ?? "Date", symbol: draft.repeats == nil ? "calendar-days" : "repeat", isSet: draft.due != nil, isClearable: draft.due != nil)
+          Chip(title: composer.work?.label(draft.today) ?? draft.when ?? "Date",
+               symbol: draft.repeats == nil ? "calendar-days" : "repeat", isSet: draft.due != nil, isClearable: draft.due != nil)
         }
         .buttonStyle(.plain)
-        .help(draft.repeats?.label ?? "Set date")
+        .help(composer.work?.label(draft.today) ?? draft.repeats?.label ?? draft.when ?? "Set date")
       }
       .popover(isPresented: $showsDate, arrowEdge: .bottom) { SchedulePicker(draft.schedule, page: page, choose: composer.setSchedule) }
       .onChange(of: showsDate) { if !showsDate { composer.focusEnd() } }
@@ -461,6 +474,7 @@ private struct Chip: View {
     HStack(spacing: 6) {
       Icon(symbol, size: 14).foregroundStyle(color ?? .secondaryInk)
       Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(isSet ? Color.ink : .secondaryInk)
+        .lineLimit(1).truncationMode(.middle)
     }
     .padding(.leading, 10).padding(.trailing, isClearable ? 0 : 10)
     .frame(height: 28)
@@ -489,7 +503,7 @@ struct TagPicker: View {
   let tags: [String]
   let set: (String, Bool) -> Void
   @State private var text = ""
-  @State private var highlighted = 0
+  @State private var highlighted: Int?
   @Environment(\.dismiss) private var dismiss
 
   /// What was typed, the way a tag is written.
@@ -503,49 +517,62 @@ struct TagPicker: View {
     let found = typed.map { typed in all.filter { $0.localizedStandardContains(typed) } } ?? all
     let choices = found + (typed.map { all.contains($0) ? [] : [$0] } ?? [])
     VStack(alignment: .leading, spacing: 8) {
-      InputField(text: $text, placeholder: "Find or add a tag", takesFocus: true) { key, _ in
+      InputField(text: $text, placeholder: "Find or add a tag", takesFocus: true, onKey: { key, _ in
         switch key {
-        case .up where !choices.isEmpty: highlighted = (highlighted + choices.count - 1) % choices.count
-        case .down where !choices.isEmpty: highlighted = (highlighted + 1) % choices.count
+        case .up where !choices.isEmpty: highlighted = ((highlighted ?? 0) + choices.count - 1) % choices.count
+        case .down where !choices.isEmpty: highlighted = ((highlighted ?? -1) + 1) % choices.count
         case .submit:
-          if text.isEmpty { dismiss() } else if choices.indices.contains(highlighted) { choose(choices[highlighted]) }
-        case .escape: dismiss()
+          if let highlighted, choices.indices.contains(highlighted) { choose(choices[highlighted]) }
+          else if text.isEmpty { dismiss() }
+        case .escape:
+          if text.isEmpty { dismiss() } else { text = "" }
         default: return false
         }
         return true
-      }
+      })
       .padding(.horizontal, 10).padding(.vertical, 6)
       .background(Color.raisedFill, in: .rect(cornerRadius: 9))
-      StashScrollView {
-        VStack(spacing: 0) {
-          ForEach(Array(choices.enumerated()), id: \.element) { index, tag in
-            let isOn = tags.contains(tag)
-            Button { choose(tag) } label: {
-              HStack(spacing: 8) {
-                Icon(all.contains(tag) ? "hash" : "plus", size: 15).foregroundStyle(Color.secondaryInk).frame(width: 16)
-                Text(all.contains(tag) ? tag : "Add “\(tag)”").font(.system(size: 14)).lineLimit(1)
-                Spacer(minLength: 4)
-                if isOn { Icon("check", size: 15, stroke: 3) }
+      if choices.isEmpty {
+        Text("Type a name to add a tag").font(.system(size: 13)).foregroundStyle(Color.secondaryInk)
+          .padding(.leading, 8).frame(height: DropdownList.rowHeight)
+      } else {
+        ScrollViewReader { proxy in
+          StashScrollView(rowInset: 5) {
+            LazyVStack(spacing: 0) {
+              ForEach(choices.indices, id: \.self) { index in
+                let tag = choices[index], isOn = tags.contains(tag), isNew = index == found.count
+                Button { choose(tag) } label: {
+                  HStack(spacing: 8) {
+                    Icon(isNew ? "plus" : "hash", size: 16).foregroundStyle(Color.secondaryInk)
+                    Text(isNew ? "Add “\(tag)”" : tag).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    if isOn { Icon("check", size: 16).foregroundStyle(Color.accent) }
+                  }
+                  .font(.system(size: 14, weight: .medium))
+                  .padding(.horizontal, 9).frame(height: DropdownList.rowHeight).contentShape(.rect)
+                }
+                .buttonStyle(RowButtonStyle(isSelected: index == highlighted, radius: 7, isRaised: true))
+                .focusable(false).help(tag).id(index)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
               }
-              .padding(.horizontal, 8).frame(height: 32)
             }
-            .buttonStyle(RowButtonStyle(isSelected: index == highlighted && !text.isEmpty, radius: 8, isRaised: true))
-            .focusable(false)
-            .accessibilityAddTraits(isOn ? .isSelected : [])
           }
+          .frame(height: CGFloat(min(7, choices.count)) * DropdownList.rowHeight)
+          .onChange(of: highlighted) { if let highlighted { proxy.scrollTo(highlighted) } }
+          .onChange(of: text) { proxy.scrollTo(0, anchor: .top) }
         }
       }
-      .frame(height: CGFloat(min(7, max(1, choices.count))) * 32)
     }
     .foregroundStyle(Color.ink)
     .padding(10)
     .frame(width: 230)
     .background(Color.raised)
-    .onChange(of: text) { highlighted = 0 }
+    .onChange(of: text) { highlighted = text.isEmpty ? nil : 0 }
   }
   private func choose(_ tag: String) {
     set(tag, !tags.contains(tag))
     text = ""
+    highlighted = nil
   }
 }
 
@@ -553,9 +580,10 @@ struct TagPicker: View {
 struct ComposerFrame: View {
   var isOpen = true
   var isRaised = false
+  var outlined = false
   var body: some View {
-    RoundedRectangle(cornerRadius: 12).fill(isOpen ? Color.raised : isRaised ? .raisedFill : .fill)
-      .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(isOpen ? Color.ink : .clear, lineWidth: 2))
+    RoundedRectangle(cornerRadius: 12).fill(isOpen ? Color.raised : outlined ? .clear : isRaised ? .raisedFill : .fill)
+      .strokeBorder(isOpen ? Color.ink : outlined ? .line : .clear, lineWidth: isOpen ? 2 : 1)
   }
 }
 
@@ -565,11 +593,13 @@ struct AddTaskField: View {
   let placeholder: String
   /// On something that is as light as the closed field in the dark.
   private let isRaised: Bool
+  private let outlined: Bool
   @State private var composer: Composer
   @State private var isOpen = false
 
-  init(_ app: AppModel, _ placeholder: String, _ defaults: Composer.Defaults = .init(), isRaised: Bool = false) {
+  init(_ app: AppModel, _ placeholder: String, _ defaults: Composer.Defaults = .init(), isRaised: Bool = false, outlined: Bool = false) {
     (self.app, self.placeholder, self.isRaised) = (app, placeholder, isRaised)
+    self.outlined = outlined
     _composer = State(initialValue: app.composer(defaults))
   }
   var body: some View {
@@ -579,7 +609,7 @@ struct AddTaskField: View {
     ) { isFocused in
       if isFocused { isOpen = true } else if composer.isUntouched { isOpen = false }
     }
-    .background { ComposerFrame(isOpen: isOpen, isRaised: isRaised) }
+    .background { ComposerFrame(isOpen: isOpen, isRaised: isRaised, outlined: outlined) }
     .zIndex(1)
     .onChange(of: app.preferences.newTasks) { composer.refresh() }
   }

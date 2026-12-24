@@ -294,6 +294,7 @@ private struct PropertyLine<Mark: View>: View {
         HStack(spacing: 8) {
           mark
           Text(value ?? "None").monospacedDigit().lineLimit(2).multilineTextAlignment(.leading)
+            .help(value ?? "None")
         }
         .foregroundStyle(value == nil ? Color.secondaryInk : color)
         Spacer(minLength: 0)

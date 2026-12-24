@@ -58,6 +58,25 @@ struct ShellTests {
 
   // MARK: Mouse
 
+  private func click(_ target: NSWindow, _ point: CGPoint) async throws {
+    for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+      let event = try #require(NSEvent.mouseEvent(with: kind, location: target.contentView!.convert(point, to: nil),
+        modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber,
+        context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+      NSApp.sendEvent(event)
+      try await settle(0.05)
+    }
+    try await settle(0.25)
+  }
+
+  private func press(_ popup: NSWindow, _ key: String, _ code: UInt16) async throws {
+    let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: popup.windowNumber, context: nil,
+      characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+    NSApp.sendEvent(event)
+    try await settle(0.12)
+  }
+
   @Test func givesTheTopBarItsClicks() async throws {
     let frame = try #require(window.contentView?.superview)
     for area in Area.allCases {
@@ -532,17 +551,6 @@ struct ShellTests {
 
   @Test func creationFormExpandsAndDismissesOutside() async throws {
     let content = try #require(window.contentView)
-    func click(_ point: CGPoint) async throws {
-      for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-        let event = try #require(NSEvent.mouseEvent(with: kind, location: content.convert(point, to: nil),
-          modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-          context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-        NSApp.sendEvent(event)
-        try await settle(0.05)
-      }
-      try await settle(0.3)
-    }
-
     window.setContentSize(NSSize(width: 720, height: 480))
     window.alphaValue = 0
     window.orderBack(nil)
@@ -553,7 +561,7 @@ struct ShellTests {
     try await type("A draft")
     let field = try #require(window.firstResponder as? LineView)
     let before = content.convert(field.bounds, from: field)
-    try await click(CGPoint(x: before.maxX - 18, y: before.midY - 43))
+    try await click(window, CGPoint(x: before.maxX - 18, y: before.midY - 43))
     let after = content.convert(field.bounds, from: field)
     #expect(after.minY < before.minY && after.minY > 0, "The options fit in the shortest window")
     #expect(field.string == "A draft" && app.overlay == .project)
@@ -562,7 +570,7 @@ struct ShellTests {
       content.cacheDisplay(in: content.bounds, to: image)
       try image.representation(using: .png, properties: [:])!.write(to: URL(filePath: folder).appending(path: "Project-options.png"))
     }
-    try await click(CGPoint(x: 80, y: 180))
+    try await click(window, CGPoint(x: 80, y: 180))
     #expect(app.overlay == nil && app.projectID == nil)
   }
 
@@ -579,6 +587,78 @@ struct ShellTests {
     try await settle(0.3)
     let project = try #require(app.library.project(app.projectID))
     #expect(project.name == "Plants" && project.details == "Buy seeds")
+  }
+
+  @Test func choosesDatesInProjectAndHabitForms() async throws {
+    window.setContentSize(NSSize(width: 720, height: 480))
+    window.alphaValue = 0
+    window.orderBack(nil)
+    defer { window.orderOut(nil) }
+    app.calendar.options.firstWeekday = 0
+    let content = try #require(window.contentView)
+    let book = app.library.addNotebook(named: "Hydrangea research, project planning and customer interviews", tint: .blue)
+    func open(_ field: LineView, offset: CGFloat) async throws -> NSWindow {
+      let rect = content.convert(field.bounds, from: field)
+      try await click(window, CGPoint(x: rect.midX, y: rect.midY + offset))
+      let popup = try #require(window.childWindows?.first(where: { $0.isVisible }))
+      popup.alphaValue = 0
+      return popup
+    }
+    app.show(.projects)
+    app.newProject(from: .page)
+    try await settle(0.35)
+    let project = try #require(window.firstResponder as? LineView)
+    try await type("Research")
+    let books = try await open(project, offset: 45)
+    defer { books.orderOut(nil) }
+    let search = try #require(fields(books.contentView).first { $0.owner.placeholder == "Find a notebook" })
+    search.insertText("hydrangea", replacementRange: search.selectedRange())
+    try await settle()
+    _ = search.owner.onKey(.submit, search.selectedRange())
+    try await settle(0.3)
+    #expect(!books.isVisible && app.overlay == .project)
+    let ends = try await open(project, offset: 88)
+    defer { ends.orderOut(nil) }
+    try await press(ends, "\u{f701}", 125)
+    try await press(ends, "\r", 36)
+    try await settle(0.25)
+    #expect(!ends.isVisible && app.overlay == .project && project.string == "Research")
+    window.makeFirstResponder(project)
+    try await returnKey()
+    try await settle(0.25)
+    let saved = try #require(app.library.project(app.projectID))
+    #expect(saved.notebookID == book.id && saved.end == app.today.adding(days: 7))
+
+    app.show(.habits)
+    app.newHabit(from: .page)
+    try await settle(0.35)
+    let habit = try #require(window.firstResponder as? LineView)
+    try await type("Stretch")
+    let starts = try await open(habit, offset: 45)
+    defer { starts.orderOut(nil) }
+    try await press(starts, "\u{f703}", 124)
+    try await press(starts, "\u{1b}", 53)
+    try await settle(0.25)
+    #expect(!starts.isVisible && app.overlay == .habit)
+    func changeRepeat(down: Bool) async throws {
+      let menu = try await open(habit, offset: 88)
+      defer { menu.orderOut(nil) }
+      try await press(menu, down ? "\u{f701}" : "\u{f700}", down ? 125 : 126)
+      try await press(menu, "\r", 36)
+      try await settle(0.25)
+      #expect(!menu.isVisible && app.overlay == .habit)
+    }
+    try await changeRepeat(down: true)
+    let rect = content.convert(habit.bounds, from: habit)
+    // With Sunday first the leftmost button toggles stored weekday 7.
+    try await click(window, CGPoint(x: rect.minX + 88, y: rect.midY + 130))
+    try await changeRepeat(down: true)
+    try await changeRepeat(down: false)
+    window.makeFirstResponder(habit)
+    try await returnKey()
+    let newHabit = try #require(app.library.habits.last)
+    #expect(newHabit.name == "Stretch" && newHabit.start == app.today)
+    #expect(newHabit.frequency == .weekdays([1, 2, 3, 4, 5, 7]))
   }
 
   @Test func creationFormsKeepFocusAndCancelCleanly() async throws {
@@ -807,6 +887,339 @@ struct ShellTests {
     #expect(app.note?.doc.textContent == "From another editor")
   }
 
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"] != nil))
+  func drawsCrowdedCalendarAndLongLabels() async throws {
+    let folder = URL(filePath: ProcessInfo.processInfo.environment["STASH_SNAPSHOTS"]!)
+    let project = Project(name: "Quarterly customer feedback and product development planning", tint: .violet)
+    app.library.add(project)
+    let week = app.today.startOfWeek(1).adding(days: 7)!.following(7)
+    let names = ["Customer interviews with the international partnerships team",
+                 "Review vendor proposals", "Book a meeting room", "Workshop", "Lunch and catch up"]
+    let events = [(1, 540, 660), (1, 570, 615), (1, 585, 645), (3, 600, 720), (4, 750, 795)]
+    var tasks: [TaskItem] = []
+    for (index, event) in events.enumerated() {
+      var task = TaskItem(title: names[index])
+      task.schedule = Schedule(week[event.0], Clock(minutes: event.1), to: Clock(minutes: event.2))
+      task.projectID = [project.id, "shop", "beds", "shop", project.id][index]
+      task.tags = ["international-partnerships-working-group", "customer-research"]
+      app.library.add(task)
+      tasks.append(task)
+    }
+    var trip = TaskItem(title: "Annual planning retreat")
+    trip.setCalendarWork(CalendarWork(.allDay(week[2], week[4]), linked: true))
+    app.library.add(trip)
+    var filter = TaskFilter(name: "Product planning and customer feedback across all regions")
+    filter.tags = tasks[0].tags
+    filter.projects = [project.id, "shop"]
+    app.preferences.filters.append(filter)
+    app.calendar.date = week[1]
+    for (mode, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+      window.appearance = NSAppearance(named: appearance)
+      app.preferences.accent = mode == "light" ? .blue : .teal
+      for (width, height) in [(1280, 800), (900, 650), (720, 480)] {
+        window.setContentSize(NSSize(width: width, height: height))
+        func capture(_ name: String) async throws {
+          try await settle(0.3)
+          let view = try #require(window.contentView)
+          view.layoutSubtreeIfNeeded()
+          let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+          view.cacheDisplay(in: view.bounds, to: image)
+          try image.representation(using: .png, properties: [:])!.write(to: folder.appending(path: "\(name)-\(width)-\(mode).png"))
+        }
+        app.show(.calendar)
+        app.calendar.view = .week
+        try await capture("overlap")
+        app.selectTask(tasks[0].id)
+        try await capture("inspector")
+        app.openFilter(filter.id)
+        try await capture("long-filter")
+        app.editFilter(filter.id)
+        try await capture("long-form")
+        app.dismissOverlay()
+      }
+    }
+  }
+
+  @Test func calendarKeysRespectTypingAndOverlays() async throws {
+    app.show(.calendar)
+    try await settle(0.25)
+    func press(_ key: String, _ modifiers: NSEvent.ModifierFlags = []) -> Bool {
+      app.useCalendarKey(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0)!)
+    }
+    window.makeFirstResponder(nil)
+    #expect(press("d") && app.calendar.view == .day)
+    #expect(press("\u{f703}") && app.calendar.date == app.today.adding(days: 1))
+    #expect(press("\u{f702}") && app.calendar.date == app.today)
+    #expect(press("3") && app.calendar.view == .month)
+    #expect(press("y") && app.calendar.view == .year)
+    #expect(press("5") && app.calendar.view == .agenda)
+    #expect(press("w") && app.calendar.view == .week)
+    #expect(!press("1", .command) && !press("m", .control))
+    #expect(press("n") && app.calendar.slot?.fromHeader == true)
+    #expect(!press("m"))
+    app.calendar.slot = nil
+    try await settle()
+    let input = try field("Add to Inbox")
+    #expect(window.makeFirstResponder(input))
+    #expect(!press("w") && !press("t") && !press("\u{f703}"))
+    try await type("watch")
+    #expect(input.string == "watch")
+    window.makeFirstResponder(nil)
+    app.present(.search)
+    #expect(!press("d") && app.calendar.view == .week)
+    app.dismissOverlay()
+    app.show(.tasks)
+    #expect(!press("d"))
+  }
+
+  @Test func calendarPreviewAndUndoRespectWorkAndDeadline() throws {
+    let drag = app.calendar.drag, days = app.today.following(7)
+    drag.days = days
+    drag.allDayArea = CGRect(x: 0, y: 0, width: 700, height: 80)
+    drag.hoursArea = CGRect(x: 0, y: 80, width: 700, height: 24 * 54)
+    drag.hoursInSight = drag.hoursArea
+    let first = point(1, minute: 543), last = point(1, minute: 662)
+    drag.select(on: days[1], timed: true, from: last, to: first)
+    let selection = try #require(drag.finishSelection())
+    let composer = app.composer(.init(calendarRange: selection.range))
+    composer.text = "Prototype review"
+    let task = try #require(composer.submit())
+    #expect(task.schedule == Schedule(days[1], Clock("09:00"), to: Clock("11:15")))
+    drag.select(on: days[1], timed: true, from: first, to: last)
+    drag.cancel()
+    drag.select(on: days[1], timed: true, from: first, to: point(2, minute: 720))
+    #expect(drag.finishSelection() == nil)
+    drag.select(on: days[1], timed: true, from: first, to: point(2, minute: 720))
+    let wide = try #require(drag.finishSelection()?.range)
+    let trip = app.composer(.init(calendarRange: wide))
+    trip.text = "Trip"
+    #expect(trip.submit()?.work == wide)
+    trip.text = "Change time"
+    trip.setSchedule(Schedule(days[3], Clock("12:00")))
+    #expect(trip.submit()?.work == nil)
+    let a = CGPoint(x: 120, y: 40), b = CGPoint(x: 470, y: 40)
+    drag.select(on: days[1], timed: false, from: a, to: b)
+    let span = try #require(drag.finishSelection()?.range)
+    #expect(span.first == days[1] && span.last == days[4])
+    var dated = TaskItem(title: "Independent deadline")
+    dated.due = days[6]
+    dated.place(.time(days[1], minute: 600), fromTray: true)
+    dated.place(.length(60))
+    app.library.add(dated)
+    drag.move(dated, .resize(.start), to: first)
+    #expect(drag.preview?.work?.start == Date(days[1], Clock("09:00")!))
+    #expect(drag.landingTime == drag.preview)
+    #expect(app.library.task(dated.id)?.work == dated.work)
+    let move = try #require(drag.finish())
+    app.reschedule(move.before, move.after)
+    #expect(app.library.task(dated.id)?.due == days[6] && app.library.task(dated.id)?.work == move.after.work)
+    app.undoToast()
+    #expect(app.library.task(dated.id)?.work == dated.work)
+    drag.move(dated, .chip(days[6]), to: a)
+    #expect(drag.preview?.due == days[1])
+    #expect(drag.landingTime == nil && drag.landingWork == nil)
+    _ = drag.finish()
+    var away = TaskItem(title: "Away")
+    away.setCalendarWork(span)
+    drag.move(away, .resize(.end), to: CGPoint(x: 560, y: 32))
+    #expect(drag.finish()?.after.work?.last == days[5])
+  }
+
+  @Test func calendarKeepsVisibleTimeAndRevealsTheRequestedDate() async throws {
+    window.setContentSize(NSSize(width: 900, height: 650))
+    app.show(.calendar)
+    try await settle(0.3)
+    let calendar = app.calendar, drag = calendar.drag
+    drag.scrollBy(-2000)
+    try await settle()
+    drag.scrollBy(540)
+    try await settle()
+    calendar.options.hourHeight = 72
+    try await settle(0.25)
+    #expect(abs(drag.minute(at: drag.hoursInSight.minY) - 600) < 2)
+    let last = Day("2026-08-31")!
+    calendar.date = last
+    calendar.view = .month
+    try await settle(0.3)
+    #expect(drag.weekHeights.count == 6)
+    drag.scrollBy(-2000)
+    try await settle()
+    #expect(drag.monthArea.maxY > drag.monthInSight.maxY)
+    calendar.reveal(last)
+    try await settle(0.2)
+    #expect(abs(drag.monthArea.maxY - drag.monthInSight.maxY) < 1)
+  }
+
+  private func showCalendarForGestures() async throws {
+    window.alphaValue = 0
+    window.orderBack(nil)
+    // An inactive test window normally discards gestures until the first activation.
+    let host = NSHostingView(rootView: MainWindow(app: app).allowsWindowActivationEvents())
+    host.sizingOptions = []
+    window.contentView = host
+    app.calendar.date = app.today.adding(days: 35)!
+    app.show(.calendar)
+    try await settle(0.4)
+  }
+
+  private func calendarMouse(_ kind: NSEvent.EventType, _ point: CGPoint) async throws {
+    let content = try #require(window.contentView)
+    let hit = CGPoint(x: point.x, y: point.y + 56)
+    let event = try #require(NSEvent.mouseEvent(with: kind, location: content.convert(hit, to: nil),
+      modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+      context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    NSApp.sendEvent(event)
+    try await settle(0.05)
+  }
+
+  @Test func calendarDatePopoverOwnsArrowsAndEscape() async throws {
+    defer { window.orderOut(nil) }
+    try await showCalendarForGestures()
+    let start = Day("2027-01-31")!
+    app.calendar.date = start
+    app.calendar.options.firstWeekday = 0
+    try await settle()
+    func chooser() async throws -> NSWindow {
+      let title = CGPoint(x: 95, y: 32)
+      try await calendarMouse(.leftMouseDown, title)
+      try await calendarMouse(.leftMouseUp, title)
+      try await settle(0.35)
+      let popup = try #require(window.childWindows?.first(where: { $0.isVisible }))
+      popup.alphaValue = 0
+      return popup
+    }
+    let popup = try await chooser()
+    defer { popup.orderOut(nil) }
+    try await press(popup, "\u{f703}", 124)
+    try await press(popup, "\u{f701}", 125)
+    #expect(app.calendar.date == start)
+    try await press(popup, "\r", 36)
+    try await settle(0.3)
+    #expect(app.calendar.date == start.adding(days: 8) && !popup.isVisible)
+    let other = try await chooser()
+    defer { other.orderOut(nil) }
+    try await press(other, "\u{f702}", 123)
+    try await press(other, "\u{1b}", 53)
+    try await settle(0.3)
+    #expect(app.calendar.date == start.adding(days: 8) && !other.isVisible)
+  }
+
+  @Test func tagPickerNavigatesUnfilteredAndLongLists() async throws {
+    var source = TaskItem(title: "Tagged")
+    source.tags = (0..<12).map { String(format: "test-group-%02d", $0) }
+    app.library.add(source)
+    var result: String?
+    let host = NSHostingView(rootView: TagPicker(library: app.library, tags: []) { tag, _ in result = tag })
+    window.contentView = host
+    try await settle(0.2)
+    let input = try field("Find or add a tag")
+    window.makeFirstResponder(input)
+    try await key("\u{f700}", code: 126)
+    try await returnKey()
+    #expect(result == app.library.taskTags.sorted().last)
+    try await down()
+    try await returnKey()
+    #expect(result == app.library.taskTags.sorted().first)
+    try await type("test-group-")
+    for _ in 0..<9 { try await down() }
+    try await returnKey()
+    #expect(result == "test-group-09" && input.string.isEmpty)
+    try await type("new tag")
+    try await escape()
+    #expect(input.string.isEmpty && result == "test-group-09")
+    try await type("new tag")
+    try await returnKey()
+    #expect(result == "new-tag")
+  }
+
+  @Test func dragOnCalendarOpensRangeDraft() async throws {
+    defer { window.orderOut(nil) }
+    try await showCalendarForGestures()
+    let mouse = calendarMouse
+    let day = app.calendar.days[2]
+    let a = point(2, minute: 548), b = point(2, minute: 653)
+    try await mouse(.leftMouseDown, a)
+    try await mouse(.leftMouseUp, a)
+    try await settle(0.3)
+    #expect(app.calendar.slot == .init(day: day, minute: 540))
+    app.calendar.slot = nil
+    try await settle(0.4)
+    try await mouse(.leftMouseDown, a)
+    try await mouse(.leftMouseDragged, point(2, minute: 560))
+    try await mouse(.leftMouseDragged, point(2, minute: 600))
+    try await mouse(.leftMouseDragged, b)
+    let preview = app.calendar.drag.selection
+    try await mouse(.leftMouseUp, b)
+    try await settle(0.3)
+    #expect(preview?.range?.compactSchedule == Schedule(day, Clock("09:00"), to: Clock("11:00")))
+    #expect(app.calendar.slot == preview && !app.calendar.drag.isActive)
+    let popover = try #require(window.childWindows?.first(where: { $0.isVisible }))
+    popover.alphaValue = 0
+    defer { popover.orderOut(nil) }
+    let field = try #require(fields(popover.contentView).first { $0.owner.placeholder == "What’s the plan?" })
+    field.insertText("Design review", replacementRange: field.selectedRange())
+    _ = field.owner.onKey(.submit, field.selectedRange())
+    try await settle(0.3)
+    let saved = try #require(app.library.tasks.first { $0.title == "Design review" })
+    #expect(saved.schedule == Schedule(day, Clock("09:00"), to: Clock("11:00")))
+    #expect(app.calendar.slot == nil)
+    let top = point(2, minute: 543), earlier = point(2, minute: 510)
+    try await mouse(.leftMouseDown, top)
+    try await mouse(.leftMouseDragged, point(2, minute: 530))
+    try await mouse(.leftMouseDragged, earlier)
+    try await mouse(.leftMouseUp, earlier)
+    #expect(app.library.task(saved.id)?.schedule == Schedule(day, Clock("08:30"), to: Clock("11:00")))
+    app.undoToast()
+    #expect(app.library.task(saved.id)?.schedule == saved.schedule)
+  }
+
+  @Test func allDayRangeCanBeCreatedMovedAndResized() async throws {
+    defer { window.orderOut(nil) }
+    try await showCalendarForGestures()
+    let days = app.calendar.days
+    let strip = app.calendar.drag.allDayArea
+    let width = strip.width / 7
+    func at(_ column: CGFloat) -> CGPoint {
+      CGPoint(x: strip.minX + width * column, y: strip.maxY - 18)
+    }
+    func drag(_ from: CGPoint, _ to: CGPoint) async throws {
+      try await calendarMouse(.leftMouseDown, from)
+      try await calendarMouse(.leftMouseDragged, CGPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2))
+      try await calendarMouse(.leftMouseDragged, to)
+      try await calendarMouse(.leftMouseUp, to)
+      try await settle(0.25)
+    }
+    try await drag(at(3.5), at(1.5))
+    let range = CalendarWork(.allDay(days[1], days[3]), linked: true)
+    #expect(app.calendar.slot?.range == range)
+    let popover = try #require(window.childWindows?.first(where: { $0.isVisible }))
+    popover.alphaValue = 0
+    defer { popover.orderOut(nil) }
+    let input = try #require(fields(popover.contentView).first { $0.owner.placeholder == "What’s the plan?" })
+    input.insertText("Planning retreat", replacementRange: input.selectedRange())
+    _ = input.owner.onKey(.submit, input.selectedRange())
+    try await settle(0.35)
+    let saved = try #require(app.library.tasks.first { $0.title == "Planning retreat" })
+    #expect(saved.work == range)
+    try await drag(at(2.5), at(3.5))
+    #expect(app.library.task(saved.id)?.work == range.shifted(days: 1))
+    try await drag(at(5 - 9 / width), at(5.5))
+    #expect(app.library.task(saved.id)?.work?.last == days[5])
+    try await drag(at(2 + 9 / width), at(1.5))
+    #expect(app.library.task(saved.id)?.work == CalendarWork(.allDay(days[1], days[5]), linked: true))
+    app.calendar.view = .month
+    try await settle(0.3)
+    let month = app.calendar.drag.monthArea, cells = app.calendar.days
+    func cell(_ index: Int) -> CGPoint {
+      CGPoint(x: month.minX + (CGFloat(index % 7) + 0.6) * month.width / 7,
+              y: month.minY + (CGFloat(index / 7) + 0.6) * month.height / CGFloat(cells.count / 7))
+    }
+    try await drag(cell(5), cell(9))
+    #expect(app.calendar.slot?.range == CalendarWork(.allDay(cells[5], cells[9]), linked: true))
+    app.calendar.slot = nil
+  }
+
   @Test func plansOnTheCalendar() async throws {
     let monday = app.today.startOfWeek(1)
     var event = TaskItem(title: "Studio visit")
@@ -821,9 +1234,9 @@ struct ShellTests {
     func current() throws -> TaskItem { try #require(app.library.task(event.id)) }
     func finish() { if let moved = drag.finish() { app.reschedule(moved.before, moved.after) } }
 
-    drag.scrollHours(-2000)
+    drag.scrollBy(-2000)
     try await settle(0.2)
-    drag.scrollHours(9 * 54)
+    drag.scrollBy(9 * 54)
     try await settle(0.2)
     let scrolled = drag.hoursInSight.minY - drag.hoursArea.minY
     #expect(scrolled == 9 * 54 || scrolled == drag.hoursArea.height - drag.hoursInSight.height, "Dragging can scroll")
@@ -849,7 +1262,7 @@ struct ShellTests {
     app.undoToast()
     #expect(try current() == event)
 
-    drag.move(event, .end(block), to: point(0, minute: 13 * 60 + 5))
+    drag.move(event, .resize(.end), to: point(0, minute: 13 * 60 + 5))
     finish()
     #expect(try current().endTime == Clock("13:00"))
 
@@ -1592,16 +2005,6 @@ struct ShellTests {
     try await type("Important")
     let name = try #require(window.firstResponder as? LineView)
     let rect = window.contentView!.convert(name.bounds, from: name)
-    func click(_ target: NSWindow, _ point: CGPoint) async throws {
-      for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-        let event = try #require(NSEvent.mouseEvent(with: kind, location: target.contentView!.convert(point, to: nil),
-          modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber,
-          context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-        NSApp.sendEvent(event)
-        try await settle(0.05)
-      }
-      try await settle(0.25)
-    }
     try await click(window, CGPoint(x: rect.midX, y: rect.midY + 88))
     let menu = try #require(window.childWindows?.first(where: { $0.isVisible }))
     menu.alphaValue = 0

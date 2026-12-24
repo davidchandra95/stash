@@ -40,6 +40,7 @@ struct TaskRow: View {
           .contentShape(.rect)
       }
       .buttonStyle(.plain)
+      .help(task.title)
       .accessibilityLabel(task.title + (task.priority == .none ? "" : ", \(task.priority.label) priority"))
       if isActive { buttons }
       properties.layoutPriority(1)
@@ -136,10 +137,13 @@ struct TaskRow: View {
         .popover(isPresented: isChoosing(.date), arrowEdge: .bottom) { schedule }
       }
       if !isCompact, !task.tags.isEmpty {
+        let tags = task.tags.map { "#\($0)" }.joined(separator: " ")
         Button { choice = .tags } label: {
-          Property { Text(task.tags.map { "#\($0)" }.joined(separator: " ")).foregroundStyle(Color.secondaryInk).lineLimit(1) }
+          Property { Text(tags).foregroundStyle(Color.secondaryInk).lineLimit(1).truncationMode(.middle) }
+            .frame(maxWidth: 132)
+            .fixedSize(horizontal: true, vertical: false)
         }
-        .buttonStyle(.plain).help("Change tags").accessibilityLabel("Tags, \(task.tags.joined(separator: ", "))")
+        .buttonStyle(.plain).help(tags).accessibilityLabel("Tags, \(task.tags.joined(separator: ", "))")
         .popover(isPresented: isChoosing(.tags), arrowEdge: .bottom) {
           TagPicker(library: app.library, tags: task.tags) { app.setTag($0, $1, of: task.id) }
         }
@@ -150,7 +154,7 @@ struct TaskRow: View {
             Badge(title: project.name, tint: project.tint, maxWidth: isCompact ? 96 : 150).opacity(isHovered ? 0.75 : 1)
           }
         }
-        .fixedSize().padding(.leading, 6).help("Change project").accessibilityLabel("Project, \(project.name)")
+        .fixedSize().padding(.leading, 6).help(project.name).accessibilityLabel("Project, \(project.name)")
       }
     }
     .font(.system(size: 14))

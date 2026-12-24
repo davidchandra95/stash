@@ -126,11 +126,13 @@ extension TaskRecord {
     case .point(let start, _):
       let start = Date(milliseconds: start)
       return (StashModel.Schedule(Day(start), Clock(start), repeats: rule), true)
-    case .range(let start, let end, _):
-      let isShort = end - start < 86_400_000
-      let first = Date(milliseconds: start), last = Date(milliseconds: end)
-      if isShort { return (StashModel.Schedule(Day(first), Clock(first), to: Clock(last), repeats: rule), true) }
-      return (StashModel.Schedule(Day(Date(milliseconds: end - 1)), repeats: rule), false)
+    case .range(let start, let end, let zone):
+      let range = CalendarWork(.timed(Date(milliseconds: start), Date(milliseconds: end), zone: zone), linked: true)
+      if var compact = range.compactSchedule {
+        compact.setRepeat(rule)
+        return (compact, true)
+      }
+      return (StashModel.Schedule(range.last, repeats: rule), false)
     }
   }
   var work: CalendarWork? {

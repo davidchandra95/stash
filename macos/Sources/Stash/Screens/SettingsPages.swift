@@ -138,6 +138,9 @@ struct SettingsList {
     }
     let fixed: KeyValuePairs = [
       "Go to an area, from left to right": "⌘1 to ⌘6", "Edit the task under the pointer": "⌘E",
+      "Day, Week, Month, Year and Agenda": "D, W, M, Y, A or 1 to 5",
+      "Previous or next calendar range": "←, →",
+      "Today in Calendar": "T", "New task in Calendar": "N",
       "Import PDF": "⌘O", "Find and replace": "⌥⌘F", "Next and previous match": "⌘G, ⇧⌘G",
       "Link to a note": "[[", "Open a note in a new tab": "⌘-click",
       "Open a note beside the open one": "⌥-click", "Undo, redo": "⌘Z, ⇧⌘Z", "Close or cancel": "Esc",

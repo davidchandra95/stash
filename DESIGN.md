@@ -1045,10 +1045,22 @@ behavior, document formats and storage rules. Keep intentional improvements in t
   The paired workspace starts at 60% PDF and 40% note, with an 8 pt divider and 360 pt minimum
   on each side. Below 728 pt, switch between PDF and Notes without losing either pane.
   Keep the capture confirmation clear of the writing dock. Focus mode retains both panes.
-- **Calendar** keeps the view selector compact. Use a single menu with submenus for day and
-  week counts. A work block and a deadline can belong to the same task. Show a separate
-  deadline with a flag when it falls outside the work period. Keep the full title available
-  on hover. Year and Agenda use the available width without the scheduling tray.
+- **Calendar** shows Day, Week and Month as tabs where they fit. The adjacent menu
+  includes Year, Agenda and custom day and week counts. In narrow panes, keep all
+  views in one menu. The date heading opens a date picker. Today brings the current
+  date and time back into view. The 276 pt scheduling tray uses a six-week mini
+  calendar. The task sidebar replaces it or floats on the right in a narrow window.
+  Year and Agenda use the available width without the tray.
+  Show all-day work as one bar across the visible dates in the time grid. A work
+  block and a deadline can belong to the same task. Show a separate deadline with
+  a flag when it falls outside the work period. Give the title first claim on space,
+  show the time range when it fits, and keep the full title and schedule available
+  on hover. Dragging empty space previews a range. Dragging either end of a range
+  resizes it. Month shows up to three tasks and a link to the rest.
+- **Date pickers** follow the Calendar week start, including weekday buttons in
+  repeat rules. Changing the display order leaves the saved weekdays unchanged.
+  In a standalone picker, arrows move the highlight, Return chooses the date and
+  Escape closes the picker without changing the form.
 - **Saved filters** use the same 344 pt card for creating and editing. Keep the
   add button visible when task tabs scroll. Show the live match count next to the
   title. Project, Priority, Due and Tag allow multiple selections. Keep these menus

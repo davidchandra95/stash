@@ -55,6 +55,7 @@ struct MenuBarView: View {
     .overlay(alignment: .bottom) { Messages(app: app, place: .menuBar).padding(.horizontal, 12).padding(.bottom, 64) }
     .messageMotion(app, isOff: !app.preferences.hasMotion || reducesMotion)
     .environment(\.showsCounts, app.preferences.showsCounts)
+    .environment(\.calendarFirstWeekday, app.calendar.options.firstWeekday)
     .environment(app.reminders)
     .foregroundStyle(Color.ink)
     .tint(.accent)

@@ -167,16 +167,65 @@ struct SmallClear: View {
   }
 }
 
+extension EnvironmentValues {
+  @Entry var calendarFirstWeekday = 1
+}
+
+/// A standalone date popover. Moving the highlight is local until Return or a click.
+struct DayChooser: View {
+  let today: Day
+  let choose: (Day) -> Void
+  @State private var month: Day
+  @State private var cursor: Day?
+  @FocusState private var focused: Bool
+  @Environment(\.dismiss) private var dismiss
+
+  init(selected: Day?, today: Day = .today, choose: @escaping (Day) -> Void) {
+    (self.today, self.choose) = (today, choose)
+    _month = State(initialValue: (selected ?? today).firstOfMonth)
+    _cursor = State(initialValue: selected)
+  }
+
+  private var keyboardDay: Day {
+    if let cursor, cursor.firstOfMonth == month { return cursor }
+    return today.firstOfMonth == month ? today : month
+  }
+
+  var body: some View {
+    MonthCalendar(month: $month, selected: cursor, today: today, choose: choose)
+      .focusable().focusEffectDisabled().focused($focused).onAppear { focused = true }
+      .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .return, .escape]) { key in
+        guard key.modifiers.isDisjoint(with: [.command, .option, .control, .shift]) else { return .ignored }
+        let step: Int
+        switch key.key {
+        case .return: choose(keyboardDay); return .handled
+        case .escape: dismiss(); return .handled
+        case .leftArrow: step = -1
+        case .rightArrow: step = 1
+        case .upArrow: step = -7
+        case .downArrow: step = 7
+        default: return .ignored
+        }
+        if let next = keyboardDay.adding(days: step) {
+          cursor = next
+          month = next.firstOfMonth
+        }
+        return .handled
+      }
+  }
+}
+
 /// A month of days to choose from.
 struct MonthCalendar: View {
   @Binding var month: Day
   let selected: Day?
   var today = Day.today
   let choose: (Day) -> Void
+  @Environment(\.calendarFirstWeekday) private var firstWeekday
 
   var body: some View {
     // Always six weeks, so nothing moves from month to month.
-    let days = month.startOfWeek(1).following(42)
+    let days = month.firstOfMonth.startOfWeek(firstWeekday).following(42)
     VStack(spacing: 0) {
       HStack(spacing: 0) {
         Text(Day.format(month, "MMMM yyyy")).font(.system(size: 16, weight: .bold)).padding(.leading, 8)
@@ -188,8 +237,8 @@ struct MonthCalendar: View {
       }
       .frame(height: 32)
       HStack(spacing: 0) {
-        ForEach(TaskRepeat.weekdayNames, id: \.self) { name in
-          Text(name.prefix(2)).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.secondaryInk).frame(maxWidth: .infinity)
+        ForEach(days.prefix(7), id: \.weekday) { day in
+          Text(Day.format(day, "EEEEEE")).font(.system(size: 12, weight: .medium)).foregroundStyle(Color.secondaryInk).frame(maxWidth: .infinity)
         }
       }
       .frame(height: 26)

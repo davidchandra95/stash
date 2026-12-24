@@ -8,8 +8,19 @@ This review uses the shipped app and the shared storage rules for behavior. The 
 Checked [calendar layout](../src/projects/calendarLayout.ts), [schedule rules](../src/projects/schedule.ts)
 and [the desktop calendar](../src/projects/TaskCalendar.tsx).
 
-- Day, Week and Month now share a view picker with Year, a 30-day Agenda, 2 to 14 days and 2 to 8 weeks.
-  The library remembers the view and range sizes. Click a day in Year or a date heading in Agenda to open Day.
+- Day, Week and Month have direct tabs. The view menu also offers Year, a 30-day Agenda,
+  2 to 14 days and 2 to 8 weeks. The library remembers the view and range sizes. Click the
+  date heading to jump to a date, or a day in Year or a date heading in Agenda to open Day.
+- Use D, W, M, Y and A or keys 1 to 5 for the five main views, T for Today, left and right
+  arrows for the previous and next range, and N to add a task. Typing in a field keeps these
+  keys in the field.
+- Click an empty slot or drag across empty time, all-day dates or month cells to open a task
+  draft. A timed selection covers the first and last 15-minute cells. Drag the top or bottom
+  of a timed range, or either end of an all-day bar, to resize it. A task with only a start
+  time gets an end by dragging its bottom edge. Escape cancels a drag.
+- All-day work runs across the visible dates in one bar in Day, Week and Multiple days.
+  The date headings stay in place while a crowded all-day area scrolls. Hover an overlapping
+  block for more room to read the title. The tooltip gives the complete title and schedule.
 - A deadline on its own leaves a task in **Find a time for**, even when due in the future.
   Dragging it from there onto the grid schedules work while keeping the deadline. Dragging a deadline
   between dates on the calendar moves the deadline. A task with a work period appears on the days
@@ -20,10 +31,10 @@ and [the desktop calendar](../src/projects/TaskCalendar.tsx).
 - The original task ID is used for each appearance. Saving preserves the separate deadline, time zone
   and duration. All-day periods use the backend's exclusive end date.
 
-Remaining differences include the split task list and calendar, custom display time zone and visible
-hours, dragging out a new time range, resizing from the start or the ends of an all-day span, and
-the web calendar's view shortcuts. Multi-day items use individual day cells. Very full month cells
-keep the existing link to the rest of the day's tasks.
+Remaining differences from the existing desktop app include the split task list and calendar,
+custom display time zone and visible hour settings. Month and Multiple weeks use individual
+day cells. Month follows the prototype with up to three tasks and a link to the rest. The Mac
+keeps the selected week length in narrow windows and shows times in Month.
 
 ## Projects
 
@@ -43,7 +54,8 @@ Names and journal entries follow the backend character limits and keep emoji int
 ## Testing
 
 The tests use sample data and temporary libraries. Calendar tests cover leap years, moving across
-week boundaries, overnight work, visibility of completed tasks, drag and undo, and saving and reopening
-separate dates. Project and habit tests check open and late counts, weekly goals and text limits.
-The optional drawsPlanningViews test in ShellTests captures native windows in both appearances
-when STASH_SNAPSHOTS points to a writable directory.
+week boundaries, overnight work, visibility of completed tasks, and saving and reopening work
+and deadlines. Native window tests drag, save, resize and undo tasks and use date pickers with
+the keyboard. Project and habit tests check open and late counts, weekly goals and text limits.
+The optional drawsPlanningViews and drawsCrowdedCalendarAndLongLabels tests in ShellTests capture
+native windows in both appearances when STASH_SNAPSHOTS points to a writable directory.
